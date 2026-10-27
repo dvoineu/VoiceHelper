@@ -1,0 +1,549 @@
+import AppKit
+import Combine
+import ServiceManagement
+
+enum STTProvider: String, CaseIterable, Identifiable {
+    case local
+    case openai
+    case deepgram
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .local: return "Local Whisper"
+        case .openai: return "OpenAI-compatible API"
+        case .deepgram: return "Deepgram (streaming)"
+        }
+    }
+
+    var shortLabel: String {
+        switch self {
+        case .local: return "Local Whisper"
+        case .openai: return "OpenAI API"
+        case .deepgram: return "Deepgram"
+        }
+    }
+}
+
+struct LanguageChoice: Identifiable, Hashable {
+    let code: String
+    let name: String
+    var id: String { code }
+
+    static let all: [LanguageChoice] = [
+        .init(code: "auto", name: "Auto-detect"),
+        .init(code: "ru", name: "Russian"),
+        .init(code: "en", name: "English"),
+        .init(code: "uk", name: "Ukrainian"),
+        .init(code: "de", name: "German"),
+        .init(code: "fr", name: "French"),
+        .init(code: "es", name: "Spanish"),
+        .init(code: "it", name: "Italian"),
+        .init(code: "pt", name: "Portuguese"),
+        .init(code: "pl", name: "Polish"),
+        .init(code: "tr", name: "Turkish"),
+        .init(code: "zh", name: "Chinese"),
+        .init(code: "ja", name: "Japanese"),
+        .init(code: "ko", name: "Korean"),
+        .init(code: "ar", name: "Arabic"),
+    ]
+}
+
+@MainActor
+final class AppState: ObservableObject {
+    static let shared = AppState()
+
+    enum Phase: Equatable {
+        case idle
+        case recording
+        case transcribing
+    }
+
+    // MARK: Published state
+
+    @Published var phase: Phase = .idle
+    @Published var level: Float = 0
+    @Published var interimText: String = ""
+    @Published var hudMessage: String = ""
+    @Published var hudIsError = false
+    @Published var recordingStartedAt = Date()
+
+    // MARK: Settings (persisted)
+
+    @Published var provider: STTProvider = .local { didSet { persist(provider.rawValue, "provider") } }
+    @Published var languageCode: String = "auto" { didSet { persist(languageCode, "language") } }
+    @Published var insertMethod: TextInjector.Method = .paste { didSet { persist(insertMethod.rawValue, "insertMethod") } }
+    @Published var restoreClipboard = true { didSet { persist(restoreClipboard, "restoreClipboard") } }
+    @Published var showOverlay = true { didSet { persist(showOverlay, "showOverlay") } }
+    @Published var launchAtLogin = false { didSet { persist(launchAtLogin, "launchAtLogin"); applyLoginItem() } }
+
+    @Published var toggleHotkey: Hotkey? = Hotkey.toggleDefault {
+        didSet { persistHotkey(toggleHotkey, "toggleHotkey"); reregisterHotkeys() }
+    }
+    @Published var pushToTalkHotkey: Hotkey? = nil {
+        didSet { persistHotkey(pushToTalkHotkey, "pttHotkey"); reregisterHotkeys() }
+    }
+
+    @Published var localModelID: String = "base" { didSet { persist(localModelID, "localModelID") } }
+
+    @Published var openAIBaseURL: String = "https://api.openai.com/v1" { didSet { persist(openAIBaseURL, "openAIBaseURL") } }
+    @Published var openAIModel: String = "whisper-1" { didSet { persist(openAIModel, "openAIModel") } }
+    @Published var deepgramModel: String = "nova-3" { didSet { persist(deepgramModel, "deepgramModel") } }
+
+    @Published var openAIKey: String = "" {
+        didSet { openAIKeyError = saveKey(openAIKey, key: "openai_api_key") }
+    }
+    @Published var deepgramKey: String = "" {
+        didSet { deepgramKeyError = saveKey(deepgramKey, key: "deepgram_api_key") }
+    }
+
+    // MARK: Internals
+
+    private let recorder: any AudioRecording
+    private let requestMicrophone: () async -> Bool
+    private let systemIntegration: Bool
+    private var sessionID: UUID?
+    private var activeConfig: TranscriptionConfig?
+    private var finishWork: Task<Void, Never>?
+    private var isShuttingDown = false
+    @Published var shortcutError: String?
+    @Published var openAIKeyError: String?
+    @Published var deepgramKeyError: String?
+    private var deepgram: DeepgramStream?
+    private var startWork: Task<Void, Never>?
+    private var suppressPersist = true
+    private var cancellables = Set<AnyCancellable>()
+
+    init(recorder: any AudioRecording = AudioRecorder(),
+         requestMicrophone: @escaping () async -> Bool = { await Permissions.requestMicrophone() },
+         systemIntegration: Bool = true) {
+        self.recorder = recorder
+        self.requestMicrophone = requestMicrophone
+        self.systemIntegration = systemIntegration
+        if systemIntegration { load() }
+        else { showOverlay = false }
+
+        suppressPersist = false
+
+        guard systemIntegration else { return }
+
+        // Keep the floating overlay in sync with dictation state.
+        Publishers.CombineLatest3($phase, $hudMessage, $interimText)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _, _, _ in
+                guard let self else { return }
+                if self.isHUDVisible && self.showOverlay {
+                    HUDPanel.shared.show()
+                } else {
+                    HUDPanel.shared.hide()
+                }
+            }
+            .store(in: &cancellables)
+
+        $showOverlay
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] visible in
+                if !visible { HUDPanel.shared.hide() }
+                else if self?.isHUDVisible == true { HUDPanel.shared.show() }
+            }
+            .store(in: &cancellables)
+
+        let hotkeys = HotkeyManager.shared
+        hotkeys.onTogglePressed = { [weak self] in self?.handleTogglePressed() }
+        hotkeys.onToggleReleased = { [weak self] in self?.handleToggleReleased() }
+        hotkeys.onPTTPressed = { [weak self] in self?.handlePTTPressed() }
+        hotkeys.onPTTReleased = { [weak self] in self?.handlePTTReleased() }
+        hotkeys.onEscPressed = { [weak self] in self?.cancelDictation() }
+        reregisterHotkeys()
+    }
+
+    // MARK: - Hotkey handlers
+
+    func handleTogglePressed() {
+        switch phase {
+        case .idle:
+            startDictation()
+        case .recording:
+            finishDictation()
+        case .transcribing:
+            break
+        }
+    }
+
+    func handleToggleReleased() {}
+
+    func handlePTTPressed() {
+        if phase == .idle { startDictation() }
+    }
+
+    func handlePTTReleased() {
+        if phase == .recording { finishDictation() }
+    }
+
+    // MARK: - Dictation lifecycle
+
+    func startDictation() {
+        guard phase == .idle, !isShuttingDown else { return }
+        let id = UUID()
+        sessionID = id
+        activeConfig = transcriptionConfig
+        let selectedProvider = provider
+        let selectedLanguage = languageCode
+        let selectedModel = localModelID
+        let streamConfig = DeepgramStream.Config(apiKey: deepgramKey, model: deepgramModel, language: selectedLanguage,
+            baseURL: UserDefaults.standard.string(forKey: "deepgramBaseURL"))
+        log("recording started (provider: \(provider.rawValue))")
+        phase = .recording
+        if systemIntegration { HotkeyManager.shared.setCancelEnabled(true) }
+        recordingStartedAt = Date()
+        level = 0
+        interimText = ""
+        hudMessage = ""
+        hudIsError = false
+
+        startWork = Task { [self] in
+            log("start task begin")
+            do {
+                let micGranted = await requestMicrophone()
+                guard !Task.isCancelled, sessionID == id else { return }
+                log("microphone access: \(micGranted ? "granted" : "denied")")
+                guard micGranted else {
+                    fail("Microphone access is denied. Enable it in System Settings → Privacy → Microphone.")
+                    return
+                }
+
+                if selectedProvider == .local, systemIntegration {
+                    guard let modelPath = ModelStore.shared.modelPath(for: selectedModel) else {
+                        fail("Whisper model is not downloaded yet — open Settings → Recognition.")
+                        return
+                    }
+                    log("model ready: \(modelPath)")
+                }
+
+                recorder.onLevel = { [weak self] value in
+                    Task { @MainActor in
+                        guard let self, self.sessionID == id else { return }
+                        self.level = value
+                    }
+                }
+
+                if selectedProvider == .deepgram {
+                    let stream = DeepgramStream(config: streamConfig)
+                    stream.onInterim = { [weak self] text in
+                        Task { @MainActor in
+                            guard let self, self.sessionID == id else { return }
+                            self.interimText = text
+                        }
+                    }
+                    try stream.connect()
+                    deepgram = stream
+                    recorder.onChunk = { [stream] chunk in stream.send(chunk) }
+                } else {
+                    recorder.onChunk = nil
+                    deepgram = nil
+                }
+
+                try recorder.start()
+                log("audio engine running")
+            } catch {
+                log("start failed: \(error.localizedDescription)")
+                guard sessionID == id, !Task.isCancelled else { return }
+                fail(error.localizedDescription)
+            }
+        }
+    }
+
+    func finishDictation() {
+        guard phase == .recording else { return }
+        phase = .transcribing
+        if systemIntegration { HotkeyManager.shared.setCancelEnabled(false) }
+        let pendingStart = startWork
+        let id = sessionID
+        // Settings changes apply to the next recording, never to an in-flight job.
+        let config = activeConfig ?? transcriptionConfig
+        let insertion = insertMethod
+        let restore = restoreClipboard
+
+        finishWork = Task { [self] in
+            // The recorder may still be starting (e.g. a pending mic-permission
+            // dialog) — wait for it so we never stop an empty recording.
+            await pendingStart?.value
+            guard phase == .transcribing, sessionID == id, !Task.isCancelled else { return } // start failed and reset
+
+            let recording = recorder.stop()
+            log("recording stopped: \(recording.samples.count) samples, \(String(format: "%.1f", recording.duration))s")
+
+            do {
+                let text = try await transcribe(recording, config: config)
+                guard sessionID == id, !Task.isCancelled else { return }
+                let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                if trimmed.isEmpty {
+                    log("no speech detected")
+                    transient("No speech detected")
+                } else {
+                    log("transcription ready (\(trimmed.count) characters)")
+                    if !Permissions.accessibilityTrusted {
+                        // Insertion is still attempted — CGEvent posting works on
+                        // many setups even when the AX check reports false. The
+                        // system prompt is never raised automatically (it used to
+                        // pop up on every dictation); the Permissions tab raises it.
+                        log("hint: if text does not appear, grant Accessibility in Settings → Permissions")
+                    }
+                    try TextInjector.insert(trimmed, method: insertion, restoreClipboard: restore)
+                    transient("✓ " + String(trimmed.prefix(90)))
+                }
+            } catch {
+                guard sessionID == id, !Task.isCancelled else { return }
+                fail(error.localizedDescription)
+            }
+            deepgram?.abort()
+            deepgram = nil
+            interimText = ""
+            level = 0
+            sessionID = nil
+            activeConfig = nil
+            phase = .idle
+        }
+    }
+
+    func cancelDictation() {
+        log("cancel requested (phase: \(phase == .recording ? "recording" : phase == .transcribing ? "transcribing" : "idle"))")
+        switch phase {
+        case .recording:
+            sessionID = nil
+            activeConfig = nil
+            startWork?.cancel()
+            recorder.cancel()
+            deepgram?.abort()
+            deepgram = nil
+            if systemIntegration { HotkeyManager.shared.setCancelEnabled(false) }
+            interimText = ""
+            level = 0
+            phase = .idle
+            transient("Cancelled")
+        case .transcribing, .idle:
+            break
+        }
+    }
+
+    struct TranscriptionConfig {
+        var provider: STTProvider
+        var modelID: String
+        let language: String
+        let openAI: OpenAITranscriber.Config
+        let deepgram: DeepgramStream.Config
+    }
+
+    private var transcriptionConfig: TranscriptionConfig {
+        .init(provider: provider, modelID: localModelID, language: languageCode,
+              openAI: .init(baseURL: openAIBaseURL, apiKey: openAIKey, model: openAIModel, language: languageCode),
+              deepgram: .init(apiKey: deepgramKey, model: deepgramModel, language: languageCode,
+                  baseURL: UserDefaults.standard.string(forKey: "deepgramBaseURL")))
+    }
+
+    func transcribe(_ recording: AudioRecorder.Recording, provider: STTProvider? = nil, modelID: String? = nil) async throws -> String {
+        var config = transcriptionConfig
+        if let provider { config.provider = provider }
+        if let modelID { config.modelID = modelID }
+        return try await transcribe(recording, config: config)
+    }
+
+    private func transcribe(_ recording: AudioRecorder.Recording, config: TranscriptionConfig) async throws -> String {
+        guard !recording.samples.isEmpty else { return "" }
+
+        // Skip whisper for near-silent audio — it hallucinates captions like
+        // [BLANK_AUDIO] or "(sad music)" on room silence.
+        let peak = recording.samples.reduce(Float(0)) { max($0, abs($1)) }
+        if peak < 0.01 {
+            log("audio is silent (peak \(String(format: "%.4f", peak))) — skipping recognition")
+            return ""
+        }
+
+        switch config.provider {
+        case .local:
+            guard let modelPath = ModelStore.shared.modelPath(for: config.modelID) else {
+                throw TranscriptionError.modelMissing(config.modelID)
+            }
+            return try await WhisperEngine.shared.transcribe(
+                samples: recording.samples,
+                modelPath: modelPath,
+                language: config.language
+            )
+
+        case .openai:
+            return try await OpenAITranscriber.transcribe(recording, config: config.openAI)
+
+        case .deepgram:
+            if let deepgram {
+                return try await deepgram.finish()
+            }
+            return try await transcribeWithDeepgramStream(recording, config: config.deepgram)
+        }
+    }
+
+    /// One-shot Deepgram transcription (file input, tests): opens a stream,
+    /// feeds the whole recording and closes it. Live dictation streams chunks
+    /// from the recorder instead and reuses `finish()`.
+    private func transcribeWithDeepgramStream(_ recording: AudioRecorder.Recording, config: DeepgramStream.Config) async throws -> String {
+        let stream = DeepgramStream(config: config)
+        defer { stream.abort() }
+        try stream.connect()
+
+        let samples = recording.samples
+        var index = 0
+        while index < samples.count {
+            let count = min(3200, samples.count - index)
+            var chunk = [Int16](repeating: 0, count: count)
+            for j in 0..<count {
+                let s = max(-1, min(1, samples[index + j]))
+                chunk[j] = Int16(s * 32767)
+            }
+            stream.send(chunk.withUnsafeBufferPointer { Data(buffer: $0) })
+            index += count
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        return try await stream.finish()
+    }
+
+    // MARK: - HUD helpers
+
+    private func fail(_ message: String) {
+        sessionID = nil
+        activeConfig = nil
+        startWork?.cancel()
+        log("error: \(message)")
+        deepgram?.abort()
+        deepgram = nil
+        recorder.cancel()
+        if systemIntegration { HotkeyManager.shared.setCancelEnabled(false) }
+        level = 0
+        interimText = ""
+        phase = .idle
+        transient(message, isError: true)
+    }
+
+    private func transient(_ message: String, isError: Bool = false) {
+        hudMessage = message
+        hudIsError = isError
+        Task {
+            try? await Task.sleep(nanoseconds: isError ? 4_500_000_000 : 2_500_000_000)
+            if self.hudMessage == message {
+                self.hudMessage = ""
+                self.hudIsError = false
+            }
+        }
+    }
+
+    var isHUDVisible: Bool {
+        phase != .idle || !hudMessage.isEmpty
+    }
+
+    var languageName: String {
+        LanguageChoice.all.first { $0.code == languageCode }?.name ?? languageCode
+    }
+
+    // MARK: - Persistence
+
+    private func persist(_ value: Any, _ key: String) {
+        guard !suppressPersist, systemIntegration else { return }
+        UserDefaults.standard.set(value, forKey: key)
+    }
+
+    private func persistHotkey(_ hotkey: Hotkey?, _ key: String) {
+        guard !suppressPersist, systemIntegration else { return }
+        if let hotkey {
+            UserDefaults.standard.set(Int(hotkey.keyCode), forKey: key + ".code")
+            UserDefaults.standard.set(Int(hotkey.modifiers), forKey: key + ".mods")
+        } else {
+            UserDefaults.standard.removeObject(forKey: key + ".code")
+            UserDefaults.standard.removeObject(forKey: key + ".mods")
+        }
+    }
+
+    private func load() {
+        let d = UserDefaults.standard
+        if let raw = d.string(forKey: "provider"), let value = STTProvider(rawValue: raw) {
+            provider = value
+        }
+        if let value = d.string(forKey: "language") { languageCode = value }
+        if let raw = d.string(forKey: "insertMethod"), let value = TextInjector.Method(rawValue: raw) {
+            insertMethod = value
+        }
+        if d.object(forKey: "restoreClipboard") != nil { restoreClipboard = d.bool(forKey: "restoreClipboard") }
+        if d.object(forKey: "showOverlay") != nil { showOverlay = d.bool(forKey: "showOverlay") }
+        if d.object(forKey: "launchAtLogin") != nil { launchAtLogin = d.bool(forKey: "launchAtLogin") }
+        if let value = d.string(forKey: "localModelID") { localModelID = value }
+        if let value = d.string(forKey: "openAIBaseURL") { openAIBaseURL = value }
+        if let value = d.string(forKey: "openAIModel") { openAIModel = value }
+        if let value = d.string(forKey: "deepgramModel") { deepgramModel = value }
+
+        if d.object(forKey: "toggleHotkey.code") != nil {
+            toggleHotkey = Hotkey(
+                keyCode: UInt32(d.integer(forKey: "toggleHotkey.code")),
+                modifiers: UInt32(d.integer(forKey: "toggleHotkey.mods"))
+            )
+        }
+        if d.object(forKey: "pttHotkey.code") != nil {
+            pushToTalkHotkey = Hotkey(
+                keyCode: UInt32(d.integer(forKey: "pttHotkey.code")),
+                modifiers: UInt32(d.integer(forKey: "pttHotkey.mods"))
+            )
+        }
+
+        openAIKey = KeychainStore.get("openai_api_key")
+        deepgramKey = KeychainStore.get("deepgram_api_key")
+
+        // Test hooks: env vars override stored keys (used by --transcribe-test).
+        if let key = ProcessInfo.processInfo.environment["VH_OPENAI_KEY"], !key.isEmpty {
+            openAIKey = key
+        }
+        if let key = ProcessInfo.processInfo.environment["VH_DEEPGRAM_KEY"], !key.isEmpty {
+            deepgramKey = key
+        }
+    }
+
+    private func reregisterHotkeys() {
+        guard !suppressPersist, systemIntegration else { return }
+        let errors = HotkeyManager.shared.register(toggle: toggleHotkey, pushToTalk: pushToTalkHotkey)
+        shortcutError = errors.isEmpty ? nil : errors.joined(separator: "\n")
+        if phase == .recording { HotkeyManager.shared.setCancelEnabled(true) }
+    }
+
+    private func applyLoginItem() {
+        guard !suppressPersist, systemIntegration else { return }
+        // Only meaningful when running from a real .app bundle.
+        guard Bundle.main.bundleIdentifier != nil else { return }
+        do {
+            if launchAtLogin {
+                try SMAppService.mainApp.register()
+            } else {
+                try SMAppService.mainApp.unregister()
+            }
+        } catch {
+            // Not fatal (e.g. running via `swift run`).
+        }
+    }
+    private func saveKey(_ value: String, key: String) -> String? {
+        guard !suppressPersist, systemIntegration else { return nil }
+        do { try KeychainStore.set(value, forKey: key); return nil }
+        catch { return error.localizedDescription }
+    }
+
+    func waitForStartup() async { await startWork?.value }
+
+    func shutdown() {
+        isShuttingDown = true
+        sessionID = nil
+        startWork?.cancel()
+        finishWork?.cancel()
+        recorder.cancel()
+        recorder.onChunk = nil
+        recorder.onLevel = nil
+        deepgram?.abort()
+        deepgram = nil
+        if systemIntegration { HotkeyManager.shared.setCancelEnabled(false); HUDPanel.shared.hide() }
+        phase = .idle
+    }
+
+}

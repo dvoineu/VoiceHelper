@@ -1,0 +1,38 @@
+# Generated Swift/CMake builds and downloaded whisper.cpp checkout
+/.build/
+/build/
+/.swiftpm/
+/Vendor/whisper.cpp/
+
+# Local configuration, credentials, and signing material
+.env
+.env.*
+!.env.example
+*.pem
+*.p12
+*.pfx
+*.key
+*.mobileprovision
+*.provisionprofile
+
+# Local models, recordings, diagnostics, and scratch files
+/models/
+/recordings/
+/tmp/
+*.log
+*.crash
+*.dSYM/
+__pycache__/
+*.py[cod]
+
+# macOS and editor state
+.DS_Store
+.AppleDouble
+._*
+xcuserdata/
+*.xcuserstate
+/.idea/
+/.vscode/
+*.swp
+*.swo
+*~

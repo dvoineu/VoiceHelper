@@ -1,0 +1,14 @@
+#!/bin/zsh
+set -euo pipefail
+APP="$1"
+SIGN_ID="${VOICEHELPER_SIGN_ID:-}"
+if [[ -z "$SIGN_ID" ]]; then
+  SIGN_ID=$(security find-identity -v -p codesigning 2>/dev/null | grep -m1 'Apple Development' | sed -E 's/.*"(.*)"/\1/' || true)
+fi
+SIGN_ID="${SIGN_ID:--}"
+print "    signing with: $SIGN_ID"
+codesign --force --sign "$SIGN_ID" "$APP"
+codesign --verify --strict --verbose=2 "$APP"
+if [[ "$SIGN_ID" == "-" ]]; then
+  print 'Note: ad-hoc signing; macOS may request permissions again after a rebuild.'
+fi

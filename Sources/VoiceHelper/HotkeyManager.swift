@@ -1,0 +1,182 @@
+import AppKit
+import Carbon
+
+/// A global keyboard shortcut. Key codes are macOS virtual key codes; modifiers
+/// are Carbon's (they match NSEvent's raw values only partially, so we convert).
+struct Hotkey: Equatable, Codable {
+    var keyCode: UInt32
+    var modifiers: UInt32    // carbon: cmdKey/shiftKey/optionKey/controlKey
+
+    var display: String {
+        var s = ""
+        if modifiers & UInt32(controlKey) != 0 { s += "⌃" }
+        if modifiers & UInt32(optionKey) != 0 { s += "⌥" }
+        if modifiers & UInt32(shiftKey) != 0 { s += "⇧" }
+        if modifiers & UInt32(cmdKey) != 0 { s += "⌘" }
+        return s + Self.keyName(for: keyCode)
+    }
+
+    init(keyCode: UInt32, modifiers: UInt32) {
+        self.keyCode = keyCode
+        self.modifiers = modifiers
+    }
+
+    init?(event: NSEvent) {
+        let flags = event.modifierFlags
+        var m: UInt32 = 0
+        if flags.contains(.control) { m |= UInt32(controlKey) }
+        if flags.contains(.option) { m |= UInt32(optionKey) }
+        if flags.contains(.shift) { m |= UInt32(shiftKey) }
+        if flags.contains(.command) { m |= UInt32(cmdKey) }
+        // A bare modifier press is not a shortcut. F-keys are fine without
+        // modifiers; anything else needs at least one.
+        let fKeys: Set<UInt32> = [122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111, 105, 107, 113, 106, 64, 79, 80, 90]
+        let isFKey = fKeys.contains(UInt32(event.keyCode))
+        guard m != 0 || isFKey else { return nil }
+        self.keyCode = UInt32(event.keyCode)
+        self.modifiers = m
+    }
+
+    static let toggleDefault = Hotkey(keyCode: 49, modifiers: UInt32(optionKey)) // ⌥Space
+
+    private static func keyName(for code: UInt32) -> String {
+        let names: [UInt32: String] = [
+            0: "A", 1: "S", 2: "D", 3: "F", 4: "H", 5: "G", 6: "Z", 7: "X", 8: "C", 9: "V",
+            11: "B", 12: "Q", 13: "W", 14: "E", 15: "R", 16: "Y", 17: "T",
+            18: "1", 19: "2", 20: "3", 21: "4", 22: "6", 23: "5", 24: "=",
+            25: "9", 26: "7", 27: "-", 28: "8", 29: "0", 30: "]", 31: "O",
+            32: "U", 33: "[", 34: "I", 35: "P", 37: "L", 38: "J", 39: "'",
+            40: "K", 41: ";", 42: "\\", 43: ",", 44: "/", 45: "N", 46: "M",
+            47: ".", 49: "Space", 50: "`", 51: "⌫", 53: "⎋",
+            36: "↩", 48: "⇥", 76: "⌤",
+            122: "F1", 120: "F2", 99: "F3", 118: "F4", 96: "F5", 97: "F6",
+            98: "F7", 100: "F8", 101: "F9", 109: "F10", 103: "F11", 111: "F12",
+            105: "F13", 107: "F14", 113: "F15", 106: "F16", 64: "F17", 79: "F18",
+            80: "F19", 90: "F20",
+            123: "←", 124: "→", 125: "↓", 126: "↑",
+        ]
+        return names[code] ?? "Key\(code)"
+    }
+}
+
+/// Carbon-based global hotkeys. Works without Accessibility permission and
+/// without stealing focus from the frontmost app.
+@MainActor
+final class HotkeyManager {
+    static let shared = HotkeyManager()
+
+    var onTogglePressed: (() -> Void)?
+    var onToggleReleased: (() -> Void)?
+    var onPTTPressed: (() -> Void)?
+    var onPTTReleased: (() -> Void)?
+
+    private var toggleRef: EventHotKeyRef?
+    private var pttRef: EventHotKeyRef?
+    private var escRef: EventHotKeyRef?
+    private var handlerRef: EventHandlerRef?
+
+    var onEscPressed: (() -> Void)?
+
+    private let toggleID = EventHotKeyID(signature: OSType(0x56480001), id: 1) // "VH\0\1"
+    private let pttID = EventHotKeyID(signature: OSType(0x56480001), id: 2)
+    private let escID = EventHotKeyID(signature: OSType(0x56480001), id: 3)
+
+    typealias RegisterKey = (Hotkey, EventHotKeyID, UnsafeMutablePointer<EventHotKeyRef?>) -> OSStatus
+    private let registerKey: RegisterKey
+
+    init(registerKey: @escaping RegisterKey = { key, id, reference in
+        RegisterEventHotKey(key.keyCode, key.modifiers, id, GetApplicationEventTarget(), 0, reference)
+    }, installHandler: Bool = true) {
+        self.registerKey = registerKey
+        guard installHandler else { return }
+        let pressed = EventTypeSpec(
+            eventClass: OSType(kEventClassKeyboard),
+            eventKind: UInt32(kEventHotKeyPressed)
+        )
+        let released = EventTypeSpec(
+            eventClass: OSType(kEventClassKeyboard),
+            eventKind: UInt32(kEventHotKeyReleased)
+        )
+        let userData = Unmanaged.passUnretained(self).toOpaque()
+        InstallEventHandler(
+            GetApplicationEventTarget(),
+            { _, event, userData -> OSStatus in
+                guard let event, let userData else { return noErr }
+                let manager = Unmanaged<HotkeyManager>.fromOpaque(userData).takeUnretainedValue()
+                var hkID = EventHotKeyID()
+                let status = GetEventParameter(
+                    event,
+                    EventParamName(kEventParamDirectObject),
+                    EventParamType(typeEventHotKeyID),
+                    nil,
+                    MemoryLayout<EventHotKeyID>.size,
+                    nil,
+                    &hkID
+                )
+                guard status == noErr else { return noErr }
+                let kind = GetEventKind(event)
+                log("hotkey event: id=\(hkID.id) kind=\(kind)")
+                switch (hkID.id, kind) {
+                case (1, UInt32(kEventHotKeyPressed)):
+                    DispatchQueue.main.async { manager.onTogglePressed?() }
+                case (1, UInt32(kEventHotKeyReleased)):
+                    DispatchQueue.main.async { manager.onToggleReleased?() }
+                case (2, UInt32(kEventHotKeyPressed)):
+                    DispatchQueue.main.async { manager.onPTTPressed?() }
+                case (2, UInt32(kEventHotKeyReleased)):
+                    DispatchQueue.main.async { manager.onPTTReleased?() }
+                case (3, UInt32(kEventHotKeyPressed)):
+                    DispatchQueue.main.async { manager.onEscPressed?() }
+                default:
+                    break
+                }
+                return noErr
+            },
+            2,
+            [pressed, released],
+            userData,
+            &handlerRef
+        )
+    }
+
+    @discardableResult
+    func register(toggle: Hotkey?, pushToTalk: Hotkey?) -> [String] {
+        unregisterAll()
+        var failures: [String] = []
+        if let toggle {
+            let status = registerKey(toggle, toggleID, &toggleRef)
+            if status != noErr { failures.append("Could not register \(toggle.display). Choose a different shortcut (error \(status)).") }
+            log("hotkey '\(toggle.display)' registered: \(status == noErr ? "ok" : "failed (\(status))")")
+        }
+        if let pushToTalk {
+            let status = registerKey(pushToTalk, pttID, &pttRef)
+            if status != noErr { failures.append("Could not register \(pushToTalk.display). Choose a different shortcut (error \(status)).") }
+            log("push-to-talk '\(pushToTalk.display)' registered: \(status == noErr ? "ok" : "failed (\(status))")")
+        }
+        return failures
+    }
+
+    private func unregisterAll() {
+        if let toggleRef { UnregisterEventHotKey(toggleRef) }
+        if let pttRef { UnregisterEventHotKey(pttRef) }
+        if let escRef { UnregisterEventHotKey(escRef) }
+        toggleRef = nil
+        pttRef = nil
+        escRef = nil
+    }
+
+    /// Esc is registered as a hotkey only while a recording is active —
+    /// global key monitors need Accessibility, Carbon hotkeys do not.
+    func setCancelEnabled(_ enabled: Bool) {
+        if enabled, escRef == nil {
+            let status = RegisterEventHotKey(
+                53, 0, escID,
+                GetApplicationEventTarget(), 0, &escRef
+            )
+            log("cancel hotkey (esc): \(status == noErr ? "ok" : "failed (\(status))")")
+        } else if !enabled, let ref = escRef {
+            UnregisterEventHotKey(ref)
+            escRef = nil
+        }
+    }
+}

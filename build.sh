@@ -1,0 +1,68 @@
+#!/bin/zsh
+# Build, stage, sign, and verify before replacing the previous application.
+set -euo pipefail
+cd "$(dirname "$0")"
+
+MIN_MACOS=13.0
+ARCH=$(uname -m)
+WHISPER_BUILD=Vendor/whisper.cpp/build-macos13
+JOBS="${VOICEHELPER_BUILD_JOBS:-$(sysctl -n hw.ncpu)}"
+export CLANG_MODULE_CACHE_PATH="${CLANG_MODULE_CACHE_PATH:-$PWD/.build/ModuleCache}"
+export SWIFTPM_MODULECACHE_OVERRIDE="${SWIFTPM_MODULECACHE_OVERRIDE:-$CLANG_MODULE_CACHE_PATH}"
+
+print '==> [1/4] whisper.cpp static libs (macOS 13+)'
+if [[ ! -d Vendor/whisper.cpp ]]; then
+  git clone --depth 1 https://github.com/ggml-org/whisper.cpp.git Vendor/whisper.cpp
+fi
+if ! command -v cmake >/dev/null 2>&1; then
+  print -u2 'cmake is required (brew install cmake)'
+  exit 1
+fi
+cmake -S Vendor/whisper.cpp -B "$WHISPER_BUILD" \
+  -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET="$MIN_MACOS" \
+  -DCMAKE_OSX_ARCHITECTURES="$ARCH" -DBUILD_SHARED_LIBS=OFF -DGGML_BLAS=OFF \
+  -DGGML_METAL=ON -DGGML_METAL_EMBED_LIBRARY=ON \
+  -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_EXAMPLES=OFF -DWHISPER_BUILD_SERVER=OFF
+cmake --build "$WHISPER_BUILD" --config Release -j "$JOBS"
+
+print '==> [2/4] Swift release build'
+SWIFT_ARGS=(-c release)
+if [[ "${VOICEHELPER_DISABLE_SWIFT_SANDBOX:-0}" == 1 ]]; then
+  SWIFT_ARGS+=(--disable-sandbox)
+fi
+if [[ "${VOICEHELPER_NO_DEBUG_SYMBOLS:-0}" == 1 ]]; then
+  SWIFT_ARGS+=(-debug-info-format none)
+fi
+swift build "${SWIFT_ARGS[@]}"
+BIN_DIR=$(swift build "${SWIFT_ARGS[@]}" --show-bin-path)
+
+print '==> [3/4] app icon and staged bundle'
+mkdir -p build
+STAGE=$(mktemp -d "$PWD/build/.stage.XXXXXX")
+trap 'rm -rf "$STAGE"' EXIT
+APP="$STAGE/VoiceHelper.app"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+cp "$BIN_DIR/VoiceHelper" "$APP/Contents/MacOS/VoiceHelper"
+cp Resources/Info.plist "$APP/Contents/Info.plist"
+if [[ ! -f Resources/AppIcon.icns || Scripts/generate-icon.swift -nt Resources/AppIcon.icns ]]; then
+  swift -module-cache-path "$CLANG_MODULE_CACHE_PATH" Scripts/generate-icon.swift "$STAGE/AppIcon.iconset"
+  iconutil -c icns "$STAGE/AppIcon.iconset" -o Resources/AppIcon.icns
+  cp "$STAGE/AppIcon.iconset/icon_512x512@2x.png" Resources/AppIcon.png
+fi
+cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+plutil -lint "$APP/Contents/Info.plist"
+
+print '==> [4/4] sign, verify, and replace'
+zsh Scripts/sign-app.sh "$APP"
+PREVIOUS=''
+if [[ -d build/VoiceHelper.app ]]; then
+  mkdir -p build/backups
+  PREVIOUS="build/backups/VoiceHelper-$(date +%Y%m%d-%H%M%S).app"
+  mv build/VoiceHelper.app "$PREVIOUS"
+fi
+if ! mv "$APP" build/VoiceHelper.app; then
+  [[ -z "$PREVIOUS" ]] || mv "$PREVIOUS" build/VoiceHelper.app
+  exit 1
+fi
+print 'Done: build/VoiceHelper.app'
+print 'Run: open build/VoiceHelper.app'
