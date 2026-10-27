@@ -79,6 +79,9 @@ final class AppState: ObservableObject {
     @Published var languageCode: String = "auto" { didSet { persist(languageCode, "language") } }
     @Published var insertMethod: TextInjector.Method = .paste { didSet { persist(insertMethod.rawValue, "insertMethod") } }
     @Published var restoreClipboard = true { didSet { persist(restoreClipboard, "restoreClipboard") } }
+    @Published var verifyInsertedText = false {
+        didSet { persist(verifyInsertedText, "verifyInsertedText"); if !verifyInsertedText { verificationLease?.cancel() } }
+    }
     @Published var showOverlay = true { didSet { persist(showOverlay, "showOverlay") } }
     @Published var launchAtLogin = false { didSet { persist(launchAtLogin, "launchAtLogin"); applyLoginItem() } }
 
@@ -110,7 +113,11 @@ final class AppState: ObservableObject {
     typealias Recognition = @MainActor (AudioRecorder.Recording, TranscriptionConfig) async throws -> String
     private let recognize: Recognition?
     private let processText: @MainActor (String) async throws -> String
-    private let insertText: @MainActor (String, TextInjector.Method, Bool) async throws -> Void
+    typealias Insertion = @MainActor (String, TextInjector.Method, Bool, InsertionDestination, Bool) async throws -> InsertionOutcome
+    private let insertText: Insertion?
+    private var verificationLease: SessionLease?
+    private let captureInsertionTarget: @MainActor () async -> InsertionDestination
+    private var insertionTarget: InsertionDestination = .manual(.unknownTarget)
     private let makeStream: (DeepgramStream.Config) -> DeepgramStream
     private var hudWork: Task<Void, Never>?
     private var sessionID: UUID?
@@ -133,9 +140,8 @@ final class AppState: ObservableObject {
          systemIntegration: Bool = true,
          recognize: Recognition? = nil,
          processText: @escaping @MainActor (String) async throws -> String = { $0 },
-         insertText: @escaping @MainActor (String, TextInjector.Method, Bool) async throws -> Void = {
-             try await TextInjector.insert($0, method: $1, restoreClipboard: $2)
-         },
+         insertText: Insertion? = nil,
+         captureInsertionTarget: (@MainActor () async -> InsertionDestination)? = nil,
          makeStream: @escaping (DeepgramStream.Config) -> DeepgramStream = { DeepgramStream(config: $0) },
          sessionStore: SessionStore? = nil) {
         self.recorder = recorder
@@ -144,6 +150,7 @@ final class AppState: ObservableObject {
         self.recognize = recognize
         self.processText = processText
         self.insertText = insertText
+        self.captureInsertionTarget = captureInsertionTarget ?? (systemIntegration ? { await TextInjector.captureTarget() } : { .manual(.unknownTarget) })
         self.makeStream = makeStream
         let policy = DictationRetention(rawValue: UserDefaults.standard.string(forKey: "dictationRetention") ?? "off") ?? .off
         dictations = DictationLibrary(store: sessionStore ?? (systemIntegration ? .standard(retention: policy) : nil), persistSettings: systemIntegration)
@@ -235,6 +242,9 @@ final class AppState: ObservableObject {
         startWork = Task { [self] in
             log("start task begin")
             do {
+                let destination = await captureInsertionTarget()
+                guard !Task.isCancelled, sessionID == id else { return }
+                insertionTarget = destination
                 let micGranted = await requestMicrophone()
                 guard !Task.isCancelled, sessionID == id else { return }
                 log("microphone access: \(micGranted ? "granted" : "denied")")
@@ -312,6 +322,7 @@ final class AppState: ObservableObject {
         let insertion = insertMethod
         let restore = restoreClipboard
         let lease = recoveryLease
+        let verify = verifyInsertedText
 
         finishWork = Task { [self] in
             // The recorder may still be starting (e.g. a pending mic-permission
@@ -328,7 +339,7 @@ final class AppState: ObservableObject {
                 try checkSession(id)
                 stoppedRecording = nil
                 try await recognizeAndSave(recording, config: config, operation: id, saved: id,
-                                           insert: true, method: insertion, restore: restore)
+                                           insert: true, method: insertion, restore: restore, target: insertionTarget, verify: verify)
             } catch is CancellationError {
                 guard sessionID == id else { return }
                 cancelDictation()
@@ -353,6 +364,7 @@ final class AppState: ObservableObject {
         log("cancel requested (phase: \(phase))")
         switch phase {
         case .recording, .transcribing, .inserting:
+            verificationLease?.cancel(); verificationLease = nil
             recoveryLease?.cancel(); recoveryLease = nil
             if let saved = savedSessionID {
                 if phase == .recording { dictations.discardRecording(saved) }
@@ -409,6 +421,7 @@ final class AppState: ObservableObject {
     private func recognizeAndSave(_ recording: AudioRecorder.Recording, config: TranscriptionConfig,
                                   operation: UUID, saved: UUID, insert: Bool,
                                   method: TextInjector.Method = .paste, restore: Bool = true,
+                                  target: InsertionDestination = .manual(.unknownTarget), verify: Bool = false,
                                   startAttempt: Bool = true) async throws {
         try checkSession(operation)
         let lease = recoveryLease
@@ -426,11 +439,28 @@ final class AppState: ObservableObject {
         if text.isEmpty { transient("No speech detected") }
         else if insert {
             phase = .inserting
-            try await insertText(text, method, restore)
+            try await dictations.recordInsertion(saved, outcome: .attemptedUnverified, lease: lease)
             try checkSession(operation)
-            transient("✓ " + String(text.prefix(90)))
+            let consent = SessionLease()
+            verificationLease = consent
+            let currentlyAllowed = verify && verifyInsertedText
+            if !currentlyAllowed { consent.cancel() }
+            let outcome: InsertionOutcome
+            if let insertText { outcome = try await insertText(text, method, restore, target, currentlyAllowed) }
+            else {
+                outcome = try await TextInjector.insert(text, method: method, restoreClipboard: restore,
+                    target: target, verify: currentlyAllowed, verificationLease: consent)
+            }
+            if verificationLease === consent { verificationLease = nil }
+            try checkSession(operation)
+            if TextInjector.clipboardRestorationFailed {
+                dictations.warning = String(localized: "The previous clipboard could not be restored. Check the destination and use Restore Previous Clipboard in Dictations.")
+            }
+            try await dictations.recordInsertion(saved, outcome: outcome, lease: lease)
+            try checkSession(operation)
+            transient(outcome.message)
         } else { transient(String(localized: "Text ready in Dictations")) }
-        await dictations.finish(saved, insertionRequested: insert && !text.isEmpty, lease: lease)
+        await dictations.finish(saved, insertionRequested: false, lease: lease)
         try checkSession(operation)
     }
 
@@ -544,6 +574,7 @@ final class AppState: ObservableObject {
     // MARK: - HUD helpers
 
     private func fail(_ message: String, code: String = "recognition") {
+        verificationLease?.cancel(); verificationLease = nil
         recoveryLease?.cancel(); recoveryLease = nil
         if let saved = savedSessionID {
             let recording = phase == .recording ? recorder.stop() : stoppedRecording
@@ -616,6 +647,7 @@ final class AppState: ObservableObject {
             insertMethod = value
         }
         if d.object(forKey: "restoreClipboard") != nil { restoreClipboard = d.bool(forKey: "restoreClipboard") }
+        verifyInsertedText = d.bool(forKey: "verifyInsertedText")
         if d.object(forKey: "showOverlay") != nil { showOverlay = d.bool(forKey: "showOverlay") }
         if d.object(forKey: "launchAtLogin") != nil { launchAtLogin = d.bool(forKey: "launchAtLogin") }
         if let value = d.string(forKey: "localModelID") { localModelID = value }
@@ -679,6 +711,7 @@ final class AppState: ObservableObject {
     func waitForCompletion() async { await finishWork?.value }
 
     func shutdown() {
+        verificationLease?.cancel(); verificationLease = nil
         recoveryLease?.cancel(); recoveryLease = nil
         guard !isShuttingDown else { return }
         isShuttingDown = true

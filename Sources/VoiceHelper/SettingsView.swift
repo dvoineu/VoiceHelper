@@ -54,13 +54,16 @@ private struct GeneralTab: View {
                         Text(method.label).tag(method)
                     }
                 }
-                Toggle("Restore clipboard after pasting", isOn: $state.restoreClipboard)
+                Toggle("Restore clipboard after verified paste", isOn: $state.restoreClipboard)
+                Toggle("Verify inserted text", isOn: $state.verifyInsertedText)
                 Toggle("Show recording overlay", isOn: $state.showOverlay)
                 Toggle("Launch at login", isOn: $state.launchAtLogin)
             } footer: {
-                Text("The transcript is sent to whatever app has the keyboard focus — terminal, editor, browser or chat.")
+                Text("Dictation uses the original app and text field. If they change or cannot be checked safely, copy the result from Dictations.")
                     .font(.caption)
                     .foregroundColor(.secondary)
+                Text("Verification reads only the newly inserted text range through Accessibility, up to 64 KB. It never reads the whole document. Without verification, delivery is unconfirmed and paste keeps the previous clipboard in memory. Check the destination, then use Restore Previous Clipboard in Dictations before another automatic paste. An unconfirmed paste stays on the clipboard after quitting.")
+                    .font(.caption).foregroundColor(.secondary)
             }
         }
         .formStyle(.grouped)

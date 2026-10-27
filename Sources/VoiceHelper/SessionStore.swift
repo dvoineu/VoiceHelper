@@ -157,6 +157,7 @@ final class SessionStore: @unchecked Sendable {
             guard var row = rows[id], active.contains(id) else { throw SessionStoreError.missing }
             guard raw.utf8.count + text.utf8.count <= 2 * 1024 * 1024 else { throw SessionStoreError.quota }
             row.rawText = raw; row.text = text; row.status = .ready; row.updatedAt = now(); row.failureCode = nil
+            row.insertionCode = nil; row.insertionReason = nil
             rows[id] = row
             let saved = persistOrFallback(id)
             if retention == .off { volatileAudio[id] = nil; rows[id]?.audioBytes = 0 }
@@ -171,6 +172,16 @@ final class SessionStore: @unchecked Sendable {
             // Callers supply a closed category, never a raw server body/key.
             row.failureCode = String(code.prefix(40)); row.updatedAt = now(); rows[id] = row
             _ = persistOrFallback(id); active.remove(id)
+        }
+    }
+
+    func recordInsertion(_ id: UUID, outcome: InsertionOutcome, lease: SessionLease? = nil) async throws {
+        try await perform { [self] in
+            try lease?.check()
+            guard var row = rows[id], active.contains(id) else { throw SessionStoreError.missing }
+            row.insertionCode = outcome.code; row.insertionReason = outcome.reason
+            row.status = outcome == .inserted || outcome == .attemptedUnverified ? .insertionRequested : .ready
+            row.updatedAt = now(); rows[id] = row; _ = persistOrFallback(id)
         }
     }
 

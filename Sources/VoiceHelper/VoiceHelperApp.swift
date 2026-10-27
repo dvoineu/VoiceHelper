@@ -92,6 +92,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(withTitle: "Language", action: nil, keyEquivalent: "").submenu = languages
         menu.addItem(.separator())
         menu.addItem(withTitle: String(localized: "Dictations…"), action: #selector(openDictations), keyEquivalent: "").target = self
+        if TextInjector.hasPendingClipboard {
+            menu.addItem(withTitle: String(localized: "Restore Previous Clipboard"), action: #selector(restoreClipboard), keyEquivalent: "").target = self
+        }
         menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self
         menu.addItem(withTitle: "Quit VoiceHelper", action: #selector(quit), keyEquivalent: "q").target = self
     }
@@ -125,6 +128,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     @objc private func openSettings() { showSettingsWindow() }
     @objc private func openDictations() { state.settingsTab = .dictations; showSettingsWindow() }
+    @objc private func restoreClipboard() {
+        if !TextInjector.restorePendingClipboard() { state.dictations.error = String(localized: "The previous clipboard could not be restored. Check clipboard access and try again.") }
+    }
     @objc private func quit() { NSApp.terminate(nil) }
 
     private var settingsWindow: NSWindow?
@@ -162,7 +168,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         shutdownCoordinator.start(drain: { [self] completion in
             log("application: preparing to quit")
             state.shutdown()
-            TextInjector.restorePendingClipboard()
+            TextInjector.leavePendingClipboardOnQuit()
             let group = DispatchGroup()
             group.enter(); state.flushDictations { group.leave() }
             group.enter(); WhisperEngine.shared.shutdown { group.leave() }
@@ -185,7 +191,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         shutdownCoordinator.acknowledgeTermination()
         log("application: will terminate")
-        TextInjector.restorePendingClipboard()
+        TextInjector.leavePendingClipboardOnQuit()
         state.shutdown()
         // Native drain has already finished; the deadline path uses _exit and
         // never reaches this notification or C++/Metal static destructors.
@@ -272,10 +278,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
            CommandLine.arguments.count > idx + 1 {
             let text = CommandLine.arguments[idx + 1]
             Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                if let idx = CommandLine.arguments.firstIndex(of: "--capture-delay-ms"), idx + 1 < CommandLine.arguments.count,
+                   let milliseconds = Int(CommandLine.arguments[idx + 1]) {
+                    try? await Task.sleep(nanoseconds: UInt64(max(0, min(10000, milliseconds))) * 1_000_000)
+                }
+                var target = await TextInjector.captureTarget()
+                let foregroundBundle = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+                if ProcessInfo.processInfo.environment["VH_INSERTION_TRACE"] == "1" { log("insert-test foreground: \(foregroundBundle ?? "unknown")") }
+                if let expected = CommandLine.arguments.firstIndex(of: "--expected-bundle"), expected + 1 < CommandLine.arguments.count {
+                    if foregroundBundle != CommandLine.arguments[expected + 1] { target = .manual(.focusChanged) }
+                    if case .target(let actual) = target {
+                        if actual.bundleID != CommandLine.arguments[expected + 1] { target = .manual(.focusChanged) }
+                    }
+                }
+                if let expected = CommandLine.arguments.firstIndex(of: "--expected-field"), expected + 1 < CommandLine.arguments.count {
+                    if case .target(let actual) = target, actual.fieldIdentifier != CommandLine.arguments[expected + 1] { target = .manual(.focusChanged) }
+                }
+                if let expected = CommandLine.arguments.firstIndex(of: "--expected-refusal"), expected + 1 < CommandLine.arguments.count {
+                    if case .manual(let actual) = target, actual.rawValue == CommandLine.arguments[expected + 1] {} else { target = .manual(.focusChanged) }
+                }
+                if ProcessInfo.processInfo.environment["VH_INSERTION_TRACE"] == "1", case .target(let captured) = target {
+                    log("insert-test target: \(captured.bundleID ?? "unknown"); AX-writable=\(captured.axWritable); selection-known=\(captured.selection != nil)")
+                }
+                let delayIndex = CommandLine.arguments.firstIndex(of: "--insert-delay-ms")
+                let delay = delayIndex.flatMap { $0 + 1 < CommandLine.arguments.count ? Int(CommandLine.arguments[$0 + 1]) : nil } ?? 1000
+                try? await Task.sleep(nanoseconds: UInt64(max(0, min(10000, delay))) * 1_000_000)
                 do {
-                    try await TextInjector.insert(text, method: self.state.insertMethod, restoreClipboard: self.state.restoreClipboard)
-                    log("insert-test done")
+                    let methodIndex = CommandLine.arguments.firstIndex(of: "--insertion-method")
+                    let method = methodIndex.flatMap { $0 + 1 < CommandLine.arguments.count ? TextInjector.Method(rawValue: CommandLine.arguments[$0 + 1]) : nil } ?? self.state.insertMethod
+                    let outcome = try await TextInjector.insert(text, method: method, restoreClipboard: self.state.restoreClipboard,
+                        target: target, verify: CommandLine.arguments.contains("--verify-insertion"))
+                    log("insert-test OUTCOME: \(outcome.code); reason=\(outcome.reason?.rawValue ?? "none")")
                     self.diagnosticExitCode = 0
                 } catch {
                     log("insert-test ERROR: \(error.localizedDescription)")

@@ -43,7 +43,7 @@ final class SessionProcessTests: XCTestCase {
                 recognize: { recording, config in
                     calls += 1
                     return try await OpenAITranscriber.transcribe(recording, config: config.openAI)
-                }, insertText: { _, _, _ in insertions += 1 }, sessionStore: store)
+                }, insertText: { _, _, _, _, _ in insertions += 1; return .attemptedUnverified }, sessionStore: store)
             state.openAIKey = "fixture-current-key"
             await state.dictations.refresh(); XCTAssertEqual(calls, 0)
             if mode == "long-offline" {
