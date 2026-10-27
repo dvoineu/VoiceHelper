@@ -2,7 +2,7 @@ import AppKit
 import Combine
 import ServiceManagement
 
-enum STTProvider: String, CaseIterable, Identifiable {
+enum STTProvider: String, CaseIterable, Identifiable, Codable, Sendable {
     case local
     case openai
     case deepgram
@@ -53,6 +53,9 @@ struct LanguageChoice: Identifiable, Hashable {
 @MainActor
 final class AppState: ObservableObject {
     static let shared = AppState()
+    let dictations: DictationLibrary
+    enum SettingsTab: Hashable { case general, recognition, dictations, shortcuts, permissions }
+    @Published var settingsTab: SettingsTab = .general
 
     enum Phase: Equatable {
         case idle
@@ -111,6 +114,9 @@ final class AppState: ObservableObject {
     private let makeStream: (DeepgramStream.Config) -> DeepgramStream
     private var hudWork: Task<Void, Never>?
     private var sessionID: UUID?
+    private var savedSessionID: UUID?
+    private var recoveryLease: SessionLease?
+    private var stoppedRecording: AudioRecorder.Recording?
     private var activeConfig: TranscriptionConfig?
     private var finishWork: Task<Void, Never>?
     private var isShuttingDown = false
@@ -130,7 +136,8 @@ final class AppState: ObservableObject {
          insertText: @escaping @MainActor (String, TextInjector.Method, Bool) async throws -> Void = {
              try await TextInjector.insert($0, method: $1, restoreClipboard: $2)
          },
-         makeStream: @escaping (DeepgramStream.Config) -> DeepgramStream = { DeepgramStream(config: $0) }) {
+         makeStream: @escaping (DeepgramStream.Config) -> DeepgramStream = { DeepgramStream(config: $0) },
+         sessionStore: SessionStore? = nil) {
         self.recorder = recorder
         self.requestMicrophone = requestMicrophone
         self.systemIntegration = systemIntegration
@@ -138,6 +145,8 @@ final class AppState: ObservableObject {
         self.processText = processText
         self.insertText = insertText
         self.makeStream = makeStream
+        let policy = DictationRetention(rawValue: UserDefaults.standard.string(forKey: "dictationRetention") ?? "off") ?? .off
+        dictations = DictationLibrary(store: sessionStore ?? (systemIntegration ? .standard(retention: policy) : nil), persistSettings: systemIntegration)
         if systemIntegration { load() }
         else { showOverlay = false }
 
@@ -205,6 +214,9 @@ final class AppState: ObservableObject {
         let id = UUID()
         hudWork?.cancel()
         sessionID = id
+        savedSessionID = id
+        recoveryLease = SessionLease()
+        stoppedRecording = nil
         activeConfig = transcriptionConfig
         let selectedProvider = provider
         let selectedLanguage = languageCode
@@ -239,6 +251,9 @@ final class AppState: ObservableObject {
                     log("model ready: \(modelPath)")
                 }
 
+                try await dictations.begin(id, config: savedConfig(for: activeConfig ?? transcriptionConfig))
+                guard !Task.isCancelled, sessionID == id else { dictations.discardRecording(id); return }
+
                 recorder.onLevel = { [weak self] value in
                     Task { @MainActor in
                         guard let self, self.sessionID == id else { return }
@@ -262,10 +277,19 @@ final class AppState: ObservableObject {
                     }
                     try stream.connect()
                     deepgram = stream
-                    recorder.onChunk = { [stream] chunk in stream.send(chunk) }
                 } else {
-                    recorder.onChunk = nil
                     deepgram = nil
+                }
+                let stream = deepgram
+                let journal = dictations.store
+                recorder.onChunk = { [weak self, stream] chunk in
+                    stream?.send(chunk)
+                    journal?.appendPCM(chunk, to: id, onFailure: { message in
+                        Task { @MainActor in
+                            guard let self, self.sessionID == id else { return }
+                            self.dictations.warning = message
+                        }
+                    })
                 }
 
                 try recorder.start()
@@ -279,15 +303,15 @@ final class AppState: ObservableObject {
     }
 
     func finishDictation() {
-        guard phase == .recording else { return }
+        guard phase == .recording, let id = sessionID else { return }
         phase = .transcribing
         if systemIntegration { HotkeyManager.shared.setCancelEnabled(true) }
         let pendingStart = startWork
-        let id = sessionID
         // Settings changes apply to the next recording, never to an in-flight job.
         let config = activeConfig ?? transcriptionConfig
         let insertion = insertMethod
         let restore = restoreClipboard
+        let lease = recoveryLease
 
         finishWork = Task { [self] in
             // The recorder may still be starting (e.g. a pending mic-permission
@@ -296,39 +320,21 @@ final class AppState: ObservableObject {
             guard phase == .transcribing, sessionID == id, !Task.isCancelled else { return } // start failed and reset
 
             let recording = recorder.stop()
+            stoppedRecording = recording
             log("recording stopped: \(recording.samples.count) samples, \(String(format: "%.1f", recording.duration))s")
 
             do {
-                let raw: String
-                if let recognize { raw = try await recognize(recording, config) }
-                else { raw = try await transcribe(recording, config: config) }
-                guard sessionID == id, !Task.isCancelled else { return }
-                let text = try await processText(raw)
-                guard sessionID == id, !Task.isCancelled else { return }
-                let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                if trimmed.isEmpty {
-                    log("no speech detected")
-                    transient("No speech detected")
-                } else {
-                    log("transcription ready (\(trimmed.count) characters)")
-                    if !Permissions.accessibilityTrusted {
-                        // Insertion is still attempted — CGEvent posting works on
-                        // many setups even when the AX check reports false. The
-                        // system prompt is never raised automatically (it used to
-                        // pop up on every dictation); the Permissions tab raises it.
-                        log("hint: if text does not appear, grant Accessibility in Settings → Permissions")
-                    }
-                    phase = .inserting
-                    try await insertText(trimmed, insertion, restore)
-                    guard sessionID == id, !Task.isCancelled else { return }
-                    transient("✓ " + String(trimmed.prefix(90)))
-                }
+                try await dictations.finishAudio(id, recording: recording, lease: lease)
+                try checkSession(id)
+                stoppedRecording = nil
+                try await recognizeAndSave(recording, config: config, operation: id, saved: id,
+                                           insert: true, method: insertion, restore: restore)
             } catch is CancellationError {
                 guard sessionID == id else { return }
                 cancelDictation()
             } catch {
                 guard sessionID == id, !Task.isCancelled else { return }
-                fail(error.localizedDescription)
+                fail(error.localizedDescription, code: DictationLibrary.failureCode(error, inserting: phase == .inserting))
             }
             guard sessionID == id else { return }
             deepgram?.abort()
@@ -336,6 +342,7 @@ final class AppState: ObservableObject {
             interimText = ""
             level = 0
             sessionID = nil
+            savedSessionID = nil
             activeConfig = nil
             phase = .idle
             if systemIntegration { HotkeyManager.shared.setCancelEnabled(false) }
@@ -346,8 +353,15 @@ final class AppState: ObservableObject {
         log("cancel requested (phase: \(phase))")
         switch phase {
         case .recording, .transcribing, .inserting:
+            recoveryLease?.cancel(); recoveryLease = nil
+            if let saved = savedSessionID {
+                if phase == .recording { dictations.discardRecording(saved) }
+                else { dictations.failed(saved, recording: stoppedRecording, code: "cancelled", cancelled: true) }
+            }
             let wasInserting = phase == .inserting
             sessionID = nil
+            savedSessionID = nil
+            stoppedRecording = nil
             activeConfig = nil
             startWork?.cancel()
             finishWork?.cancel()
@@ -374,6 +388,86 @@ final class AppState: ObservableObject {
         let language: String
         let openAI: OpenAITranscriber.Config
         let deepgram: DeepgramStream.Config
+    }
+
+    private func savedConfig(for config: TranscriptionConfig) -> SavedRecognitionConfig {
+        let model: String
+        let endpoint: String?
+        switch config.provider {
+        case .local: model = config.modelID; endpoint = nil
+        case .openai: model = config.openAI.model; endpoint = config.openAI.baseURL
+        case .deepgram: model = config.deepgram.model; endpoint = config.deepgram.baseURL
+        }
+        return .init(provider: config.provider, model: model, language: config.language, endpoint: endpoint)
+    }
+
+    private func checkSession(_ id: UUID) throws {
+        try Task.checkCancellation()
+        guard sessionID == id, !isShuttingDown else { throw CancellationError() }
+    }
+
+    private func recognizeAndSave(_ recording: AudioRecorder.Recording, config: TranscriptionConfig,
+                                  operation: UUID, saved: UUID, insert: Bool,
+                                  method: TextInjector.Method = .paste, restore: Bool = true,
+                                  startAttempt: Bool = true) async throws {
+        try checkSession(operation)
+        let lease = recoveryLease
+        if startAttempt { try await dictations.recognizing(saved, lease: lease); try checkSession(operation) }
+        let raw: String
+        if let recognize { raw = try await recognize(recording, config) }
+        else { raw = try await transcribe(recording, config: config) }
+        try checkSession(operation)
+        try await dictations.save(saved, raw: raw, text: raw, lease: lease)
+        try checkSession(operation)
+        let text = try await processText(raw).trimmingCharacters(in: .whitespacesAndNewlines)
+        try checkSession(operation)
+        try await dictations.save(saved, raw: raw, text: text, lease: lease)
+        try checkSession(operation)
+        if text.isEmpty { transient("No speech detected") }
+        else if insert {
+            phase = .inserting
+            try await insertText(text, method, restore)
+            try checkSession(operation)
+            transient("✓ " + String(text.prefix(90)))
+        } else { transient(String(localized: "Text ready in Dictations")) }
+        await dictations.finish(saved, insertionRequested: insert && !text.isEmpty, lease: lease)
+        try checkSession(operation)
+    }
+
+    /// The view confirms cloud transmission before calling this explicit action.
+    /// Recovered results are never automatically inserted into the active app.
+    func retryDictation(_ record: SavedDictation) {
+        guard phase == .idle, !isShuttingDown, dictations.store != nil else { return }
+        guard !record.config.endpointWasRedacted else { dictations.error = SessionStoreError.unsafeEndpoint.localizedDescription; return }
+        let saved = record.config
+        let config = TranscriptionConfig(provider: saved.provider, modelID: saved.model, language: saved.language,
+            openAI: .init(baseURL: saved.endpoint ?? "https://api.openai.com/v1", apiKey: openAIKey, model: saved.model, language: saved.language),
+            deepgram: .init(apiKey: deepgramKey, model: saved.model, language: saved.language, baseURL: saved.endpoint))
+        let operation = UUID()
+        let lease = SessionLease()
+        recoveryLease = lease
+        sessionID = operation; savedSessionID = record.id; activeConfig = config
+        phase = .transcribing; hudWork?.cancel(); hudMessage = ""; hudIsError = false
+        if systemIntegration { HotkeyManager.shared.setCancelEnabled(true) }
+        finishWork = Task { [self] in
+            do {
+                try checkSession(operation)
+                try await dictations.recognizing(record.id, lease: lease); try checkSession(operation)
+                guard let store = dictations.store else { throw SessionStoreError.missing }
+                let audio = try await store.audio(record.id); try checkSession(operation)
+                try await recognizeAndSave(audio, config: config, operation: operation, saved: record.id, insert: false, startAttempt: false)
+            } catch is CancellationError {
+                guard sessionID == operation else { return }
+                cancelDictation()
+            } catch {
+                guard sessionID == operation, !Task.isCancelled else { return }
+                fail(error.localizedDescription, code: DictationLibrary.failureCode(error))
+            }
+            guard sessionID == operation else { return }
+            sessionID = nil; savedSessionID = nil; activeConfig = nil; phase = .idle
+            recoveryLease = nil
+            if systemIntegration { HotkeyManager.shared.setCancelEnabled(false) }
+        }
     }
 
     private var transcriptionConfig: TranscriptionConfig {
@@ -449,12 +543,19 @@ final class AppState: ObservableObject {
 
     // MARK: - HUD helpers
 
-    private func fail(_ message: String) {
+    private func fail(_ message: String, code: String = "recognition") {
+        recoveryLease?.cancel(); recoveryLease = nil
+        if let saved = savedSessionID {
+            let recording = phase == .recording ? recorder.stop() : stoppedRecording
+            dictations.failed(saved, recording: recording, code: code)
+        }
         sessionID = nil
+        savedSessionID = nil
+        stoppedRecording = nil
         activeConfig = nil
         startWork?.cancel()
         finishWork?.cancel()
-        log("error: \(message)")
+        log("dictation failed (see application UI)")
         deepgram?.abort()
         deepgram = nil
         recorder.cancel()
@@ -578,8 +679,16 @@ final class AppState: ObservableObject {
     func waitForCompletion() async { await finishWork?.value }
 
     func shutdown() {
+        recoveryLease?.cancel(); recoveryLease = nil
+        guard !isShuttingDown else { return }
         isShuttingDown = true
+        if let saved = savedSessionID {
+            let recording = phase == .recording ? recorder.stop() : stoppedRecording
+            dictations.store?.preserveOnExit(saved, recording: recording)
+        }
         sessionID = nil
+        savedSessionID = nil
+        stoppedRecording = nil
         startWork?.cancel()
         finishWork?.cancel()
         hudWork?.cancel()
@@ -590,6 +699,11 @@ final class AppState: ObservableObject {
         deepgram = nil
         if systemIntegration { HotkeyManager.shared.setCancelEnabled(false); HUDPanel.shared.hide() }
         phase = .idle
+    }
+
+    func flushDictations(completion: @escaping @Sendable () -> Void) {
+        if let store = dictations.store { store.flush(completion: completion) }
+        else { completion() }
     }
 
 }

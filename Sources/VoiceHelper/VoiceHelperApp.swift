@@ -91,6 +91,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         menu.addItem(withTitle: "Language", action: nil, keyEquivalent: "").submenu = languages
         menu.addItem(.separator())
+        menu.addItem(withTitle: String(localized: "Dictations…"), action: #selector(openDictations), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self
         menu.addItem(withTitle: "Quit VoiceHelper", action: #selector(quit), keyEquivalent: "q").target = self
     }
@@ -123,6 +124,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let code = item.representedObject as? String { state.languageCode = code }
     }
     @objc private func openSettings() { showSettingsWindow() }
+    @objc private func openDictations() { state.settingsTab = .dictations; showSettingsWindow() }
     @objc private func quit() { NSApp.terminate(nil) }
 
     private var settingsWindow: NSWindow?
@@ -161,7 +163,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             log("application: preparing to quit")
             state.shutdown()
             TextInjector.restorePendingClipboard()
-            WhisperEngine.shared.shutdown(completion: completion)
+            let group = DispatchGroup()
+            group.enter(); state.flushDictations { group.leave() }
+            group.enter(); WhisperEngine.shared.shutdown { group.leave() }
+            group.notify(queue: .global(qos: .userInitiated), execute: completion)
         }, completed: { [weak self] in
             guard let owner = self else { return }
             TerminationReplyScheduler.schedule { [owner] in
