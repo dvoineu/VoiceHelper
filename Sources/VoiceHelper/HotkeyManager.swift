@@ -165,7 +165,7 @@ final class HotkeyManager {
         escRef = nil
     }
 
-    /// Esc is registered as a hotkey only while a recording is active —
+    /// Esc is registered while recording, recognizing, or inserting text —
     /// global key monitors need Accessibility, Carbon hotkeys do not.
     func setCancelEnabled(_ enabled: Bool) {
         if enabled, escRef == nil {

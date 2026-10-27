@@ -2,19 +2,49 @@ import Foundation
 
 protocol DeepgramTransport: AnyObject, Sendable {
     func resume()
+    func open(completion: @escaping @Sendable (Result<Void, Error>) -> Void)
     func send(_ message: URLSessionWebSocketTask.Message, completion: @escaping @Sendable (Error?) -> Void)
     func receive(completion: @escaping @Sendable (Result<URLSessionWebSocketTask.Message, Error>) -> Void)
     func cancel()
 }
 
+extension DeepgramTransport {
+    func open(completion: @escaping @Sendable (Result<Void, Error>) -> Void) {
+        resume()
+        completion(.success(()))
+    }
+}
+
+private final class WebSocketOpening: NSObject, URLSessionWebSocketDelegate, @unchecked Sendable {
+    private let lock = NSLock()
+    private var callback: (@Sendable (Result<Void, Error>) -> Void)?
+    func observe(_ callback: @escaping @Sendable (Result<Void, Error>) -> Void) { lock.withLock { self.callback = callback } }
+    func resolve(_ result: Result<Void, Error>) {
+        let callback = lock.withLock { let value = self.callback; self.callback = nil; return value }
+        callback?(result)
+    }
+    func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didOpenWithProtocol protocol: String?) { resolve(.success(())) }
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        if let error { resolve(.failure(error)) }
+    }
+    func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didCloseWith closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?) {
+        resolve(.failure(TranscriptionError.network("The connection closed before transcription was ready.")))
+    }
+}
+
 private final class WebSocketTransport: DeepgramTransport, @unchecked Sendable {
     private let session: URLSession
     private let task: URLSessionWebSocketTask
+    private let opening = WebSocketOpening()
     init(request: URLRequest) {
-        session = URLSession(configuration: .default)
+        session = URLSession(configuration: .ephemeral, delegate: opening, delegateQueue: nil)
         task = session.webSocketTask(with: request)
     }
     func resume() { task.resume() }
+    func open(completion: @escaping @Sendable (Result<Void, Error>) -> Void) {
+        opening.observe(completion)
+        task.resume()
+    }
     func send(_ message: URLSessionWebSocketTask.Message, completion: @escaping @Sendable (Error?) -> Void) {
         task.send(message, completionHandler: completion)
     }
@@ -22,6 +52,7 @@ private final class WebSocketTransport: DeepgramTransport, @unchecked Sendable {
         task.receive(completionHandler: completion)
     }
     func cancel() {
+        opening.resolve(.failure(CancellationError()))
         task.cancel(with: .goingAway, reason: nil)
         session.invalidateAndCancel()
     }
@@ -41,7 +72,10 @@ final class DeepgramStream: @unchecked Sendable {
     private let queue = DispatchQueue(label: "voicehelper.deepgram")
     private let config: Config
     private let finishTimeout: TimeInterval
+    private let deadlines: NetworkDeadlines
     private let makeTransport: @Sendable (URLRequest) -> any DeepgramTransport
+    private let admission = NSLock()
+    private var didConnect = false
     private var transport: (any DeepgramTransport)?
     private var state: State = .new
     private var finals: [String] = []
@@ -52,17 +86,28 @@ final class DeepgramStream: @unchecked Sendable {
     private var outgoing: [URLSessionWebSocketTask.Message] = []
     private var sending = false
     private var interimHandler: (@Sendable (String) -> Void)?
+    private var failureHandler: (@Sendable (Error) -> Void)?
+    private var connected = false
+    private var connectionTimer: DispatchWorkItem?
+    private var idleTimer: DispatchWorkItem?
+    private var overallTimer: DispatchWorkItem?
 
     /// Delivered on the main queue, outside the stream's serial queue.
     var onInterim: (@Sendable (String) -> Void)? {
         get { queue.sync { interimHandler } }
         set { queue.sync { interimHandler = newValue } }
     }
+    var onFailure: (@Sendable (Error) -> Void)? {
+        get { queue.sync { failureHandler } }
+        set { queue.sync { failureHandler = newValue } }
+    }
 
     init(config: Config, finishTimeout: TimeInterval = 5,
+         deadlines: NetworkDeadlines = .init(overall: 1800),
          makeTransport: @escaping @Sendable (URLRequest) -> any DeepgramTransport = { WebSocketTransport(request: $0) }) {
         self.config = config
         self.finishTimeout = finishTimeout
+        self.deadlines = deadlines
         self.makeTransport = makeTransport
     }
 
@@ -86,11 +131,31 @@ final class DeepgramStream: @unchecked Sendable {
         guard let url = components.url else { throw TranscriptionError.invalidURL }
         var request = URLRequest(url: url)
         request.setValue("Token \(config.apiKey)", forHTTPHeaderField: "Authorization")
-        try queue.sync {
-            guard state == .new else { throw TranscriptionError.network("The stream has already been opened.") }
-            transport = makeTransport(request)
+        guard admission.withLock({
+            guard !didConnect else { return false }
+            didConnect = true
+            return true
+        }) else { throw TranscriptionError.network("The stream has already been opened.") }
+        let streamRequest = request
+        queue.async { [self] in
+            guard state == .new else { return }
+            transport = makeTransport(streamRequest)
             state = .open
-            transport?.resume()
+            connectionTimer = timer(after: deadlines.connection, error: .connection)
+            overallTimer = timer(after: deadlines.overall, error: .overall)
+            transport?.open { [weak self] result in
+                guard let self else { return }
+                self.queue.async {
+                    guard self.state != .closed else { return }
+                    switch result {
+                    case .success:
+                        self.connected = true
+                        self.madeProgress()
+                        self.sendNext()
+                    case .failure(let error): self.close(error: error)
+                    }
+                }
+            }
             receiveNext()
         }
     }
@@ -105,35 +170,40 @@ final class DeepgramStream: @unchecked Sendable {
     }
 
     func finish() async throws -> String {
-        try await withCheckedThrowingContinuation { continuation in
-            queue.async { [self] in
-                if state == .closed {
-                    complete(continuation)
-                    return
+        try await withTaskCancellationHandler {
+            try Task.checkCancellation()
+            return try await withCheckedThrowingContinuation { continuation in
+                queue.async { [self] in
+                    if state == .closed {
+                        complete(continuation)
+                        return
+                    }
+                    guard state == .open else {
+                        continuation.resume(throwing: TranscriptionError.network("The stream is not ready to finish."))
+                        return
+                    }
+                    state = .finishing
+                    finishContinuation = continuation
+                    outgoing.append(.string("{\"type\":\"CloseStream\"}"))
+                    let deadline = DispatchWorkItem { [weak self] in
+                        self?.close(error: TranscriptionTimeout.finalization)
+                    }
+                    timeout = deadline
+                    queue.asyncAfter(deadline: .now() + finishTimeout, execute: deadline)
+                    sendNext()
                 }
-                guard state == .open else {
-                    continuation.resume(throwing: TranscriptionError.network("The stream is not ready to finish."))
-                    return
-                }
-                state = .finishing
-                finishContinuation = continuation
-                outgoing.append(.string("{\"type\":\"CloseStream\"}"))
-                let deadline = DispatchWorkItem { [weak self] in
-                    self?.close(error: TranscriptionError.network("Transcription timed out. Please try again."))
-                }
-                timeout = deadline
-                queue.asyncAfter(deadline: .now() + finishTimeout, execute: deadline)
-                sendNext()
             }
+        } onCancel: {
+            self.abort()
         }
     }
 
     func abort() {
-        queue.sync { close(error: CancellationError()) }
+        queue.async { self.close(error: CancellationError()) }
     }
 
     private func sendNext() {
-        guard !sending, state != .closed, !outgoing.isEmpty, let transport else { return }
+        guard connected, !sending, state != .closed, !outgoing.isEmpty, let transport else { return }
         sending = true
         let message = outgoing.removeFirst()
         transport.send(message) { [weak self] error in
@@ -141,7 +211,7 @@ final class DeepgramStream: @unchecked Sendable {
             self.queue.async {
                 self.sending = false
                 if let error { self.close(error: TranscriptionError.network(error.localizedDescription)) }
-                else { self.sendNext() }
+                else { self.madeProgress(); self.sendNext() }
             }
         }
     }
@@ -154,6 +224,7 @@ final class DeepgramStream: @unchecked Sendable {
                 guard self.state != .closed else { return }
                 switch result {
                 case .success(let message):
+                    self.madeProgress()
                     switch message {
                     case .data(let data): self.handle(data)
                     case .string(let text): self.handle(Data(text.utf8))
@@ -194,6 +265,8 @@ final class DeepgramStream: @unchecked Sendable {
         failure = error
         timeout?.cancel()
         timeout = nil
+        connectionTimer?.cancel(); idleTimer?.cancel(); overallTimer?.cancel()
+        connectionTimer = nil; idleTimer = nil; overallTimer = nil
         outgoing.removeAll()
         transport?.cancel()
         transport = nil
@@ -201,6 +274,23 @@ final class DeepgramStream: @unchecked Sendable {
             finishContinuation = nil
             complete(continuation)
         }
+        if let error, !(error is CancellationError), let handler = failureHandler {
+            DispatchQueue.main.async { handler(error) }
+        }
+    }
+
+    private func timer(after seconds: TimeInterval, error: TranscriptionTimeout) -> DispatchWorkItem {
+        let item = DispatchWorkItem { [weak self] in self?.close(error: error) }
+        queue.asyncAfter(deadline: .now() + seconds, execute: item)
+        return item
+    }
+
+    private func madeProgress() {
+        guard state != .closed else { return }
+        connectionTimer?.cancel()
+        connectionTimer = nil
+        idleTimer?.cancel()
+        idleTimer = timer(after: deadlines.idle, error: .idle)
     }
 
     private func complete(_ continuation: CheckedContinuation<String, Error>) {

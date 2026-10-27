@@ -58,6 +58,7 @@ final class AppState: ObservableObject {
         case idle
         case recording
         case transcribing
+        case inserting
     }
 
     // MARK: Published state
@@ -103,6 +104,12 @@ final class AppState: ObservableObject {
     private let recorder: any AudioRecording
     private let requestMicrophone: () async -> Bool
     private let systemIntegration: Bool
+    typealias Recognition = @MainActor (AudioRecorder.Recording, TranscriptionConfig) async throws -> String
+    private let recognize: Recognition?
+    private let processText: @MainActor (String) async throws -> String
+    private let insertText: @MainActor (String, TextInjector.Method, Bool) async throws -> Void
+    private let makeStream: (DeepgramStream.Config) -> DeepgramStream
+    private var hudWork: Task<Void, Never>?
     private var sessionID: UUID?
     private var activeConfig: TranscriptionConfig?
     private var finishWork: Task<Void, Never>?
@@ -117,10 +124,20 @@ final class AppState: ObservableObject {
 
     init(recorder: any AudioRecording = AudioRecorder(),
          requestMicrophone: @escaping () async -> Bool = { await Permissions.requestMicrophone() },
-         systemIntegration: Bool = true) {
+         systemIntegration: Bool = true,
+         recognize: Recognition? = nil,
+         processText: @escaping @MainActor (String) async throws -> String = { $0 },
+         insertText: @escaping @MainActor (String, TextInjector.Method, Bool) async throws -> Void = {
+             try await TextInjector.insert($0, method: $1, restoreClipboard: $2)
+         },
+         makeStream: @escaping (DeepgramStream.Config) -> DeepgramStream = { DeepgramStream(config: $0) }) {
         self.recorder = recorder
         self.requestMicrophone = requestMicrophone
         self.systemIntegration = systemIntegration
+        self.recognize = recognize
+        self.processText = processText
+        self.insertText = insertText
+        self.makeStream = makeStream
         if systemIntegration { load() }
         else { showOverlay = false }
 
@@ -166,7 +183,7 @@ final class AppState: ObservableObject {
             startDictation()
         case .recording:
             finishDictation()
-        case .transcribing:
+        case .transcribing, .inserting:
             break
         }
     }
@@ -186,6 +203,7 @@ final class AppState: ObservableObject {
     func startDictation() {
         guard phase == .idle, !isShuttingDown else { return }
         let id = UUID()
+        hudWork?.cancel()
         sessionID = id
         activeConfig = transcriptionConfig
         let selectedProvider = provider
@@ -229,7 +247,13 @@ final class AppState: ObservableObject {
                 }
 
                 if selectedProvider == .deepgram {
-                    let stream = DeepgramStream(config: streamConfig)
+                    let stream = makeStream(streamConfig)
+                    stream.onFailure = { [weak self] error in
+                        Task { @MainActor in
+                            guard let self, self.sessionID == id else { return }
+                            self.fail(error.localizedDescription)
+                        }
+                    }
                     stream.onInterim = { [weak self] text in
                         Task { @MainActor in
                             guard let self, self.sessionID == id else { return }
@@ -257,7 +281,7 @@ final class AppState: ObservableObject {
     func finishDictation() {
         guard phase == .recording else { return }
         phase = .transcribing
-        if systemIntegration { HotkeyManager.shared.setCancelEnabled(false) }
+        if systemIntegration { HotkeyManager.shared.setCancelEnabled(true) }
         let pendingStart = startWork
         let id = sessionID
         // Settings changes apply to the next recording, never to an in-flight job.
@@ -275,7 +299,11 @@ final class AppState: ObservableObject {
             log("recording stopped: \(recording.samples.count) samples, \(String(format: "%.1f", recording.duration))s")
 
             do {
-                let text = try await transcribe(recording, config: config)
+                let raw: String
+                if let recognize { raw = try await recognize(recording, config) }
+                else { raw = try await transcribe(recording, config: config) }
+                guard sessionID == id, !Task.isCancelled else { return }
+                let text = try await processText(raw)
                 guard sessionID == id, !Task.isCancelled else { return }
                 let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
                 if trimmed.isEmpty {
@@ -290,13 +318,19 @@ final class AppState: ObservableObject {
                         // pop up on every dictation); the Permissions tab raises it.
                         log("hint: if text does not appear, grant Accessibility in Settings → Permissions")
                     }
-                    try TextInjector.insert(trimmed, method: insertion, restoreClipboard: restore)
+                    phase = .inserting
+                    try await insertText(trimmed, insertion, restore)
+                    guard sessionID == id, !Task.isCancelled else { return }
                     transient("✓ " + String(trimmed.prefix(90)))
                 }
+            } catch is CancellationError {
+                guard sessionID == id else { return }
+                cancelDictation()
             } catch {
                 guard sessionID == id, !Task.isCancelled else { return }
                 fail(error.localizedDescription)
             }
+            guard sessionID == id else { return }
             deepgram?.abort()
             deepgram = nil
             interimText = ""
@@ -304,25 +338,32 @@ final class AppState: ObservableObject {
             sessionID = nil
             activeConfig = nil
             phase = .idle
+            if systemIntegration { HotkeyManager.shared.setCancelEnabled(false) }
         }
     }
 
     func cancelDictation() {
-        log("cancel requested (phase: \(phase == .recording ? "recording" : phase == .transcribing ? "transcribing" : "idle"))")
+        log("cancel requested (phase: \(phase))")
         switch phase {
-        case .recording:
+        case .recording, .transcribing, .inserting:
+            let wasInserting = phase == .inserting
             sessionID = nil
             activeConfig = nil
             startWork?.cancel()
+            finishWork?.cancel()
             recorder.cancel()
+            recorder.onChunk = nil
+            recorder.onLevel = nil
             deepgram?.abort()
             deepgram = nil
             if systemIntegration { HotkeyManager.shared.setCancelEnabled(false) }
             interimText = ""
             level = 0
             phase = .idle
-            transient("Cancelled")
-        case .transcribing, .idle:
+            transient(wasInserting
+                ? String(localized: "Dictation cancelled. Some text may already have been inserted.")
+                : String(localized: "Dictation cancelled"))
+        case .idle:
             break
         }
     }
@@ -412,6 +453,7 @@ final class AppState: ObservableObject {
         sessionID = nil
         activeConfig = nil
         startWork?.cancel()
+        finishWork?.cancel()
         log("error: \(message)")
         deepgram?.abort()
         deepgram = nil
@@ -424,10 +466,12 @@ final class AppState: ObservableObject {
     }
 
     private func transient(_ message: String, isError: Bool = false) {
+        hudWork?.cancel()
         hudMessage = message
         hudIsError = isError
-        Task {
-            try? await Task.sleep(nanoseconds: isError ? 4_500_000_000 : 2_500_000_000)
+        hudWork = Task {
+            do { try await Task.sleep(nanoseconds: isError ? 4_500_000_000 : 2_500_000_000) }
+            catch { return }
             if self.hudMessage == message {
                 self.hudMessage = ""
                 self.hudIsError = false
@@ -507,7 +551,7 @@ final class AppState: ObservableObject {
         guard !suppressPersist, systemIntegration else { return }
         let errors = HotkeyManager.shared.register(toggle: toggleHotkey, pushToTalk: pushToTalkHotkey)
         shortcutError = errors.isEmpty ? nil : errors.joined(separator: "\n")
-        if phase == .recording { HotkeyManager.shared.setCancelEnabled(true) }
+        if phase != .idle { HotkeyManager.shared.setCancelEnabled(true) }
     }
 
     private func applyLoginItem() {
@@ -531,12 +575,14 @@ final class AppState: ObservableObject {
     }
 
     func waitForStartup() async { await startWork?.value }
+    func waitForCompletion() async { await finishWork?.value }
 
     func shutdown() {
         isShuttingDown = true
         sessionID = nil
         startWork?.cancel()
         finishWork?.cancel()
+        hudWork?.cancel()
         recorder.cancel()
         recorder.onChunk = nil
         recorder.onLevel = nil

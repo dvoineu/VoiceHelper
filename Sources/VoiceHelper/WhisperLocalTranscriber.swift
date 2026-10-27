@@ -44,9 +44,19 @@ final class WhisperEngine: @unchecked Sendable {
     private let queue = DispatchQueue(label: "voicehelper.whisper", qos: .userInitiated)
     private var ctx: OpaquePointer?
     private var loadedPath: String?
-    private var isShuttingDown = false
+    private let jobsLock = NSLock()
+    private var acceptingJobs = true
+    private var jobs: [UUID: InferenceJob] = [:]
+    private let timeout: TimeInterval
+    typealias Inference = @Sendable ([Float], String, String, InferenceJob) throws -> String
+    private let inference: Inference?
+    private let onEncoderBegin: (@Sendable () -> Void)?
+    var pendingJobCount: Int { jobsLock.withLock { jobs.count } }
 
-    init() {
+    init(timeout: TimeInterval = 180, onEncoderBegin: (@Sendable () -> Void)? = nil, inference: Inference? = nil) {
+        self.timeout = timeout
+        self.inference = inference
+        self.onEncoderBegin = onEncoderBegin
         // whisper.cpp logs to stderr by default; keep the console quiet.
         whisper_log_set({ _, _, _ in }, nil)
     }
@@ -55,26 +65,40 @@ final class WhisperEngine: @unchecked Sendable {
         try Task.checkCancellation()
         guard samples.count > Int(AudioRecorder.sampleRate) / 4 else { return "" }
         log("whisper: queued \(samples.count) samples, model \(modelPath)")
-        return try await withCheckedThrowingContinuation { continuation in
-            queue.async {
-                log("whisper: worker started")
-                guard !self.isShuttingDown else {
-                    continuation.resume(throwing: CancellationError())
-                    return
-                }
-                do {
-                    let text = try autoreleasepool { try self.transcribeSync(samples: samples, modelPath: modelPath, language: language) }
-                    log("whisper: done")
-                    continuation.resume(returning: text)
-                } catch {
-                    log("whisper: failed \(error.localizedDescription)")
-                    continuation.resume(throwing: error)
+        let id = UUID()
+        let job = InferenceJob(onEncoderBegin: onEncoderBegin)
+        guard jobsLock.withLock({
+            guard acceptingJobs else { return false }
+            jobs[id] = job
+            return true
+        }) else { throw CancellationError() }
+
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                job.install(continuation)
+                job.armDeadline(after: timeout)
+                queue.async { [self] in
+                    defer { _ = jobsLock.withLock { jobs.removeValue(forKey: id) } }
+                    do {
+                        try job.checkCancellation()
+                        let text = try autoreleasepool {
+                            if let inference { return try inference(samples, modelPath, language, job) }
+                            return try transcribeSync(samples: samples, modelPath: modelPath, language: language, job: job)
+                        }
+                        try job.checkCancellation()
+                        job.complete(.success(text))
+                    } catch {
+                        job.complete(.failure(error))
+                    }
                 }
             }
+        } onCancel: {
+            job.cancel()
         }
     }
 
-    private func transcribeSync(samples: [Float], modelPath: String, language: String) throws -> String {
+    private func transcribeSync(samples: [Float], modelPath: String, language: String, job: InferenceJob) throws -> String {
+        try job.checkCancellation()
         if ctx == nil || loadedPath != modelPath {
             log("whisper: loading model")
             if let existing = ctx {
@@ -90,6 +114,7 @@ final class WhisperEngine: @unchecked Sendable {
             loadedPath = modelPath
         }
         guard let ctx else { throw TranscriptionError.modelLoad(modelPath) }
+        try job.checkCancellation()
 
         var params = whisper_full_default_params(WHISPER_SAMPLING_GREEDY)
         params.n_threads = Int32(min(8, ProcessInfo.processInfo.activeProcessorCount))
@@ -100,6 +125,19 @@ final class WhisperEngine: @unchecked Sendable {
         params.no_timestamps = true
         params.no_context = true
         params.translate = false
+        // ABI validated against whisper.cpp 231638a (see whisper-revision.txt).
+        // job stays strongly retained by the queue closure until this call exits.
+        let signal = Unmanaged.passUnretained(job).toOpaque()
+        params.abort_callback_user_data = signal
+        params.abort_callback = { data in
+            guard let data else { return false }
+            return Unmanaged<InferenceJob>.fromOpaque(data).takeUnretainedValue().shouldAbort
+        }
+        params.encoder_begin_callback_user_data = signal
+        params.encoder_begin_callback = { _, _, data in
+            guard let data else { return true }
+            return Unmanaged<InferenceJob>.fromOpaque(data).takeUnretainedValue().encoderWillBegin()
+        }
 
         let lang = strdup(language.isEmpty ? "auto" : language)
         params.language = UnsafePointer(lang)
@@ -108,6 +146,7 @@ final class WhisperEngine: @unchecked Sendable {
         let rc = samples.withUnsafeBufferPointer { ptr -> Int32 in
             whisper_full(ctx, params, ptr.baseAddress, Int32(ptr.count))
         }
+        try job.checkCancellation()
         guard rc == 0 else { throw TranscriptionError.inferenceFailed(rc) }
 
         var text = ""
@@ -124,17 +163,24 @@ final class WhisperEngine: @unchecked Sendable {
     }
 
     func shutdown(completion: @escaping @Sendable () -> Void) {
+        let active = jobsLock.withLock {
+            acceptingJobs = false
+            return Array(jobs.values)
+        }
+        active.forEach { $0.cancel() }
         queue.async { [self] in
-            isShuttingDown = true
             releaseContext()
             completion()
         }
     }
 
-    /// A final fence for AppKit's will-terminate notification: repeated terminate
-    /// requests must never run C++ static destructors ahead of queued cleanup.
-    func shutdownAndWait() {
-        queue.sync { isShuttingDown = true; releaseContext() }
+    /// For tests/CLI only. GUI shutdown uses an asynchronous drain and a hard
+    /// process-exit fallback; false never permits native destructors to run early.
+    @discardableResult
+    func shutdownAndWait(timeout: TimeInterval = 3) -> Bool {
+        let drained = DispatchSemaphore(value: 0)
+        shutdown { drained.signal() }
+        return drained.wait(timeout: .now() + timeout) == .success
     }
 
     private func releaseContext() {
