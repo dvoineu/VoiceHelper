@@ -1,0 +1,38 @@
+name: Доработка или рефакторинг
+description: Предложить функцию, изменение кода, документации или процесса.
+labels: [enhancement]
+body:
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Тип изменения
+      options:
+        - Новая функция
+        - Улучшение существующей функции
+        - Рефакторинг
+        - Сборка и инфраструктура
+        - Документация
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Проблема и польза
+      description: Какую задачу нужно решить и кому это поможет.
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Предлагаемое изменение
+      description: Опишите результат, границы задачи и связанные Issues.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Критерии готовности
+      description: Перечислите проверяемые условия завершения и способ проверки.
+      placeholder: "- [ ] ..."
+    validations:
+      required: true
