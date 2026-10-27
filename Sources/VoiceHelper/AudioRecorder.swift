@@ -28,7 +28,7 @@ struct PCMChunkBuffer {
 
 final class AudioRecorder: AudioRecording {
 
-    struct Recording {
+    struct Recording: Sendable {
         let samples: [Float]      // 16 kHz, mono, -1...1
         let duration: TimeInterval
     }

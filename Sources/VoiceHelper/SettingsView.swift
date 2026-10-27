@@ -13,15 +13,22 @@ struct SettingsView: View {
                 Text("VoiceHelper").font(.title2.weight(.semibold))
                 Spacer()
             }.padding(.horizontal, 20).padding(.top, 12)
-            TabView {
+            TabView(selection: $state.settingsTab) {
             GeneralTab(state: state)
                 .tabItem { Label("General", systemImage: "gearshape") }
+                .tag(AppState.SettingsTab.general)
             RecognitionTab(state: state)
                 .tabItem { Label("Recognition", systemImage: "waveform") }
+                .tag(AppState.SettingsTab.recognition)
+            DictationsTab(state: state, library: state.dictations)
+                .tabItem { Label("Dictations", systemImage: "text.bubble") }
+                .tag(AppState.SettingsTab.dictations)
             ShortcutsTab(state: state)
                 .tabItem { Label("Shortcuts", systemImage: "keyboard") }
+                .tag(AppState.SettingsTab.shortcuts)
             AboutTab()
                 .tabItem { Label("Permissions", systemImage: "checkmark.shield") }
+                .tag(AppState.SettingsTab.permissions)
         }
             .frame(width: 620, height: 500)
         }
