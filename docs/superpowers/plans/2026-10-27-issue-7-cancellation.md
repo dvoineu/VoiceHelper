@@ -19,7 +19,7 @@
 - [x] Make application termination asynchronous with a three-second forced-exit fallback; test repeated quit, native drain and uncooperative worker paths.
 - [x] Run regression/packaging suites, real local-model cancellation and restart, local HTTP/WebSocket fault fixtures, signed bundle/settings UI smoke, and fresh whole-branch review.
 - [ ] Physical global Esc verification (CUA injection did not deliver Carbon hotkeys); owner verification requested before merge.
-- [ ] Publish evidence and completed checkboxes in Issue #7; open a PR with Closes #7. Merge-dependent DoD remains pending until the owner authorizes merge.
+- [x] Publish evidence and completed checkboxes in Issue #7; open a PR with Closes #7: https://github.com/dvoineu/VoiceHelper/pull/30 (draft pending physical Esc confirmation). Merge-dependent DoD remains pending until the owner authorizes merge.
 
 ## Review focus
 
