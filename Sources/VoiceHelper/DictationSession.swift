@@ -63,6 +63,25 @@ struct SavedDictation: Codable, Identifiable, Equatable, Sendable {
     var attempts = 0
     var isPartial = false
     var failureCode: String?
+    var insertionCode: String?
+    var insertionReason: InsertionReason?
+    var insertionOutcome: InsertionOutcome? {
+        switch insertionCode {
+        case "inserted": return .inserted
+        case "attemptedUnverified": return .attemptedUnverified
+        case "requiresManualCopy": return .requiresManualCopy(insertionReason ?? .unknownTarget)
+        case "failed": return .failed(insertionReason ?? .unknownTarget)
+        default: return nil
+        }
+    }
+    var displayStatus: String {
+        switch insertionOutcome {
+        case .inserted: return String(localized: "Text inserted")
+        case .attemptedUnverified: return String(localized: "Insertion not confirmed")
+        case .requiresManualCopy, .failed: return String(localized: "Copy text manually")
+        default: return status.title
+        }
+    }
     // Runtime flags are deliberately excluded from the on-disk schema.
     var isDurable = false
     var storageWarning: String?
@@ -72,7 +91,7 @@ struct SavedDictation: Codable, Identifiable, Equatable, Sendable {
         self.id = id; self.createdAt = createdAt; updatedAt = createdAt; self.config = config
     }
     enum CodingKeys: String, CodingKey {
-        case schemaVersion, id, createdAt, updatedAt, config, status, rawText, text, audioBytes, attempts, isPartial, failureCode
+        case schemaVersion, id, createdAt, updatedAt, config, status, rawText, text, audioBytes, attempts, isPartial, failureCode, insertionCode, insertionReason
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -90,6 +109,8 @@ struct SavedDictation: Codable, Identifiable, Equatable, Sendable {
         attempts = try c.decodeIfPresent(Int.self, forKey: .attempts) ?? 0
         isPartial = try c.decodeIfPresent(Bool.self, forKey: .isPartial) ?? false
         failureCode = try c.decodeIfPresent(String.self, forKey: .failureCode)
+        insertionCode = try c.decodeIfPresent(String.self, forKey: .insertionCode)
+        insertionReason = try c.decodeIfPresent(String.self, forKey: .insertionReason).flatMap(InsertionReason.init(rawValue:))
     }
 }
 
@@ -121,6 +142,9 @@ final class SessionLease: @unchecked Sendable {
     private var revoked = false
     func cancel() { lock.withLock { revoked = true } }
     func check() throws { if lock.withLock({ revoked }) { throw CancellationError() } }
+    func withActive<T>(_ work: () -> T) throws -> T {
+        try lock.withLock { if revoked { throw CancellationError() }; return work() }
+    }
 }
 
 struct SystemSessionKey: SessionKeyProviding {

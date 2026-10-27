@@ -137,10 +137,10 @@ final class RegressionTests: XCTestCase {
         board.setString("user original", forType: .string)
         let first = try owner.snapshotBeforeReplacing(pasteboard: board)
         board.clearContents(); board.setString("first dictation", forType: .string)
-        owner.schedule(first, pasteboard: board, changeCount: board.changeCount)
+        owner.hold(first, pasteboard: board, changeCount: board.changeCount)
         let second = try owner.snapshotBeforeReplacing(pasteboard: board)
         board.clearContents(); board.setString("second dictation", forType: .string)
-        owner.schedule(second, pasteboard: board, changeCount: board.changeCount)
+        owner.hold(second, pasteboard: board, changeCount: board.changeCount)
         owner.restorePending()
         XCTAssertEqual(board.string(forType: .string), "user original")
     }

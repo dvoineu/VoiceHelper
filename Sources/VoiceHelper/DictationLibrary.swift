@@ -10,6 +10,7 @@ final class DictationLibrary: ObservableObject {
     @Published private(set) var retention: DictationRetention
     @Published var warning: String?
     @Published var error: String?
+    @Published var notice: String?
     private var expiryTimer: Timer?
 
     init(store: SessionStore?, persistSettings: Bool = false) {
@@ -64,6 +65,11 @@ final class DictationLibrary: ObservableObject {
         await refresh()
     }
 
+    func recordInsertion(_ id: UUID, outcome: InsertionOutcome, lease: SessionLease?) async throws {
+        try await store?.recordInsertion(id, outcome: outcome, lease: lease)
+        await refresh()
+    }
+
     func failed(_ id: UUID, recording: AudioRecorder.Recording? = nil, code: String, cancelled: Bool = false) {
         store?.endFailure(id, recording: recording, code: code, cancelled: cancelled)
         Task { await refresh() }
@@ -88,11 +94,15 @@ final class DictationLibrary: ObservableObject {
         } catch { self.error = (error as? SessionStoreError ?? (value == .off ? .deletionFailed : .unavailable)).localizedDescription }
     }
 
-    func copyText(_ record: SavedDictation) {
+    func copyText(_ record: SavedDictation) async {
         guard let text = record.text ?? record.rawText, !text.isEmpty else { return }
-        let board = NSPasteboard.general
-        board.clearContents()
-        if !board.setString(text, forType: .string) { error = String(localized: "Could not copy the text. Select it and copy it manually.") }
+        do {
+            let snapshot = try await PasteboardSnapshot.capture(pasteboard: .general)
+            try Task.checkCancellation()
+            try ClipboardWriter.copy(text, to: .general, snapshot: snapshot)
+            error = nil; notice = String(localized: "Text copied")
+        }
+        catch { self.error = String(localized: "Could not copy the text. Select it and copy it manually.") }
     }
 
     static func failureCode(_ error: Error, inserting: Bool = false) -> String {

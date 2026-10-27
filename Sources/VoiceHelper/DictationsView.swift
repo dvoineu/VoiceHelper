@@ -20,12 +20,13 @@ struct DictationsTab: View {
                 .font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
             if let error = library.error { Text(error).font(.caption).foregroundColor(.red) }
             if let warning = library.warning { Text(warning).font(.caption).foregroundColor(.orange) }
+            if let notice = library.notice { Text(notice).font(.caption).foregroundColor(.secondary) }
             HSplitView {
                 List(library.records, selection: $selection) { record in
                     VStack(alignment: .leading, spacing: 3) {
                         Text(record.createdAt, style: .date).font(.headline)
                         Text(record.createdAt, style: .time).font(.caption)
-                        Text(record.status.title).font(.caption).foregroundColor(.secondary)
+                        Text(record.displayStatus).font(.caption).foregroundColor(.secondary)
                         if !record.isDurable { Text("Memory only").font(.caption).foregroundColor(.orange) }
                     }.tag(record.id)
                 }.frame(minWidth: 160, idealWidth: 170, maxWidth: 210)
@@ -43,6 +44,12 @@ struct DictationsTab: View {
             }
             HStack {
                 Button("Refresh") { Task { await library.refresh() } }
+                if TextInjector.hasPendingClipboard {
+                    Button("Restore Previous Clipboard") {
+                        if TextInjector.restorePendingClipboard() { library.notice = nil }
+                        else { library.error = String(localized: "The previous clipboard could not be restored. Check clipboard access and try again.") }
+                    }
+                }
                 Spacer()
                 Button(state.phase == .recording ? "Stop Dictation" : "Start Dictation") { state.handleTogglePressed() }
                     .disabled(state.phase != .idle && state.phase != .recording)
@@ -83,16 +90,17 @@ struct DictationsTab: View {
 
     private func detail(_ record: SavedDictation) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(record.status.title).font(.headline)
+            Text(record.displayStatus).font(.headline)
+            if let outcome = record.insertionOutcome { Text(outcome.message).font(.caption).foregroundColor(.secondary) }
             Text("\(record.config.provider.shortLabel) · \(record.config.model) · \(record.config.language)").font(.caption).textSelection(.enabled)
             if let endpoint = record.config.endpoint { Text(endpoint).font(.caption).textSelection(.enabled) }
             if record.isPartial { Text("Only the last confirmed portion of the audio is available.").font(.caption).foregroundColor(.orange) }
-            if record.failureCode == "insertion" { Text("Text could not be inserted. Copy it below.").font(.caption).foregroundColor(.orange) }
+            if record.failureCode == "insertion" { Text("Insertion failed. Check the destination before copying the text below.").font(.caption).foregroundColor(.orange) }
             if !record.isDurable { Text("Copy this text before quitting VoiceHelper.").font(.caption).foregroundColor(.orange) }
             Text(record.text ?? record.rawText ?? String(localized: "No text yet. You can recognize the saved audio again."))
                 .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
             HStack {
-                Button("Copy Text") { library.copyText(record) }
+                Button("Copy Text") { Task { await library.copyText(record) } }
                     .disabled((record.text ?? record.rawText ?? "").isEmpty)
                 Button("Recognize Again…") { pendingRetry = record }
                     .disabled(state.phase != .idle || record.audioBytes == 0 || record.config.endpointWasRedacted)

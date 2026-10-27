@@ -22,7 +22,7 @@ final class DictationRecoveryTests: XCTestCase {
     }
 
     @MainActor
-    func testRAMOnlyResultCanBeCopiedToRealPasteboard() throws {
+    func testRAMOnlyResultCanBeCopiedToRealPasteboard() async throws {
         let board = NSPasteboard.general
         let original = board.pasteboardItems?.map { item in item.types.compactMap { type in item.data(forType: type).map { (type, $0) } } } ?? []
         defer {
@@ -33,7 +33,7 @@ final class DictationRecoveryTests: XCTestCase {
         let library = DictationLibrary(store: nil)
         var row = SavedDictation(id: UUID(), createdAt: Date(), config: .init(provider: .local, model: "tiny", language: "en"))
         row.text = "Unsaved result survives for copy."
-        library.copyText(row)
+        await library.copyText(row)
         XCTAssertEqual(board.string(forType: .string), row.text); XCTAssertNil(library.error)
     }
     @MainActor
@@ -79,7 +79,7 @@ final class DictationRecoveryTests: XCTestCase {
         let store = SessionStore(directory: root, retention: .oneDay, keyProvider: FixtureSessionKey())
         let state = AppState(recorder: RecoveryRecorder(), requestMicrophone: { true }, systemIntegration: false,
             recognize: { _, _ in "raw checkpoint" }, processText: { _ in throw URLError(.timedOut) },
-            insertText: { _, _, _ in XCTFail("Processing failed but text inserted") }, sessionStore: store)
+            insertText: { _, _, _, _, _ in XCTFail("Processing failed but text inserted"); return .attemptedUnverified }, sessionStore: store)
         state.startDictation(); await state.waitForStartup(); state.finishDictation(); await state.waitForCompletion()
         let rows = try await SessionStore(directory: root, retention: .oneDay, keyProvider: FixtureSessionKey()).list()
         XCTAssertEqual(rows.first?.rawText, "raw checkpoint"); state.shutdown()
@@ -111,7 +111,7 @@ final class DictationRecoveryTests: XCTestCase {
             XCTAssertEqual(config.openAI.baseURL, "https://original.invalid/v1")
             XCTAssertEqual(config.openAI.apiKey, "current-fixture-key")
             return "recovered text"
-        }, insertText: { _, _, _ in inserted = true }, sessionStore: reopened)
+        }, insertText: { _, _, _, _, _ in inserted = true; return .attemptedUnverified }, sessionStore: reopened)
         next.openAIKey = "current-fixture-key"
         await next.dictations.refresh()
         XCTAssertEqual(calls, 1, "Relaunch must not issue an automatic paid retry")
@@ -133,7 +133,7 @@ final class DictationRecoveryTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: root) }
         let store = SessionStore(directory: root, retention: .oneDay, keyProvider: FixtureSessionKey())
         let state = AppState(recorder: RecoveryRecorder(), requestMicrophone: { true }, systemIntegration: false,
-            recognize: { _, _ in "ready before insertion" }, insertText: { _, _, _ in throw CocoaError(.fileWriteNoPermission) }, sessionStore: store)
+            recognize: { _, _ in "ready before insertion" }, insertText: { _, _, _, _, _ in throw CocoaError(.fileWriteNoPermission) }, sessionStore: store)
         state.startDictation(); await state.waitForStartup(); state.finishDictation(); await state.waitForCompletion()
         await state.dictations.refresh()
         let row = try XCTUnwrap(state.dictations.records.first)

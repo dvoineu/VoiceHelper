@@ -23,10 +23,11 @@ final class SessionCancellationTests: XCTestCase {
         let gate = TextGate()
         var inserted = false
         let state = AppState(recorder: SessionRecorder(), requestMicrophone: { true }, systemIntegration: false,
-            recognize: { _, _ in "text" }, insertText: { _, _, _ in
+            recognize: { _, _ in "text" }, insertText: { _, _, _, _, _ in
                 _ = try await gate.wait()
                 try Task.checkCancellation()
                 inserted = true
+                return .attemptedUnverified
             })
         state.startDictation(); await state.waitForStartup(); state.finishDictation()
         await eventually { gate.isWaiting }
@@ -44,7 +45,7 @@ final class SessionCancellationTests: XCTestCase {
         var inserted: [String] = []
         let state = AppState(recorder: SessionRecorder(), requestMicrophone: { true }, systemIntegration: false,
             recognize: { _, _ in let gate = TextGate(); jobs.append(gate); return try await gate.wait() },
-            insertText: { text, _, _ in try Task.checkCancellation(); inserted.append(text) })
+            insertText: { text, _, _, _, _ in try Task.checkCancellation(); inserted.append(text); return .attemptedUnverified })
         var worst = Duration.zero
         for cycle in 0..<100 {
             state.startDictation(); await state.waitForStartup(); state.finishDictation()
@@ -78,7 +79,7 @@ final class SessionCancellationTests: XCTestCase {
         var inserted = false
         let state = AppState(recorder: SessionRecorder(), requestMicrophone: { true }, systemIntegration: false,
             recognize: { _, _ in "raw" }, processText: { _ in try await processor.wait() },
-            insertText: { _, _, _ in inserted = true })
+            insertText: { _, _, _, _, _ in inserted = true; return .attemptedUnverified })
         state.startDictation(); await state.waitForStartup(); state.finishDictation()
         await eventually { processor.isWaiting }
         state.cancelDictation()

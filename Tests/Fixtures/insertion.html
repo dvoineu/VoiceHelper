@@ -1,0 +1,23 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>VoiceHelper insertion fixture</title>
+<style>body{font:18px system-ui;max-width:800px;margin:40px auto}textarea,[contenteditable],input{display:block;min-width:600px;min-height:50px;margin:12px 0}label{display:block}</style>
+<h1>VoiceHelper insertion fixture</h1>
+<label>Textarea<textarea id="plain" aria-label="Fixture textarea"></textarea></label>
+<label>Contenteditable<div id="editable" contenteditable="true" role="textbox" aria-label="Fixture contenteditable"></div></label>
+<label>Secure field<input id="secret" type="password" aria-label="Fixture password"></label>
+<label>Read-only field<input readonly value="Read-only fixture" aria-label="Fixture readonly"></label>
+<label>Delayed paste<textarea id="delayed" aria-label="Fixture delayed paste"></textarea></label>
+<p id="result" aria-live="polite">No paste received</p>
+<script>
+document.querySelector('#delayed').addEventListener('paste', event => {
+  event.preventDefault();
+  const text = event.clipboardData.getData('text/plain');
+  document.querySelector('#result').textContent = 'Paste captured; applying in 1500 ms';
+  setTimeout(() => {
+    const field = event.target;
+    field.setRangeText(text, field.selectionStart, field.selectionEnd, 'end');
+    document.querySelector('#result').textContent = 'Delayed paste applied';
+  }, 1500);
+});
+</script>
