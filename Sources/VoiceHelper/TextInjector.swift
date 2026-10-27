@@ -23,12 +23,13 @@ enum TextInjector {
         }
     }
 
-    static func insert(_ text: String, method: Method, restoreClipboard: Bool) throws {
+    static func insert(_ text: String, method: Method, restoreClipboard: Bool) async throws {
+        try Task.checkCancellation()
         switch method {
         case .paste:
             try paste(text, restoreClipboard: restoreClipboard)
         case .type:
-            typeOut(text)
+            try await typeOut(text)
         }
     }
 
@@ -62,12 +63,23 @@ enum TextInjector {
 
     // MARK: - Keystrokes
 
-    private static func typeOut(_ text: String) {
+    static func typeOut(_ text: String, post: (([UniChar]) throws -> Void)? = nil) async throws {
         let source = CGEventSource(stateID: .hidSystemState)
+        let emit: ([UniChar]) throws -> Void = post ?? { units in
+            var chunk = units
+            guard let down = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: true),
+                  let up = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: false) else {
+                throw InjectionError.eventCreation
+            }
+            down.keyboardSetUnicodeString(stringLength: chunk.count, unicodeString: &chunk)
+            down.post(tap: .cghidEventTap)
+            up.post(tap: .cghidEventTap)
+        }
         let units = Array(text.utf16)
         var index = 0
 
         while index < units.count {
+            try Task.checkCancellation()
             var length = min(24, units.count - index)
             // Never split a surrogate pair across two events.
             if length < units.count - index {
@@ -76,17 +88,16 @@ enum TextInjector {
             }
             guard length > 0 else { break }
 
-            var chunk = Array(units[index..<(index + length)])
-            let down = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: true)
-            down?.keyboardSetUnicodeString(stringLength: chunk.count, unicodeString: &chunk)
-            down?.post(tap: .cghidEventTap)
-
-            let up = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: false)
-            up?.post(tap: .cghidEventTap)
+            try emit(Array(units[index..<(index + length)]))
 
             index += length
-            Thread.sleep(forTimeInterval: 0.008)
+            if index < units.count { try await Task.sleep(nanoseconds: 8_000_000) }
         }
+    }
+
+    enum InjectionError: LocalizedError {
+        case eventCreation
+        var errorDescription: String? { String(localized: "Could not create keyboard events. Start dictation again.") }
     }
 }
 

@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import Combine
+import Darwin
 
 @main
 @MainActor
@@ -61,10 +62,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .idle: title = "Start Dictation"
         case .recording: title = "Stop Dictation"
         case .transcribing: title = "Transcribing…"
+        case .inserting: title = String(localized: "Inserting text…")
         }
         let toggle = menu.addItem(withTitle: title, action: #selector(toggleDictation), keyEquivalent: "")
         toggle.target = self
-        toggle.isEnabled = state.phase != .transcribing
+        toggle.isEnabled = state.phase == .idle || state.phase == .recording
+        if state.phase != .idle {
+            menu.addItem(withTitle: String(localized: "Cancel Dictation"), action: #selector(cancelDictation), keyEquivalent: "").target = self
+        }
         if !state.hudMessage.isEmpty { menu.addItem(withTitle: state.hudMessage, action: nil, keyEquivalent: "").isEnabled = false }
         if let error = state.shortcutError { menu.addItem(withTitle: error, action: nil, keyEquivalent: "").isEnabled = false }
         menu.addItem(.separator())
@@ -110,6 +115,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func toggleDictation() { state.handleTogglePressed() }
+    @objc private func cancelDictation() { state.cancelDictation() }
     @objc private func selectProvider(_ item: NSMenuItem) {
         if let raw = item.representedObject as? String, let provider = STTProvider(rawValue: raw) { state.provider = provider }
     }
@@ -121,6 +127,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private var settingsWindow: NSWindow?
     private var terminating = false
+    private var terminationApproved = false
+    private let shutdownCoordinator = ShutdownCoordinator()
     private var diagnosticExitCode: Int32?
 
     func showSettingsWindow() {
@@ -144,22 +152,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard !terminating else { return .terminateNow }
+        guard !terminating else { return terminationApproved ? .terminateNow : .terminateLater }
         terminating = true
-        log("application: preparing to quit")
-        state.shutdown()
-        // Wait on the inference queue before AppKit/C++ teardown. This also
-        // avoids deferred termination callbacks being lost during run-loop exit.
-        WhisperEngine.shared.shutdownAndWait()
-        return .terminateNow
+        let exitCode = diagnosticExitCode ?? 0
+        // Arm the hard deadline before audio/pasteboard cleanup too: even a
+        // stalled system API must not delay the process-exit fallback.
+        shutdownCoordinator.start(drain: { [self] completion in
+            log("application: preparing to quit")
+            state.shutdown()
+            TextInjector.restorePendingClipboard()
+            WhisperEngine.shared.shutdown(completion: completion)
+        }, completed: { [weak self] in
+            guard let owner = self else { return }
+            TerminationReplyScheduler.schedule { [owner] in
+                log("application: native cleanup complete")
+                owner.terminationApproved = true
+                NSApp.reply(toApplicationShouldTerminate: true)
+            }
+        }, expired: {
+            _exit(exitCode)
+        })
+        return .terminateLater
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationWillTerminate(_ notification: Notification) {
+        shutdownCoordinator.acknowledgeTermination()
+        log("application: will terminate")
         TextInjector.restorePendingClipboard()
         state.shutdown()
-        WhisperEngine.shared.shutdownAndWait()
+        // Native drain has already finished; the deadline path uses _exit and
+        // never reaches this notification or C++/Metal static destructors.
         if let diagnosticExitCode { exit(diagnosticExitCode) }
     }
 
@@ -179,9 +203,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     }
                     try recorder.start()
                     try await Task.sleep(nanoseconds: 350_000_000)
-                    let recording = recorder.stop()
-                    diagnosticExitCode = recording.samples.isEmpty ? 1 : 0
-                    log("record-test RESULT: \(recording.samples.count) samples; audio discarded")
+                    if CommandLine.arguments.contains("--cancel") {
+                        let start = ContinuousClock.now
+                        recorder.cancel()
+                        let elapsed = start.duration(to: .now)
+                        diagnosticExitCode = elapsed < .milliseconds(500) && !recorder.isRunning ? 0 : 1
+                        log("record-test CANCEL: \(elapsed); audio discarded")
+                    } else {
+                        let recording = recorder.stop()
+                        diagnosticExitCode = recording.samples.isEmpty ? 1 : 0
+                        log("record-test RESULT: \(recording.samples.count) samples; audio discarded")
+                    }
                 } catch {
                     recorder.cancel()
                     diagnosticExitCode = 1
@@ -199,6 +231,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let forced = CommandLine.arguments.count > idx + 2 ? STTProvider(rawValue: CommandLine.arguments[idx + 2]) : nil
             let modelIndex = CommandLine.arguments.firstIndex(of: "--model")
             let model = modelIndex.flatMap { CommandLine.arguments.count > $0 + 1 ? CommandLine.arguments[$0 + 1] : nil }
+            // Opt-in lifecycle smoke: quit while the real native worker owns a
+            // model. No effect on normal launches or ordinary transcription QA.
+            if let quitIndex = CommandLine.arguments.firstIndex(of: "--quit-after"),
+               CommandLine.arguments.count > quitIndex + 1,
+               let seconds = Double(CommandLine.arguments[quitIndex + 1]), seconds > 0, seconds <= 30 {
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+                    NSApp.terminate(nil)
+                }
+            }
             Task { @MainActor in
                 guard let recording = AudioEncoding.readWAV(URL(fileURLWithPath: path)) else {
                     log("transcribe-test: cannot read WAV at \(path)")
@@ -224,9 +266,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let idx = CommandLine.arguments.firstIndex(of: "--insert-test"),
            CommandLine.arguments.count > idx + 1 {
             let text = CommandLine.arguments[idx + 1]
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
                 do {
-                    try TextInjector.insert(text, method: self.state.insertMethod, restoreClipboard: self.state.restoreClipboard)
+                    try await TextInjector.insert(text, method: self.state.insertMethod, restoreClipboard: self.state.restoreClipboard)
                     log("insert-test done")
                     self.diagnosticExitCode = 0
                 } catch {

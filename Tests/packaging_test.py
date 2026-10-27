@@ -15,10 +15,12 @@ class PackagingTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         for name in ["Scripts", "Resources", "build", "Vendor/whisper.cpp", "bin", "fake-bin"]:
             (self.root / name).mkdir(parents=True, exist_ok=True)
-        for name in ["build.sh", "Scripts/sign-app.sh", "Resources/Info.plist", "Resources/AppIcon.icns"]:
+        for name in ["build.sh", "whisper-revision.txt", "Scripts/sign-app.sh", "Resources/Info.plist", "Resources/AppIcon.icns"]:
             shutil.copy2(ROOT / name, self.root / name)
         (self.root / "fake-bin/VoiceHelper").write_text("new fixture")
         self.command("cmake", "exit 0")
+        revision = (ROOT / "whisper-revision.txt").read_text().strip()
+        self.command("git", f'case "$*" in *rev-parse*) printf "%s\\n" "${{VH_FIXTURE_REV:-{revision}}}";; esac')
         self.command("swift", 'case "$*" in *--show-bin-path*) printf "%s\\n" "$VH_FIXTURE_BIN";; esac')
         self.command("security", 'printf "0 valid identities found\\n"')
         self.command("codesign", 'printf "%s\\n" "$*" >> "$VH_SIGN_LOG"; case "$*" in *--verify*) test "${VH_FAIL_VERIFY:-0}" = 0;; esac')
@@ -69,6 +71,14 @@ class PackagingTests(unittest.TestCase):
         backups = list((self.root / "build/backups").glob("*.app"))
         self.assertEqual(len(backups), 1)
         self.assertEqual((backups[0] / "original").read_text(), "previous fixture")
+
+    def test_wrong_whisper_revision_preserves_existing_app(self):
+        old = self.previous_app()
+        self.env["VH_FIXTURE_REV"] = "wrong-revision"
+        result = self.run_build()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("revision mismatch", result.stderr)
+        self.assertEqual((old / "original").read_text(), "previous fixture")
 
 
 if __name__ == "__main__":

@@ -20,6 +20,11 @@ final class RegressionTests: XCTestCase {
         let transcribing = menu.items.first(where: { $0.title == "Transcribing…" })
         XCTAssertEqual(transcribing?.isEnabled, false)
         XCTAssertFalse(menu.autoenablesItems)
+        XCTAssertNotNil(menu.items.first(where: { $0.title == "Cancel Dictation" && $0.isEnabled }))
+        state.phase = .inserting
+        delegate.menuWillOpen(menu)
+        XCTAssertNotNil(menu.items.first(where: { $0.title == "Inserting text…" && !$0.isEnabled }))
+        XCTAssertNotNil(menu.items.first(where: { $0.title == "Cancel Dictation" && $0.isEnabled }))
         let edit = delegate.makeMainMenu().items.first(where: { $0.title == "Edit" })?.submenu
         XCTAssertNotNil(edit?.items.first(where: { $0.action == #selector(NSText.paste(_:)) && $0.keyEquivalent == "v" }))
         XCTAssertNotNil(edit?.items.first(where: { $0.action == #selector(NSText.selectAll(_:)) && $0.keyEquivalent == "a" }))

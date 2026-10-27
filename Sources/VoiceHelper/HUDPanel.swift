@@ -139,6 +139,7 @@ struct HUDView: View {
         switch state.phase {
         case .recording: return "Listening…"
         case .transcribing: return "Transcribing…"
+        case .inserting: return String(localized: "Inserting text…")
         case .idle: return "VoiceHelper"
         }
     }
@@ -148,6 +149,7 @@ struct HUDView: View {
         if state.phase == .recording {
             return state.interimText.isEmpty ? (state.phase == .recording ? "Speak now — Esc to cancel" : "") : state.interimText
         }
+        if state.phase == .transcribing || state.phase == .inserting { return String(localized: "Esc to cancel") }
         return ""
     }
 
@@ -165,7 +167,7 @@ struct HUDView: View {
         if state.hudIsError { return .red }
         switch state.phase {
         case .recording: return .red
-        case .transcribing: return .orange
+        case .transcribing, .inserting: return .orange
         case .idle: return state.hudMessage.isEmpty ? .secondary : .green
         }
     }
@@ -175,6 +177,7 @@ struct HUDView: View {
         switch state.phase {
         case .recording: return "mic.fill"
         case .transcribing: return "waveform.and.magnifyingglass"
+        case .inserting: return "text.cursor"
         case .idle: return "mic"
         }
     }

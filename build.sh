@@ -11,9 +11,17 @@ export CLANG_MODULE_CACHE_PATH="${CLANG_MODULE_CACHE_PATH:-$PWD/.build/ModuleCac
 export SWIFTPM_MODULECACHE_OVERRIDE="${SWIFTPM_MODULECACHE_OVERRIDE:-$CLANG_MODULE_CACHE_PATH}"
 
 print '==> [1/4] whisper.cpp static libs (macOS 13+)'
+WHISPER_REV=$(<whisper-revision.txt)
 if [[ ! -d Vendor/whisper.cpp ]]; then
-  git clone --depth 1 https://github.com/ggml-org/whisper.cpp.git Vendor/whisper.cpp
+  git clone --no-checkout --depth 1 https://github.com/ggml-org/whisper.cpp.git Vendor/whisper.cpp
+  git -C Vendor/whisper.cpp fetch --depth 1 origin "$WHISPER_REV"
+  git -C Vendor/whisper.cpp checkout --detach "$WHISPER_REV"
 fi
+if [[ "$(git -C Vendor/whisper.cpp rev-parse HEAD)" != "$WHISPER_REV" ]]; then
+  print -u2 "whisper.cpp revision mismatch; expected $WHISPER_REV (see whisper-revision.txt)"
+  exit 1
+fi
+git -C Vendor/whisper.cpp diff --quiet HEAD -- include src ggml
 if ! command -v cmake >/dev/null 2>&1; then
   print -u2 'cmake is required (brew install cmake)'
   exit 1

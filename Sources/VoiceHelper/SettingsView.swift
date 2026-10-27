@@ -214,8 +214,8 @@ private struct ShortcutsTab: View {
                 )
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Cancel recording")
-                        Text("Discards the active recording")
+                        Text("Cancel dictation")
+                        Text("Stops the active dictation")
                             .font(.caption)
                             .foregroundColor(.secondary)
                     }
