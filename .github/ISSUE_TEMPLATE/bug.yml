@@ -1,0 +1,37 @@
+name: Ошибка
+description: Сообщить о сбое или неверном поведении VoiceHelper.
+labels: [bug]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Что происходит
+      description: Опишите наблюдаемую ошибку и её влияние.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Как воспроизвести
+      description: Укажите последовательность действий и частоту ошибки.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Ожидаемый результат
+      description: Как должно работать приложение и как проверить исправление.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Окружение
+      description: Версия VoiceHelper и macOS, процессор, движок распознавания, модель, микрофон и приложение для вставки текста.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Дополнительные материалы
+      description: Приложите обезличенные логи или снимки экрана. Удалите ключи API, записи речи и личный текст.

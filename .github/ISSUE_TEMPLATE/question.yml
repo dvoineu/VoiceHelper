@@ -1,0 +1,25 @@
+name: Вопрос или решение
+description: Обсудить поведение приложения, архитектуру или приоритеты.
+labels: [question]
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: Вопрос
+      description: Какое решение нужно принять.
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Контекст и варианты
+      description: Укажите ограничения, варианты решения и связанные Issues.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Условие завершения
+      description: Какой ответ или решение позволит закрыть вопрос.
+    validations:
+      required: true
