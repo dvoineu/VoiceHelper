@@ -18,8 +18,8 @@
 - [x] Implement queued/active Whisper cancellation and overall deadline (180 s), using encoder/ggml abort callbacks. Keep job/callback data alive until the native call returns. Pin the existing dependency revision used to validate this ABI.
 - [x] Make application termination asynchronous with a three-second forced-exit fallback; test repeated quit, native drain and uncooperative worker paths.
 - [x] Run regression/packaging suites, real local-model cancellation and restart, local HTTP/WebSocket fault fixtures, signed bundle/settings UI smoke, and fresh whole-branch review.
-- [ ] Physical global Esc verification (CUA injection did not deliver Carbon hotkeys); owner verification requested before merge.
-- [x] Publish evidence and completed checkboxes in Issue #7; open a PR with Closes #7: https://github.com/dvoineu/VoiceHelper/pull/30 (draft pending physical Esc confirmation). Merge-dependent DoD remains pending until the owner authorizes merge.
+- [x] Physical global Esc verification: owner confirmed recording and recognition cancellation in this task (“Проверил: обе стадии отменяются”).
+- [x] Publish evidence and completed checkboxes in Issue #7; open a PR with Closes #7: https://github.com/dvoineu/VoiceHelper/pull/30 (ready for review after owner confirmation). Merge-dependent DoD remains pending until the owner authorizes merge.
 
 ## Review focus
 
@@ -35,4 +35,4 @@
 - Work uses the existing clean checkout on an Issue branch so the installed native build/model test assets can be reused. Implementation is performed in this session; a separate final reviewer checks the full diff.
 - Postprocessing currently has no user-facing implementation. A default identity processing boundary permits cancellation verification without introducing the separate text-cleanup feature.
 - Signed-process QA exposed a modal-loop hang missed by unit-only review. Added RED/GREEN coverage for a watchdog that remains armed after native drain; reply delivery now uses AppKit modal run-loop modes and acknowledges only at willTerminate.
-- Final evidence: docs/validation/2026-10-27-issue-7.md (37 XCTest, 4 packaging, real Tiny/Large cancel/reuse and signed microphone/quit smokes). PR/merge and physical Esc gates remain tracked in Issue #7.
+- Final evidence: docs/validation/2026-10-27-issue-7.md (37 XCTest, 4 packaging, real Tiny/Large cancel/reuse and signed microphone/quit smokes). Physical Esc is now confirmed; review/merge and Project Done remain tracked in Issue #7.
