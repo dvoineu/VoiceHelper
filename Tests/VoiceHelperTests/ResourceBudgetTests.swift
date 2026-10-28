@@ -21,6 +21,31 @@ final class ResourceBudgetTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testStreamLimitPreservesAllCapturedAudioAndDoesNotInsertInterimText() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("vh11-backlog-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = SessionStore(directory: root)
+        let backend = BudgetCaptureEngine(), recorder = AudioRecorder(makeEngine: { backend })
+        let state = AppState(recorder: recorder, requestMicrophone: { true }, systemIntegration: false,
+            insertText: { _, _, _, _, _ in XCTFail("Backlog inserted partial transcript"); return .attemptedUnverified },
+            makeStream: { config in DeepgramStream(config: config, queueLimits: .init(maxBytes: 6400), makeTransport: { _ in BudgetStalledTransport() }) }, sessionStore: store)
+        state.provider = .deepgram; state.deepgramKey = "fixture"
+        state.startDictation(); await state.waitForStartup()
+        backend.emit(frames: 3200); backend.emit(frames: 3200)
+        let deadline = ContinuousClock.now.advanced(by: .seconds(1))
+        while state.phase != .idle, ContinuousClock.now < deadline { await Task.yield() }
+        XCTAssertEqual(state.phase, .idle); XCTAssertTrue(state.hudIsError)
+        await store.flush()
+        let rows = try await store.list()
+        let row = try XCTUnwrap(rows.first)
+        XCTAssertEqual(row.status, .failed); XCTAssertEqual(row.failureCode, "resource-limit")
+        XCTAssertEqual(row.audioBytes, 12800); XCTAssertNil(row.text)
+        let recovered = try await store.audio(row.id); XCTAssertEqual(recovered.samples.count, 6400)
+        state.startDictation(); await state.waitForStartup(); XCTAssertTrue(recorder.isRunning)
+        state.cancelDictation(); state.shutdown()
+    }
+
     func testResamplerDrainCannotGrowPastBudgetOrReplaceLimitReason() throws {
         let format = AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 2)!
         var reasons: [AudioInterruption] = []
@@ -76,4 +101,11 @@ private final class BudgetCaptureEngine: AudioCaptureEngine {
         buffer.frameLength = frames; buffer.floatChannelData![0].update(repeating: 0.25, count: Int(frames))
         tap?(buffer)
     }
+}
+
+private final class BudgetStalledTransport: DeepgramTransport, @unchecked Sendable {
+    func resume() {}
+    func send(_ message: URLSessionWebSocketTask.Message, completion: @escaping @Sendable (Error?) -> Void) {}
+    func receive(completion: @escaping @Sendable (Result<URLSessionWebSocketTask.Message, Error>) -> Void) {}
+    func cancel() {}
 }

@@ -22,6 +22,17 @@ final class StreamResourceTests: XCTestCase {
         catch { XCTAssertEqual(error as? ResourceLimitError, .streamBacklog) }
     }
 
+    func testTinyChunksHaveBoundedReservationOverhead() async throws {
+        let stream = DeepgramStream(config: .init(apiKey: "fixture", model: "fixture", language: "en"),
+            queueLimits: .init(maxBytes: 512 * 1024, maxChunkBytes: 64, maxAge: 1),
+            makeTransport: { _ in HeldAudioTransport() })
+        try stream.connect()
+        for _ in 0..<128 { XCTAssertTrue(stream.send(Data([1]))) }
+        XCTAssertFalse(stream.send(Data([1])))
+        do { _ = try await stream.finish(); XCTFail("Tiny chunks bypassed overhead budget") }
+        catch { XCTAssertEqual(error as? ResourceLimitError, .streamBacklog) }
+    }
+
     func testOldestUnacknowledgedChunkExpiresEvenWithoutMoreAudio() async throws {
         let transport = HeldAudioTransport(), stream = make(HeldAudioTransport())
         stream.abort()

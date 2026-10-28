@@ -10,6 +10,7 @@ struct StreamQueueLimits: Sendable {
     var maxBytes = 512 * 1024
     var maxChunkBytes = 64 * 1024
     var maxAge: TimeInterval = 5
+    var maxChunks = 128
 }
 
 enum ResourceLimitError: LocalizedError, Equatable {

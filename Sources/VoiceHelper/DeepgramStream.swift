@@ -177,7 +177,8 @@ final class DeepgramStream: @unchecked Sendable {
         var overflow = false
         let accepted = admission.withLock {
             guard didConnect, !admissionClosed else { return false }
-            guard chunk.count <= queueLimits.maxChunkBytes,
+            guard admitted.count < queueLimits.maxChunks,
+                  chunk.count <= queueLimits.maxChunkBytes,
                   chunk.count <= queueLimits.maxBytes - admittedBytes else {
                 admissionClosed = true; admissionFailure = .streamBacklog; overflow = true
                 return false

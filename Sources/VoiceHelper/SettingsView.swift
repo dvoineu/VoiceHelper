@@ -241,6 +241,8 @@ private struct MicrophoneSection: View {
         } header: {
             Text("Microphone")
         } footer: {
+            Text("Each dictation is limited to 10 minutes. At the limit, recording stops and available audio stays in Dictations for recovery.")
+                .font(.caption).foregroundColor(.secondary)
             Text("Changing or disconnecting the input, an audio format change, or sleep stops dictation. Available audio stays in Dictations for recovery. Recording never resumes automatically. The level test lasts five seconds; audio is discarded and never sent for recognition.")
                 .font(.caption).foregroundColor(.secondary)
         }
