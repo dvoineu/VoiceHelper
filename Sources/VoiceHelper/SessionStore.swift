@@ -236,11 +236,12 @@ final class SessionStore: @unchecked Sendable {
         }
     }
 
-    func endFailure(_ id: UUID, recording: AudioRecorder.Recording? = nil, code: String, cancelled: Bool = false) {
+    func endFailure(_ id: UUID, recording: AudioRecorder.Recording? = nil, code: String, cancelled: Bool = false, interrupted: Bool = false) {
         queue.async { [self] in
             if let recording { _ = try? finishAudioSync(id, recording: recording) }
             guard var row = rows[id] else { return }
-            row.status = cancelled && row.text != nil ? .ready : (cancelled ? .cancelled : .failed)
+            row.status = interrupted ? .interrupted : (cancelled && row.text != nil ? .ready : (cancelled ? .cancelled : .failed))
+            if interrupted { row.isPartial = true }
             row.failureCode = code; row.updatedAt = now(); rows[id] = row
             _ = persistOrFallback(id); active.remove(id)
         }

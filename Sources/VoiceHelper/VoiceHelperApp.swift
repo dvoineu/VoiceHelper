@@ -199,31 +199,66 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let diagnostic = CommandLine.arguments.contains("--transcribe-test") || CommandLine.arguments.contains("--insert-test") || CommandLine.arguments.contains("--record-test")
+        let diagnostic = CommandLine.arguments.contains("--transcribe-test") || CommandLine.arguments.contains("--insert-test") || CommandLine.arguments.contains("--record-test") || CommandLine.arguments.contains("--list-audio-inputs")
         if !diagnostic { installStatusItem() }
+        if CommandLine.arguments.contains("--list-audio-inputs") {
+            do {
+                let snapshot = try CoreAudioInputs.snapshot()
+                for input in snapshot.inputs {
+                    log("audio-input: id=\(input.id), default=\(input.id == snapshot.defaultID), name=\(input.name), rate=\(input.sampleRate), channels=\(input.channels)")
+                }
+                diagnosticExitCode = 0
+            } catch { diagnosticExitCode = 1; log("audio-input ERROR: unavailable") }
+            NSApp.terminate(nil); return
+        }
         // Hardware smoke test: capture briefly into memory and discard the audio.
         if CommandLine.arguments.contains("--record-test") {
             Task { @MainActor in
                 let recorder = AudioRecorder()
+                let devices = AudioDeviceManager(persistSelection: false, selectedUID: "")
+                var interruption: AudioInterruption?
+                var interruptedAudio: AudioRecorder.Recording?
+                let stopInterrupted: (AudioInterruption) -> Void = { reason in
+                    guard interruptedAudio == nil else { return }
+                    interruption = reason
+                    log("record-test interruption: \(reason.rawValue)")
+                    interruptedAudio = recorder.stop(); devices.endUse()
+                }
+                devices.onInterruption = stopInterrupted
+                devices.acceptsInitialConfiguration = { [weak recorder] in recorder?.canAcceptInitialConfiguration == true }
+                recorder.onInterruption = stopInterrupted
+                defer { devices.shutdown(); recorder.cancel(); recorder.onInterruption = nil }
                 do {
+                    if let index = CommandLine.arguments.firstIndex(of: "--input-device-id"), CommandLine.arguments.count > index + 1 {
+                        guard let id = UInt32(CommandLine.arguments[index + 1]), id > 0 else { throw AudioRecorder.RecorderError.unavailable }
+                        recorder.inputDeviceID = id
+                        guard let input = devices.snapshot.inputs.first(where: { $0.id == id }) else { throw AudioRecorder.RecorderError.unavailable }
+                        devices.selectedUID = input.uid
+                    }
                     guard Permissions.microphoneAuthorized else {
                         log("record-test ERROR: microphone permission is not granted")
                         diagnosticExitCode = 1
                         NSApp.terminate(nil)
                         return
                     }
+                    recorder.inputDeviceID = try devices.beginUse().id
+                    var milliseconds = 350
+                    if let index = CommandLine.arguments.firstIndex(of: "--record-duration-ms"), CommandLine.arguments.count > index + 1 {
+                        guard let value = Int(CommandLine.arguments[index + 1]), (100...5000).contains(value) else { throw AudioRecorder.RecorderError.noInput }
+                        milliseconds = value
+                    }
                     try recorder.start()
-                    try await Task.sleep(nanoseconds: 350_000_000)
+                    try await Task.sleep(nanoseconds: UInt64(milliseconds) * 1_000_000)
                     if CommandLine.arguments.contains("--cancel") {
                         let start = ContinuousClock.now
                         recorder.cancel()
                         let elapsed = start.duration(to: .now)
-                        diagnosticExitCode = elapsed < .milliseconds(500) && !recorder.isRunning ? 0 : 1
+                        diagnosticExitCode = elapsed < .milliseconds(500) && !recorder.isRunning && interruption == nil ? 0 : 1
                         log("record-test CANCEL: \(elapsed); audio discarded")
                     } else {
-                        let recording = recorder.stop()
-                        diagnosticExitCode = recording.samples.isEmpty ? 1 : 0
-                        log("record-test RESULT: \(recording.samples.count) samples; audio discarded")
+                        let recording = interruptedAudio ?? recorder.stop()
+                        diagnosticExitCode = recording.samples.isEmpty || recording.interruption != nil || interruption != nil ? 1 : 0
+                        log("record-test RESULT: \(recording.samples.count) samples, \(recording.duration)s, interruption=\((interruption ?? recording.interruption)?.rawValue ?? "none"); audio discarded")
                     }
                 } catch {
                     recorder.cancel()

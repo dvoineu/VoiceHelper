@@ -6,9 +6,18 @@ import Foundation
 protocol AudioRecording: AnyObject {
     var onLevel: ((Float) -> Void)? { get set }
     var onChunk: ((Data) -> Void)? { get set }
+    var onInterruption: ((AudioInterruption) -> Void)? { get set }
+    var inputDeviceID: UInt32? { get set }
+    var canAcceptInitialConfiguration: Bool { get }
     func start() throws
     func stop() -> AudioRecorder.Recording
     func cancel()
+}
+
+extension AudioRecording {
+    var onInterruption: ((AudioInterruption) -> Void)? { get { nil } set {} }
+    var inputDeviceID: UInt32? { get { nil } set {} }
+    var canAcceptInitialConfiguration: Bool { false }
 }
 
 struct PCMChunkBuffer {
@@ -26,170 +35,88 @@ struct PCMChunkBuffer {
     mutating func reset() { samples.removeAll(keepingCapacity: true) }
 }
 
+/// Lifecycle methods run on the main thread; tap work belongs to AudioCaptureBuffer.
 final class AudioRecorder: AudioRecording {
-
     struct Recording: Sendable {
-        let samples: [Float]      // 16 kHz, mono, -1...1
+        let samples: [Float]
         let duration: TimeInterval
+        var interruption: AudioInterruption? = nil
     }
-
     enum RecorderError: LocalizedError {
-        case noInput
-        case startFailed(String)
-
+        case noInput, unavailable, conversion, startFailed(String)
         var errorDescription: String? {
             switch self {
-            case .noInput: return "No microphone input available."
-            case .startFailed(let m): return "Could not start recording: \(m)"
+            case .noInput: return String(localized: "No microphone input is available.")
+            case .unavailable: return String(localized: "The selected microphone is unavailable. Choose an available microphone in Settings → Recognition.")
+            case .conversion: return AudioInterruption.conversionFailed.message
+            case .startFailed(let message): return String(localized: "Could not start recording: \(message)")
             }
         }
     }
-
-    /// Smoothed RMS level in 0...1, delivered on the audio thread.
     var onLevel: ((Float) -> Void)?
-    /// 200 ms chunks of 16-bit little-endian PCM for streaming providers.
     var onChunk: ((Data) -> Void)?
-
-    private let engine = AVAudioEngine()
-    private var converter: AVAudioConverter?
-    private var targetFormat: AVAudioFormat?
-    private let lock = NSLock()
-    private var samples: [Float] = []
-    private var chunks = PCMChunkBuffer()
-    private var acceptingAudio = false
+    var onInterruption: ((AudioInterruption) -> Void)?
+    var inputDeviceID: UInt32?
+    private let makeEngine: () -> any AudioCaptureEngine
+    private var engine: (any AudioCaptureEngine)?
+    private var capture: AudioCaptureBuffer?
     private var recordingID: UUID?
-    private var startedAt: Date?
+    private var watchdog: Timer?
     private(set) var isRunning = false
-
     static let sampleRate: Double = 16000
+    var canAcceptInitialConfiguration: Bool {
+        isRunning && capture?.hasReceivedInput == false && engine?.interruptionReason() == nil
+    }
+
+    init(makeEngine: @escaping () -> any AudioCaptureEngine = { NativeAudioCaptureEngine() }) {
+        self.makeEngine = makeEngine
+    }
+    deinit { watchdog?.invalidate(); capture?.discard(); engine?.stop() }
 
     func start() throws {
         guard !isRunning else { return }
-        log("audio: start() called")
-
-        let input = engine.inputNode
-        let inputFormat = input.outputFormat(forBus: 0)
-        guard inputFormat.sampleRate > 0, inputFormat.channelCount > 0 else {
-            throw RecorderError.noInput
-        }
-
-        guard let target = AVAudioFormat(
-            commonFormat: .pcmFormatFloat32,
-            sampleRate: Self.sampleRate,
-            channels: 1,
-            interleaved: false
-        ) else { throw RecorderError.noInput }
-        let id = UUID()
-        lock.lock()
-        targetFormat = target
-        converter = AVAudioConverter(from: inputFormat, to: target)
-        recordingID = id
-        samples.removeAll(keepingCapacity: true)
-        chunks.reset()
-        acceptingAudio = true
-        lock.unlock()
-
-        input.installTap(onBus: 0, bufferSize: 2048, format: inputFormat) { [weak self] buffer, _ in
-            self?.consume(buffer, recordingID: id)
-        }
-
-        engine.prepare()
-        log("audio: engine.prepare done")
+        let backend = makeEngine(), id = UUID()
         do {
-            try engine.start()
+            let format = try backend.configure(deviceID: inputDeviceID)
+            let capture = try AudioCaptureBuffer(format: format, onLevel: onLevel, onChunk: onChunk,
+                onInterruption: { [weak self] reason in self?.enqueueInterruption(reason, id: id) })
+            self.capture = capture; engine = backend; recordingID = id
+            backend.installTap({ capture.consume($0) }, configurationChanged: {
+                capture.interrupt(.configurationChanged)
+            })
+            try backend.start()
+            isRunning = true
+            let timer = Timer(timeInterval: 0.5, repeats: true) { [weak capture] _ in capture?.checkForStall() }
+            watchdog = timer; RunLoop.main.add(timer, forMode: .common)
+            log("audio: engine started")
         } catch {
-            input.removeTap(onBus: 0)
-            lock.lock(); acceptingAudio = false; recordingID = nil; lock.unlock()
-            throw RecorderError.startFailed(error.localizedDescription)
+            capture?.discard(); capture = nil; recordingID = nil; engine = nil
+            backend.stop(); isRunning = false
+            throw error
         }
-        log("audio: engine.start done")
-        startedAt = Date()
-        isRunning = true
     }
 
     func stop() -> Recording {
-        guard isRunning else {
-            return Recording(samples: [], duration: 0)
-        }
-        isRunning = false
-        engine.inputNode.removeTap(onBus: 0)
-        engine.stop()
-        let duration = startedAt.map { Date().timeIntervalSince($0) } ?? 0
-
-        lock.lock()
-        acceptingAudio = false
-        recordingID = nil
-        let collected = samples
-        samples.removeAll()
-        let tail = chunks.flush()
-        // Serialize this callback with consume so finish cannot overtake audio.
-        if let tail { onChunk?(tail) }
-        lock.unlock()
-
-        return Recording(samples: collected, duration: duration)
+        guard let capture else { return .init(samples: [], duration: 0) }
+        watchdog?.invalidate(); watchdog = nil
+        if let reason = engine?.interruptionReason() { capture.interrupt(reason) }
+        recordingID = nil; isRunning = false
+        let recording = capture.finish()
+        engine?.stop(); engine = nil; self.capture = nil
+        return recording
     }
-
     func cancel() {
-        guard isRunning else { return }
-        isRunning = false
-        engine.inputNode.removeTap(onBus: 0)
-        engine.stop()
-        lock.lock()
-        acceptingAudio = false
-        recordingID = nil
-        samples.removeAll()
-        chunks.reset()
-        lock.unlock()
+        watchdog?.invalidate(); watchdog = nil
+        recordingID = nil; isRunning = false
+        capture?.discard(); capture = nil
+        engine?.stop(); engine = nil
     }
-
-    // MARK: - Audio thread
-
-    private func consume(_ buffer: AVAudioPCMBuffer, recordingID id: UUID) {
-        lock.lock()
-        defer { lock.unlock() }
-        guard acceptingAudio, recordingID == id else { return }
-        // Level metering on the raw input.
-        if let ch = buffer.floatChannelData {
-            let n = Int(buffer.frameLength)
-            if n > 0 {
-                var sum: Float = 0
-                let ptr = ch[0]
-                for i in 0..<n {
-                    let s = ptr[i]
-                    sum += s * s
-                }
-                let rms = sqrtf(sum / Float(n))
-                onLevel?(min(1, rms * 4))
-            }
+    private func enqueueInterruption(_ reason: AudioInterruption, id: UUID) {
+        // Never tear down an engine on its internal notification/audio queue.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.recordingID == id, self.isRunning else { return }
+            self.onInterruption?(reason)
         }
-
-        guard let converter, let targetFormat else { return }
-
-        let ratio = targetFormat.sampleRate / buffer.format.sampleRate
-        let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio) + 64
-        guard let out = AVAudioPCMBuffer(pcmFormat: targetFormat, frameCapacity: capacity) else { return }
-
-        var consumed = false
-        var error: NSError?
-        converter.convert(to: out, error: &error) { _, status in
-            if consumed {
-                status.pointee = .noDataNow
-                return nil
-            }
-            consumed = true
-            status.pointee = .haveData
-            return buffer
-        }
-        if error != nil { return }
-
-        let n = Int(out.frameLength)
-        guard n > 0, let data = out.floatChannelData else { return }
-        let ptr = data[0]
-
-        let converted = Array(UnsafeBufferPointer(start: ptr, count: n))
-        samples.append(contentsOf: converted)
-        if let pending = chunks.append(converted) { onChunk?(pending) }
-
     }
 }
 

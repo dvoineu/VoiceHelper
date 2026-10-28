@@ -79,6 +79,7 @@ private struct RecognitionTab: View {
 
     var body: some View {
         Form {
+            MicrophoneSection(state: state, devices: state.audioDevices)
             Section {
                 Picker("Speech to text", selection: $state.provider) {
                     ForEach(STTProvider.allCases) { provider in
@@ -199,6 +200,51 @@ private struct RecognitionTab: View {
                 .font(.caption)
                 .foregroundColor(.secondary)
         }
+    }
+}
+
+private struct MicrophoneSection: View {
+    @ObservedObject var state: AppState
+    @ObservedObject var devices: AudioDeviceManager
+
+    var body: some View {
+        Section {
+            Picker("Microphone", selection: $devices.selectedUID) {
+                Text("System Default").tag("")
+                ForEach(devices.snapshot.inputs) { input in Text(input.name).tag(input.uid) }
+                if !devices.selectedUID.isEmpty, !devices.snapshot.inputs.contains(where: { $0.uid == devices.selectedUID }) {
+                    Text("Unavailable microphone").tag(devices.selectedUID)
+                }
+            }
+            .disabled(state.phase != .idle || state.isTestingMicrophone)
+            if let input = devices.currentInput {
+                LabeledContent("Current input", value: input.name)
+            } else {
+                Text("The selected microphone is unavailable. Choose an available microphone.")
+                    .font(.caption).foregroundColor(.orange)
+            }
+            if let error = devices.error { Text(error).font(.caption).foregroundColor(.red) }
+            HStack {
+                Button(state.isTestingMicrophone ? "Stop Test" : "Test Microphone") {
+                    if state.isTestingMicrophone { state.stopMicrophoneTest() }
+                    else { state.startMicrophoneTest() }
+                }
+                .disabled(state.phase != .idle || (!state.isTestingMicrophone && devices.currentInput == nil))
+                ProgressView(value: Double(state.microphoneTestLevel), total: 1)
+                    .accessibilityLabel("Microphone input level")
+                    .accessibilityValue(Text("\(Int(state.microphoneTestLevel * 100)) percent"))
+                Button("Refresh Microphones") { devices.refresh() }.disabled(state.phase != .idle || state.isTestingMicrophone)
+            }
+            if !state.microphoneTestMessage.isEmpty {
+                Text(state.microphoneTestMessage).font(.caption).foregroundColor(.secondary)
+            }
+        } header: {
+            Text("Microphone")
+        } footer: {
+            Text("Changing or disconnecting the input, an audio format change, or sleep stops dictation. Available audio stays in Dictations for recovery. Recording never resumes automatically. The level test lasts five seconds; audio is discarded and never sent for recognition.")
+                .font(.caption).foregroundColor(.secondary)
+        }
+        .onDisappear { state.stopMicrophoneTest() }
     }
 }
 

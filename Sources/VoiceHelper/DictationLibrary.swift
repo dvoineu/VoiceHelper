@@ -70,8 +70,8 @@ final class DictationLibrary: ObservableObject {
         await refresh()
     }
 
-    func failed(_ id: UUID, recording: AudioRecorder.Recording? = nil, code: String, cancelled: Bool = false) {
-        store?.endFailure(id, recording: recording, code: code, cancelled: cancelled)
+    func failed(_ id: UUID, recording: AudioRecorder.Recording? = nil, code: String, cancelled: Bool = false, interrupted: Bool = false) {
+        store?.endFailure(id, recording: recording, code: code, cancelled: cancelled, interrupted: interrupted)
         Task { await refresh() }
     }
 

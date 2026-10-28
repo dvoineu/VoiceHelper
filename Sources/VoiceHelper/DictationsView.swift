@@ -95,6 +95,12 @@ struct DictationsTab: View {
             Text("\(record.config.provider.shortLabel) · \(record.config.model) · \(record.config.language)").font(.caption).textSelection(.enabled)
             if let endpoint = record.config.endpoint { Text(endpoint).font(.caption).textSelection(.enabled) }
             if record.isPartial { Text("Only the last confirmed portion of the audio is available.").font(.caption).foregroundColor(.orange) }
+            if let code = record.failureCode,
+               code.hasPrefix("audio-"), let reason = AudioInterruption(rawValue: String(code.dropFirst(6))) {
+                Text(reason.message).font(.caption).foregroundColor(.orange)
+                Text("Recorded audio: \(record.duration, specifier: "%.1f") seconds. Use Recognize Again to recover the available portion.")
+                    .font(.caption).foregroundColor(.secondary)
+            }
             if record.failureCode == "insertion" { Text("Insertion failed. Check the destination before copying the text below.").font(.caption).foregroundColor(.orange) }
             if !record.isDurable { Text("Copy this text before quitting VoiceHelper.").font(.caption).foregroundColor(.orange) }
             Text(record.text ?? record.rawText ?? String(localized: "No text yet. You can recognize the saved audio again."))
