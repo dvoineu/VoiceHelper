@@ -47,4 +47,4 @@ Files: Tests/speech_corpus.py, Tests/VoiceHelperTests/SpeechCorpusTests.swift, T
 ## Task 4: verification, review and PR
 - [x] Full regression with both real ASR models; applicable sanitizer/cancel/resource and packaging checks; release rebuild/signature/native microphone/UI status/copy/retry smoke. Natural human quiet/whisper qualification remains pending and blocks ready-for-review status.
 - [x] Fresh independent whole-branch review; fix important findings with reproducing tests and a final green suite. Record remaining hardware/cloud qualifications honestly in linked Issues.
-- [ ] Publish validation and checked DoD for performed work only. Push Issue branch and create/attach PR Closes#12; keep Issue/Project In Progress awaiting owner merge.
+- [x] Publish validation and checked DoD for performed work only. Push Issue branch and create/attach PR Closes#12; keep Issue/Project In Progress awaiting owner merge. Draft [PR #35](https://github.com/dvoineu/VoiceHelper/pull/35) created; natural human quiet/whisper manual case remains unchecked in Issue/PR.
