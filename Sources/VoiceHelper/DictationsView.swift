@@ -100,6 +100,10 @@ struct DictationsTab: View {
                 Text(speech.recoveryHint).font(.caption).foregroundColor(.secondary)
                 Button("Check Microphone") { state.settingsTab = .recognition }
             }
+            if record.failureCode == "speech-review" {
+                Text(SpeechRecognition.reviewMessage).font(.caption).foregroundColor(.orange)
+                Button("Check Microphone") { state.settingsTab = .recognition }
+            }
             if let code = record.failureCode,
                code.hasPrefix("audio-"), let reason = AudioInterruption(rawValue: String(code.dropFirst(6))) {
                 Text(reason.message).font(.caption).foregroundColor(.orange)

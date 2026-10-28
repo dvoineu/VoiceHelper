@@ -75,6 +75,7 @@ struct SavedDictation: Codable, Identifiable, Equatable, Sendable {
         }
     }
     var displayStatus: String {
+        if failureCode == "speech-review", insertionOutcome == nil { return String(localized: "Review text") }
         switch insertionOutcome {
         case .inserted: return String(localized: "Text inserted")
         case .attemptedUnverified: return String(localized: "Insertion not confirmed")

@@ -73,7 +73,7 @@ final class WhisperEngine: @unchecked Sendable {
 
     func transcribe(samples: [Float], modelPath: String, language: String) async throws -> String {
         try Task.checkCancellation()
-        guard samples.count > Int(AudioRecorder.sampleRate) / 4 else { return "" }
+        guard !samples.isEmpty else { return "" }
         log("whisper: queued \(samples.count) samples, model \(modelPath)")
         let id = UUID()
         let job = InferenceJob(onEncoderBegin: onEncoderBegin)

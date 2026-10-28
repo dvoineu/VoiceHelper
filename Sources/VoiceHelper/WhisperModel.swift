@@ -60,8 +60,6 @@ final class NativeWhisperModel: WhisperModelBackend {
             }
         }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        // Drop standalone hallucination markers like [BLANK_AUDIO].
-        if trimmed.hasPrefix("["), trimmed.hasSuffix("]") { return "" }
         return trimmed
     }
 

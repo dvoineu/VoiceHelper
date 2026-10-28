@@ -57,6 +57,7 @@ let package = Package(
             name: "VoiceHelper",
             dependencies: ["CWhisper"],
             path: "Sources/VoiceHelper",
+            resources: [.copy("Resources/SpeechDetection")],
             swiftSettings: [
                 // whisper.h includes <ggml.h>, which lives in the vendored tree.
                 .unsafeFlags(["-Xcc", "-I\(ggmlIncludeDir)"]),
