@@ -25,39 +25,39 @@
 ## Task 1: capture budget and recovery
 **Files:** AudioCaptureEngine.swift, AudioRecorder.swift, AudioDeviceManager.swift; ResourceBudgetTests.swift, AudioLifecycleTests.swift.
 **Interfaces:** AudioCaptureBuffer init gains maxSamples default 9,600,000; AudioRecorder injects same budget. AudioInterruption gains recordingLimit. Existing Recording and SessionStore interfaces remain.
-- [ ] Add failing tests: exact/crossed boundary, many subsequent blocks, source converter tail capped, single notification, cancel/restart; AppState prefix retained and no ASR/insertion in Off and encrypted retention.
-- [ ] Run filtered tests: expected boundary assertions fail before implementation.
-- [ ] Implement bounded append/drain, reserve fixed PCM capacity; cap conversion allocation. Add precise limit message using existing recovery guidance.
-- [ ] Filtered tests pass; capture 30-minute-equivalent input stops at 10 minutes and later blocks allocate no growing buffer.
-- [ ] Commit `fix: bound dictation capture and preserve limit recovery`.
+- [x] Add failing tests: exact/crossed boundary, many subsequent blocks, source converter tail capped, single notification, cancel/restart; AppState prefix retained and no ASR/insertion in Off and encrypted retention.
+- [x] Run filtered tests: expected boundary assertions fail before implementation.
+- [x] Implement bounded append/drain, reserve fixed PCM capacity; cap conversion allocation. Add precise limit message using existing recovery guidance.
+- [x] Filtered tests pass; capture 30-minute-equivalent input stops at 10 minutes and later blocks allocate no growing buffer.
+- [x] Commit `fix: bound dictation capture and preserve limit recovery`.
 
 ## Task 2: WebSocket admission and age
 **Files:** DeepgramStream.swift, ResourceLimits.swift; StreamResourceTests.swift; AppState.swift/DictationLibrary.swift for error identity.
 **Interfaces:** StreamQueueLimits(maxBytes:maxChunkBytes:maxAge:), stream pendingAudioBytes diagnostic; ResourceLimitError.streamBacklog.
-- [ ] Add failing tests with stalled transport: pre-dispatch admission, in-flight counted, oversize, age despite receive keepalives, concurrent flood, late completion after close, recovery/new stream.
-- [ ] Verify RED, implement admission lock + terminal latch + oldest timer, verify GREEN.
-- [ ] Ensure non-live replay waits for bounded send acknowledgement or fails explicitly; it cannot silently lose audio.
-- [ ] Commit `fix: bound streaming audio backlog and send age`.
+- [x] Add failing tests with stalled transport: pre-dispatch admission, in-flight counted, oversize, age despite receive keepalives, concurrent flood, late completion after close, recovery/new stream.
+- [x] Verify RED, implement admission lock + terminal latch + oldest timer, verify GREEN.
+- [x] Ensure non-live replay waits for bounded send acknowledgement or fails explicitly; it cannot silently lose audio.
+- [x] Commit `fix: bound streaming audio backlog and send age`.
 
 ## Task 3: bounded HTTP multipart stream
 **Files:** MultipartAudioBody.swift, OpenAITranscriber.swift; MultipartAudioTests.swift, HTTPDeadlineTests.swift.
 **Interfaces:** MultipartAudioBody stores immutable shared samples plus small headers; makeStream returns input and cancellable producer. HTTP operation owns/cancels producer on every terminal path.
-- [ ] Failing tests for byte-exact WAV/multipart, partial reads, max chunk allocation, cancellation while consumer stalled, response limit, Unicode/HTTP errors/deadlines.
-- [ ] Verify RED, implement stream pair + producer run loop and delegate body regeneration; keep original deadline ownership and no plaintext disk writes; GREEN.
-- [ ] Real localhost HTTP upload verifies complete body and cancellation, not just URLProtocol mocks.
-- [ ] Commit `fix: stream multipart audio within a bounded memory budget`.
+- [x] Failing tests for byte-exact WAV/multipart, partial reads, max chunk allocation, cancellation while consumer stalled, response limit, Unicode/HTTP errors/deadlines.
+- [x] Verify RED, implement stream pair + producer run loop and delegate body regeneration; keep original deadline ownership and no plaintext disk writes; GREEN.
+- [x] Real localhost HTTP upload verifies complete body and cancellation, not just URLProtocol mocks.
+- [x] Commit `fix: stream multipart audio within a bounded memory budget`.
 
 ## Task 4: safe model cache eviction and job admission
 **Files:** WhisperLocalTranscriber.swift; ModelLifetimeTests.swift, WhisperCancellationTests.swift.
 **Interfaces:** injectable model backend (load/infer/free) owned by WhisperEngine queue, idleTimeout default 300, handleMemoryPressure() queues release; pending jobs bounded to 2 before retaining queued PCM.
-- [ ] Failing deterministic tests: load once across nearby inferences; idle release/reload; pressure cannot free active backend; switch, cancellation, failed load and shutdown; admission overflow releases waiter immediately.
-- [ ] Verify RED; implement queue-owned eviction timer, memory-pressure source and bounded admission; GREEN.
-- [ ] Run real Tiny and Large v3 Turbo public JFK inference, pressure unload/reload, cancellation recovery; applicable sanitizer stress.
-- [ ] Commit `fix: release idle models safely and bound inference admission`.
+- [x] Failing deterministic tests: load once across nearby inferences; idle release/reload; pressure cannot free active backend; switch, cancellation, failed load and shutdown; admission overflow releases waiter immediately.
+- [x] Verify RED; implement queue-owned eviction timer, memory-pressure source and bounded admission; GREEN.
+- [x] Run real Tiny and Large v3 Turbo public JFK inference, pressure unload/reload, cancellation recovery; applicable sanitizer stress.
+- [x] Commit `fix: release idle models safely and bound inference admission`.
 
 ## Task 5: measurement, packaging and final review
 **Files:** Tests/VoiceHelperTests/ResourceSoakTests.swift; docs/validation/2026-10-28-issue-11.md, README.md.
-- [ ] Record baseline and post-change generated PCM 1/10/30 minute equivalents plus paced soak where practical: RSS, payload/queue/encoder budgets, CPU/thermal and post-error reuse. Clearly distinguish accelerated audio duration from elapsed time. No claim of minimum hardware validation on this 36 GiB Mac.
-- [ ] Full regression suite with real Tiny, packaging tests, release app build/signature, native microphone smoke and UI error/recovery checks.
-- [ ] Fresh reviewer inspects whole branch against Issue and plan; reproduce and fix important findings with regression tests.
-- [ ] Update Issue acceptance/DoD honestly with evidence/limitations, push branch and create PR linking Issue. Do not merge or mark Done.
+- [x] Record baseline and post-change generated PCM 1/10/30 minute equivalents plus paced soak where practical: RSS, payload/queue/encoder budgets, CPU/thermal and post-error reuse. Clearly distinguish accelerated audio duration from elapsed time. No claim of minimum hardware validation on this 36 GiB Mac.
+- [x] Full regression suite with real Tiny, packaging tests, release app build/signature, native microphone smoke and UI error/recovery checks.
+- [x] Fresh reviewer inspects whole branch against Issue and plan; reproduce and fix important findings with regression tests.
+- [x] Update Issue acceptance/DoD honestly with evidence/limitations, push branch and create PR linking Issue. Do not merge or mark Done.

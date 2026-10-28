@@ -33,12 +33,15 @@ final class StreamResourceTests: XCTestCase {
         catch { XCTAssertEqual(error as? ResourceLimitError, .streamBacklog) }
     }
 
-    func testOldestUnacknowledgedChunkExpiresEvenWithoutMoreAudio() async throws {
+    func testOldestUnacknowledgedChunkExpiresDespiteReceiveProgress() async throws {
         let transport = HeldAudioTransport(), stream = make(HeldAudioTransport())
         stream.abort()
         let active = make(transport, age: 0.03)
         try active.connect(); active.send(Data(repeating: 0, count: 64))
-        try await Task.sleep(nanoseconds: 60_000_000)
+        for _ in 0..<6 {
+            transport.receiveProgress()
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
         do { _ = try await active.finish(); XCTFail("Stalled send did not expire") }
         catch { XCTAssertEqual(error as? ResourceLimitError, .streamBacklog) }
         XCTAssertEqual(active.pendingAudioBytes, 0)
@@ -81,6 +84,7 @@ final class StreamResourceTests: XCTestCase {
 private final class HeldAudioTransport: DeepgramTransport, @unchecked Sendable {
     private let lock = NSLock()
     private var callback: (@Sendable (Error?) -> Void)?
+    private var receiver: (@Sendable (Result<URLSessionWebSocketTask.Message, Error>) -> Void)?
     private var sends = 0, cancellations = 0
     var sendCount: Int { lock.withLock { sends } }
     var cancelCount: Int { lock.withLock { cancellations } }
@@ -88,7 +92,11 @@ private final class HeldAudioTransport: DeepgramTransport, @unchecked Sendable {
     func send(_ message: URLSessionWebSocketTask.Message, completion: @escaping @Sendable (Error?) -> Void) {
         lock.withLock { sends += 1; callback = completion }
     }
-    func receive(completion: @escaping @Sendable (Result<URLSessionWebSocketTask.Message, Error>) -> Void) {}
+    func receive(completion: @escaping @Sendable (Result<URLSessionWebSocketTask.Message, Error>) -> Void) { lock.withLock { receiver = completion } }
+    func receiveProgress() {
+        let cb = lock.withLock { let result = receiver; receiver = nil; return result }
+        cb?(.success(.string(#"{"type":"KeepAlive"}"#)))
+    }
     func completeSend() { let cb = lock.withLock { let result = callback; callback = nil; return result }; cb?(nil) }
     func cancel() { lock.withLock { cancellations += 1 } }
 }

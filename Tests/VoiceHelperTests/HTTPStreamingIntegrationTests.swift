@@ -10,6 +10,11 @@ final class HTTPStreamingIntegrationTests: XCTestCase {
                 config: .init(baseURL: "http://127.0.0.1:\(server.port)/\(endpoint)", apiKey: "fixture", model: "fixture", language: "ru"))
             XCTAssertEqual(text, "complete 16000 ru fixture")
         }
+        do {
+            _ = try await OpenAITranscriber.transcribe(.init(samples: [Float](repeating: 0.25, count: 16000), duration: 1),
+                config: .init(baseURL: "http://127.0.0.1:\(server.port)/cross-origin", apiKey: "fixture", model: "fixture", language: "ru"))
+            XCTFail("Cross-origin audio redirect followed")
+        } catch TranscriptionError.http(let status, _) { XCTAssertEqual(status, 307) }
     }
 
     func testRealStalledHTTPUploadCancelsWithoutWaitingForServer() async throws {
@@ -57,6 +62,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             time.sleep(5)
             return
         body = self.rfile.read(int(self.headers['Content-Length']))
+        if self.path.startswith('/cross-origin'):
+            self.send_response(307)
+            self.send_header('Location', 'http://127.0.0.1:1/forbidden')
+            self.send_header('Content-Length', '0')
+            self.end_headers()
+            return
         if self.path.startswith('/redirect'):
             self.send_response(307)
             self.send_header('Location', '/normal/audio/transcriptions')
