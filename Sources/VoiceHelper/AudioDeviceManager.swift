@@ -1,0 +1,200 @@
+import AppKit
+import Combine
+import CoreAudio
+
+enum AudioInterruption: String, Sendable {
+    case deviceUnavailable, inputChanged, configurationChanged, conversionFailed, inputStalled, systemSleep
+    var code: String { "audio-" + rawValue }
+    var message: String {
+        switch self {
+        case .deviceUnavailable: return String(localized: "The microphone is unavailable. Choose an available microphone in Settings → Recognition.")
+        case .inputChanged: return String(localized: "The microphone changed. Start a new dictation when you are ready.")
+        case .configurationChanged: return String(localized: "The audio format changed. Start a new dictation when you are ready.")
+        case .conversionFailed: return String(localized: "Audio conversion stopped. Check the microphone and try again.")
+        case .inputStalled: return String(localized: "The microphone stopped providing audio. Check the input and start a new dictation.")
+        case .systemSleep: return String(localized: "Dictation stopped when this Mac went to sleep.")
+        }
+    }
+}
+
+struct AudioInputDevice: Identifiable, Equatable, Sendable {
+    let id: AudioDeviceID
+    let uid: String
+    let name: String
+    let sampleRate: Double
+    let channels: UInt32
+}
+
+struct AudioInputSnapshot: Equatable, Sendable {
+    var inputs: [AudioInputDevice] = []
+    var defaultID: AudioDeviceID = 0
+}
+
+/// MainActor owns selection and notifications; only stable UID is persisted.
+/// Resolving a missing explicit selection never opens a different microphone.
+@MainActor
+final class AudioDeviceManager: ObservableObject {
+    @Published private(set) var snapshot = AudioInputSnapshot()
+    @Published private(set) var activeInput: AudioInputDevice?
+    @Published private(set) var isSleeping = false
+    @Published private(set) var error: String?
+    @Published var selectedUID: String {
+        didSet {
+            if persistSelection { UserDefaults.standard.set(selectedUID, forKey: "microphoneUID") }
+            if oldValue != selectedUID, activeInput != nil { onInterruption?(.inputChanged) }
+        }
+    }
+    var onInterruption: ((AudioInterruption) -> Void)?
+    var acceptsInitialConfiguration: (() -> Bool)?
+    private let inventory: () throws -> AudioInputSnapshot
+    private let persistSelection: Bool
+    private let monitor: Bool
+    private let workspaceCenter: NotificationCenter
+    private var workspaceObservers: [NSObjectProtocol] = []
+    private var properties: [AudioPropertyObservation] = []
+    private var observedIDs: [AudioDeviceID]?
+    private var stopped = false
+
+    init(monitor: Bool = true, persistSelection: Bool = true, selectedUID: String? = nil,
+         workspaceCenter: NotificationCenter = NSWorkspace.shared.notificationCenter,
+         inventory: @escaping () throws -> AudioInputSnapshot = { try CoreAudioInputs.snapshot() }) {
+        self.monitor = monitor; self.persistSelection = persistSelection
+        self.workspaceCenter = workspaceCenter; self.inventory = inventory
+        self.selectedUID = selectedUID ?? (persistSelection ? UserDefaults.standard.string(forKey: "microphoneUID") ?? "" : "")
+        refresh()
+        if monitor { observeProperties() }
+        for (name, sleeping) in [(NSWorkspace.willSleepNotification, true), (NSWorkspace.didWakeNotification, false)] {
+            workspaceObservers.append(workspaceCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    guard let self, !self.stopped else { return }
+                    self.isSleeping = sleeping
+                    if sleeping { self.onInterruption?(.systemSleep) } else { self.refresh() }
+                }
+            })
+        }
+    }
+
+    deinit { for token in workspaceObservers { workspaceCenter.removeObserver(token) } }
+
+    var currentInput: AudioInputDevice? {
+        activeInput ?? snapshot.inputs.first { selectedUID.isEmpty ? $0.id == snapshot.defaultID : $0.uid == selectedUID }
+    }
+
+    func refresh() {
+        guard !stopped else { return }
+        do {
+            let next = try inventory()
+            let previous = activeInput
+            snapshot = next; error = nil
+            if monitor { observeProperties() }
+            guard let previous else { return }
+            guard let current = next.inputs.first(where: { $0.uid == previous.uid && $0.id == previous.id }) else {
+                onInterruption?(.deviceUnavailable); return
+            }
+            if selectedUID.isEmpty, next.defaultID != previous.id { onInterruption?(.inputChanged) }
+            else if current.sampleRate != previous.sampleRate || current.channels != previous.channels {
+                if ProcessInfo.processInfo.environment["VH_AUDIO_TRACE"] == "1" {
+                    log("audio input configuration: \(previous.sampleRate)/\(previous.channels) -> \(current.sampleRate)/\(current.channels)")
+                }
+                if acceptsInitialConfiguration?() == true { activeInput = current }
+                else { onInterruption?(.configurationChanged) }
+            }
+        } catch {
+            self.error = String(localized: "Microphones could not be refreshed. Check audio devices and try again.")
+            snapshot = .init()
+            if activeInput != nil { onInterruption?(.deviceUnavailable) }
+        }
+    }
+
+    func beginUse() throws -> AudioInputDevice {
+        guard !isSleeping, !stopped else { throw AudioRecorder.RecorderError.unavailable }
+        refresh()
+        guard let input = currentInput, input.sampleRate.isFinite, input.sampleRate > 0, input.channels > 0 else {
+            throw AudioRecorder.RecorderError.unavailable
+        }
+        activeInput = input
+        return input
+    }
+    func endUse() { activeInput = nil }
+
+    func shutdown() {
+        stopped = true; activeInput = nil; onInterruption = nil; acceptsInitialConfiguration = nil
+        properties.removeAll()
+        for token in workspaceObservers { workspaceCenter.removeObserver(token) }
+        workspaceObservers.removeAll()
+    }
+
+    private func observeProperties() {
+        let ids = snapshot.inputs.map(\.id)
+        guard observedIDs != ids else { return }
+        observedIDs = ids
+        properties.removeAll()
+        func observe(_ id: AudioObjectID, _ selector: AudioObjectPropertySelector, _ scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) {
+            if let token = AudioPropertyObservation(id: id, selector: selector, scope: scope, changed: { [weak self] in
+                Task { @MainActor [weak self] in self?.refresh() }
+            }) { properties.append(token) }
+        }
+        observe(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyDevices)
+        observe(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyDefaultInputDevice)
+        for input in snapshot.inputs {
+            observe(input.id, kAudioDevicePropertyDeviceIsAlive)
+            observe(input.id, kAudioDevicePropertyNominalSampleRate)
+            observe(input.id, kAudioDevicePropertyStreamConfiguration, kAudioDevicePropertyScopeInput)
+        }
+    }
+}
+
+private final class AudioPropertyObservation {
+    let id: AudioObjectID
+    var address: AudioObjectPropertyAddress
+    let block: AudioObjectPropertyListenerBlock
+    init?(id: AudioObjectID, selector: AudioObjectPropertySelector, scope: AudioObjectPropertyScope, changed: @escaping () -> Void) {
+        self.id = id
+        address = .init(mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain)
+        block = { _, _ in changed() }
+        guard AudioObjectAddPropertyListenerBlock(id, &address, .main, block) == noErr else { return nil }
+    }
+    deinit { AudioObjectRemovePropertyListenerBlock(id, &address, .main, block) }
+}
+
+enum CoreAudioInputs {
+    enum ReadError: Error { case unavailable }
+    static func snapshot() throws -> AudioInputSnapshot {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDevices, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        var size: UInt32 = 0
+        let system = AudioObjectID(kAudioObjectSystemObject)
+        guard AudioObjectGetPropertyDataSize(system, &address, 0, nil, &size) == noErr else { throw ReadError.unavailable }
+        var ids = [AudioDeviceID](repeating: 0, count: Int(size) / MemoryLayout<AudioDeviceID>.size)
+        guard AudioObjectGetPropertyData(system, &address, 0, nil, &size, &ids) == noErr else { throw ReadError.unavailable }
+        let inputs = ids.compactMap { id -> AudioInputDevice? in
+            let channels = channelCount(id)
+            guard channels > 0, scalar(id, kAudioDevicePropertyDeviceIsAlive, initial: UInt32(0)) != 0,
+                  let uid = string(id, kAudioDevicePropertyDeviceUID), let name = string(id, kAudioObjectPropertyName) else { return nil }
+            return .init(id: id, uid: uid, name: name, sampleRate: scalar(id, kAudioDevicePropertyNominalSampleRate, initial: Double(0)), channels: channels)
+        }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        return .init(inputs: inputs, defaultID: scalar(system, kAudioHardwarePropertyDefaultInputDevice, initial: AudioDeviceID(0)))
+    }
+    private static func scalar<T>(_ id: AudioObjectID, _ selector: AudioObjectPropertySelector, initial: T) -> T {
+        var value = initial, size = UInt32(MemoryLayout<T>.size)
+        var address = AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        let status = withUnsafeMutableBytes(of: &value) { bytes in
+            AudioObjectGetPropertyData(id, &address, 0, nil, &size, bytes.baseAddress!)
+        }
+        return status == noErr ? value : initial
+    }
+    private static func string(_ id: AudioObjectID, _ selector: AudioObjectPropertySelector) -> String? {
+        var value: Unmanaged<CFString>?, size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+        var address = AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        guard AudioObjectGetPropertyData(id, &address, 0, nil, &size, &value) == noErr else { return nil }
+        return value?.takeRetainedValue() as String?
+    }
+    private static func channelCount(_ id: AudioObjectID) -> UInt32 {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyStreamConfiguration, mScope: kAudioDevicePropertyScopeInput, mElement: kAudioObjectPropertyElementMain)
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(id, &address, 0, nil, &size) == noErr, size >= MemoryLayout<AudioBufferList>.size else { return 0 }
+        let raw = UnsafeMutableRawPointer.allocate(byteCount: Int(size), alignment: MemoryLayout<AudioBufferList>.alignment)
+        defer { raw.deallocate() }
+        guard AudioObjectGetPropertyData(id, &address, 0, nil, &size, raw) == noErr else { return 0 }
+        return UnsafeMutableAudioBufferListPointer(raw.assumingMemoryBound(to: AudioBufferList.self)).reduce(0) { $0 + $1.mNumberChannels }
+    }
+}

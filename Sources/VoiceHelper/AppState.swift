@@ -54,6 +54,14 @@ struct LanguageChoice: Identifiable, Hashable {
 final class AppState: ObservableObject {
     static let shared = AppState()
     let dictations: DictationLibrary
+    let audioDevices: AudioDeviceManager
+    private let manageAudioInput: Bool
+    private var isAudioCaptureActive = false
+    @Published private(set) var isTestingMicrophone = false
+    @Published private(set) var microphoneTestLevel: Float = 0
+    @Published private(set) var microphoneTestMessage = ""
+    private var microphoneTestID: UUID?
+    private var microphoneTestWork: Task<Void, Never>?
     enum SettingsTab: Hashable { case general, recognition, dictations, shortcuts, permissions }
     @Published var settingsTab: SettingsTab = .general
 
@@ -143,10 +151,13 @@ final class AppState: ObservableObject {
          insertText: Insertion? = nil,
          captureInsertionTarget: (@MainActor () async -> InsertionDestination)? = nil,
          makeStream: @escaping (DeepgramStream.Config) -> DeepgramStream = { DeepgramStream(config: $0) },
+         audioDevices: AudioDeviceManager? = nil,
          sessionStore: SessionStore? = nil) {
         self.recorder = recorder
         self.requestMicrophone = requestMicrophone
         self.systemIntegration = systemIntegration
+        self.manageAudioInput = systemIntegration || audioDevices != nil
+        self.audioDevices = audioDevices ?? (systemIntegration ? AudioDeviceManager() : AudioDeviceManager(monitor: false, persistSelection: false, inventory: { .init() }))
         self.recognize = recognize
         self.processText = processText
         self.insertText = insertText
@@ -158,6 +169,8 @@ final class AppState: ObservableObject {
         else { showOverlay = false }
 
         suppressPersist = false
+        self.audioDevices.onInterruption = { [weak self] reason in self?.audioInterrupted(reason) }
+        self.audioDevices.acceptsInitialConfiguration = { [weak self] in self?.recorder.canAcceptInitialConfiguration == true }
 
         guard systemIntegration else { return }
 
@@ -193,6 +206,54 @@ final class AppState: ObservableObject {
 
     // MARK: - Hotkey handlers
 
+    func startMicrophoneTest() {
+        guard phase == .idle, !isTestingMicrophone, !isShuttingDown else { return }
+        let id = UUID()
+        microphoneTestID = id; isTestingMicrophone = true; microphoneTestLevel = 0
+        microphoneTestMessage = String(localized: "Speak to check the input level. Audio is discarded after five seconds.")
+        microphoneTestWork = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let granted = await requestMicrophone()
+                try Task.checkCancellation()
+                guard microphoneTestID == id else { return }
+                guard granted else { throw AudioRecorder.RecorderError.startFailed(String(localized: "Microphone access is denied. Enable it in System Settings → Privacy → Microphone.")) }
+                recorder.inputDeviceID = try audioDevices.beginUse().id
+                recorder.onChunk = nil
+                recorder.onLevel = { [weak self] value in
+                    Task { @MainActor [weak self] in
+                        guard self?.microphoneTestID == id else { return }
+                        self?.microphoneTestLevel = value
+                    }
+                }
+                recorder.onInterruption = { [weak self] reason in
+                    Task { @MainActor [weak self] in
+                        guard self?.microphoneTestID == id else { return }
+                        self?.audioInterrupted(reason)
+                    }
+                }
+                try recorder.start()
+                try await Task.sleep(nanoseconds: 5_000_000_000)
+                guard microphoneTestID == id else { return }
+                stopMicrophoneTest()
+                microphoneTestMessage = String(localized: "Microphone test finished. Audio discarded.")
+            } catch is CancellationError { }
+            catch {
+                guard microphoneTestID == id else { return }
+                stopMicrophoneTest(); microphoneTestMessage = error.localizedDescription
+            }
+        }
+    }
+
+    func stopMicrophoneTest() {
+        guard isTestingMicrophone else { return }
+        microphoneTestID = nil; isTestingMicrophone = false
+        microphoneTestWork?.cancel(); microphoneTestWork = nil
+        recorder.cancel(); recorder.onLevel = nil; recorder.onChunk = nil; recorder.onInterruption = nil
+        audioDevices.endUse(); microphoneTestLevel = 0
+        microphoneTestMessage = String(localized: "Microphone test stopped. Audio discarded.")
+    }
+
     func handleTogglePressed() {
         switch phase {
         case .idle:
@@ -218,6 +279,8 @@ final class AppState: ObservableObject {
 
     func startDictation() {
         guard phase == .idle, !isShuttingDown else { return }
+        stopMicrophoneTest()
+        isAudioCaptureActive = true
         let id = UUID()
         hudWork?.cancel()
         sessionID = id
@@ -261,6 +324,7 @@ final class AppState: ObservableObject {
                     log("model ready: \(modelPath)")
                 }
 
+                if manageAudioInput { recorder.inputDeviceID = try audioDevices.beginUse().id }
                 try await dictations.begin(id, config: savedConfig(for: activeConfig ?? transcriptionConfig))
                 guard !Task.isCancelled, sessionID == id else { dictations.discardRecording(id); return }
 
@@ -268,6 +332,12 @@ final class AppState: ObservableObject {
                     Task { @MainActor in
                         guard let self, self.sessionID == id else { return }
                         self.level = value
+                    }
+                }
+                recorder.onInterruption = { [weak self] reason in
+                    Task { @MainActor [weak self] in
+                        guard let self, self.sessionID == id else { return }
+                        self.audioInterrupted(reason)
                     }
                 }
 
@@ -331,8 +401,14 @@ final class AppState: ObservableObject {
             guard phase == .transcribing, sessionID == id, !Task.isCancelled else { return } // start failed and reset
 
             let recording = recorder.stop()
+            isAudioCaptureActive = false
+            audioDevices.endUse()
             stoppedRecording = recording
             log("recording stopped: \(recording.samples.count) samples, \(String(format: "%.1f", recording.duration))s")
+            if let interruption = recording.interruption {
+                fail(interruption.message + " " + String(localized: "Available audio is in Dictations. Use Recognize Again to recover it."), code: interruption.code, interrupted: true)
+                return
+            }
 
             do {
                 try await dictations.finishAudio(id, recording: recording, lease: lease)
@@ -378,8 +454,11 @@ final class AppState: ObservableObject {
             startWork?.cancel()
             finishWork?.cancel()
             recorder.cancel()
+            isAudioCaptureActive = false
+            audioDevices.endUse()
             recorder.onChunk = nil
             recorder.onLevel = nil
+            recorder.onInterruption = nil
             deepgram?.abort()
             deepgram = nil
             if systemIntegration { HotkeyManager.shared.setCancelEnabled(false) }
@@ -573,13 +652,24 @@ final class AppState: ObservableObject {
 
     // MARK: - HUD helpers
 
-    private func fail(_ message: String, code: String = "recognition") {
+    private func audioInterrupted(_ reason: AudioInterruption) {
+        if isTestingMicrophone {
+            stopMicrophoneTest()
+            microphoneTestMessage = reason.message
+        }
+        guard isAudioCaptureActive, sessionID != nil else { return }
+        fail(reason.message + " " + String(localized: "Available audio is in Dictations. Use Recognize Again to recover it."), code: reason.code, interrupted: true)
+    }
+
+    private func fail(_ message: String, code: String = "recognition", interrupted: Bool = false) {
         verificationLease?.cancel(); verificationLease = nil
         recoveryLease?.cancel(); recoveryLease = nil
         if let saved = savedSessionID {
-            let recording = phase == .recording ? recorder.stop() : stoppedRecording
-            dictations.failed(saved, recording: recording, code: code)
+            let recording = isAudioCaptureActive ? recorder.stop() : stoppedRecording
+            dictations.failed(saved, recording: recording, code: code, interrupted: interrupted)
         }
+        isAudioCaptureActive = false
+        audioDevices.endUse()
         sessionID = nil
         savedSessionID = nil
         stoppedRecording = nil
@@ -590,6 +680,7 @@ final class AppState: ObservableObject {
         deepgram?.abort()
         deepgram = nil
         recorder.cancel()
+        recorder.onInterruption = nil
         if systemIntegration { HotkeyManager.shared.setCancelEnabled(false) }
         level = 0
         interimText = ""
@@ -711,12 +802,13 @@ final class AppState: ObservableObject {
     func waitForCompletion() async { await finishWork?.value }
 
     func shutdown() {
+        stopMicrophoneTest()
         verificationLease?.cancel(); verificationLease = nil
         recoveryLease?.cancel(); recoveryLease = nil
         guard !isShuttingDown else { return }
         isShuttingDown = true
         if let saved = savedSessionID {
-            let recording = phase == .recording ? recorder.stop() : stoppedRecording
+            let recording = isAudioCaptureActive ? recorder.stop() : stoppedRecording
             dictations.store?.preserveOnExit(saved, recording: recording)
         }
         sessionID = nil
@@ -726,8 +818,11 @@ final class AppState: ObservableObject {
         finishWork?.cancel()
         hudWork?.cancel()
         recorder.cancel()
+        isAudioCaptureActive = false
+        audioDevices.shutdown()
         recorder.onChunk = nil
         recorder.onLevel = nil
+        recorder.onInterruption = nil
         deepgram?.abort()
         deepgram = nil
         if systemIntegration { HotkeyManager.shared.setCancelEnabled(false); HUDPanel.shared.hide() }
