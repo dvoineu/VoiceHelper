@@ -97,14 +97,20 @@ final class AudioCaptureBuffer: @unchecked Sendable {
     private var sourceFrames = 0
     private var interruption: AudioInterruption?
     private var lastInputAt = ProcessInfo.processInfo.systemUptime
+    private let maxSamples: Int
     var hasReceivedInput: Bool { lock.withLock { sourceFrames > 0 } }
 
-    init(format: AVAudioFormat, convert: ((AVAudioPCMBuffer, AVAudioPCMBuffer) throws -> Void)? = nil,
+    init(format: AVAudioFormat, maxSamples: Int = ResourceLimits.recordingSamples,
+         convert: ((AVAudioPCMBuffer, AVAudioPCMBuffer) throws -> Void)? = nil,
          onLevel: ((Float) -> Void)?, onChunk: ((Data) -> Void)?, onInterruption: @escaping (AudioInterruption) -> Void) throws {
         guard format.sampleRate.isFinite, format.sampleRate > 0, format.channelCount > 0,
               let target = AVAudioFormat(standardFormatWithSampleRate: AudioRecorder.sampleRate, channels: 1),
               let converter = AVAudioConverter(from: format, to: target) else { throw AudioRecorder.RecorderError.conversion }
         converter.downmix = true
+        precondition(maxSamples > 0)
+        self.maxSamples = maxSamples
+        // Avoid geometric Array growth and a transient second full PCM buffer.
+        samples.reserveCapacity(maxSamples)
         self.format = format; self.target = target
         self.onLevel = onLevel; self.onChunk = onChunk; self.onInterruption = onInterruption
         self.convert = convert ?? { input, output in
@@ -136,7 +142,7 @@ final class AudioCaptureBuffer: @unchecked Sendable {
             }
             guard input.frameLength > 0 else { return nil }
             let capacity = ceil(Double(input.frameLength) * target.sampleRate / format.sampleRate) + 64
-            guard capacity.isFinite, capacity > 0, capacity <= Double(UInt32.max),
+            guard capacity.isFinite, capacity > 0, capacity <= Double(ResourceLimits.convertedBlockFrames),
                   let output = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: AVAudioFrameCount(capacity)) else {
                 return fail(.conversionFailed)
             }
@@ -145,12 +151,14 @@ final class AudioCaptureBuffer: @unchecked Sendable {
             lastInputAt = ProcessInfo.processInfo.systemUptime
             guard output.frameLength > 0 else { return nil }
             guard let data = output.floatChannelData else { return fail(.conversionFailed) }
-            let converted = Array(UnsafeBufferPointer(start: data[0], count: Int(output.frameLength)))
+            let count = min(Int(output.frameLength), maxSamples - samples.count)
+            let converted = Array(UnsafeBufferPointer(start: data[0], count: count))
             guard converted.allSatisfy(\.isFinite) else { return fail(.conversionFailed) }
             let rms = sqrt(converted.reduce(Float(0)) { $0 + $1 * $1 } / Float(converted.count))
             onLevel?(min(1, rms * 4))
             samples.append(contentsOf: converted)
             if let pending = chunks.append(converted) { onChunk?(pending) }
+            if samples.count == maxSamples { return fail(.recordingLimit) }
             return nil
         }
         if let failure {
@@ -181,7 +189,8 @@ final class AudioCaptureBuffer: @unchecked Sendable {
             // End-of-stream releases the sample rate converter's buffered tail.
             // Bound both the drain loop and output to the actual source duration.
             if interruption != .conversionFailed, let drain {
-                let expected = Int((Double(sourceFrames) * target.sampleRate / format.sampleRate).rounded(.down))
+                let sourceCount = Int((Double(sourceFrames) * target.sampleRate / format.sampleRate).rounded(.down))
+                let expected = min(maxSamples, sourceCount)
                 for _ in 0..<16 where samples.count < expected {
                     guard let output = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: 4096) else { interruption = .conversionFailed; break }
                     do { try drain(output) } catch { interruption = .conversionFailed; break }
@@ -192,6 +201,7 @@ final class AudioCaptureBuffer: @unchecked Sendable {
                     if let pending = chunks.append(tail) { onChunk?(pending) }
                 }
                 if samples.count < expected { interruption = .conversionFailed }
+                else if sourceCount >= maxSamples, interruption == nil { interruption = .recordingLimit }
             }
             let collected = samples; samples.removeAll()
             if let tail = chunks.flush() { onChunk?(tail) }

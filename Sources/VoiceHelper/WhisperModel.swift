@@ -1,0 +1,72 @@
+import Foundation
+import CWhisper
+
+/// Called exclusively on WhisperEngine's serial native queue.
+protocol WhisperModelBackend: AnyObject {
+    func load(path: String) throws
+    func infer(samples: [Float], language: String, job: InferenceJob) throws -> String
+    func unload()
+}
+
+final class NativeWhisperModel: WhisperModelBackend {
+    private var ctx: OpaquePointer?
+    func load(path: String) throws {
+        var params = whisper_context_default_params()
+        params.use_gpu = true
+        guard let context = whisper_init_from_file_with_params(path, params) else { throw TranscriptionError.modelLoad(path) }
+        ctx = context
+    }
+    func infer(samples: [Float], language: String, job: InferenceJob) throws -> String {
+        guard let ctx else { throw TranscriptionError.modelLoad("unloaded") }
+        try job.checkCancellation()
+        var params = whisper_full_default_params(WHISPER_SAMPLING_GREEDY)
+        params.n_threads = Int32(min(8, ProcessInfo.processInfo.activeProcessorCount))
+        params.print_realtime = false
+        params.print_progress = false
+        params.print_special = false
+        params.print_timestamps = false
+        params.no_timestamps = true
+        params.no_context = true
+        params.translate = false
+        // ABI validated against whisper.cpp 231638a (see whisper-revision.txt).
+        // job stays strongly retained by the queue closure until this call exits.
+        let signal = Unmanaged.passUnretained(job).toOpaque()
+        params.abort_callback_user_data = signal
+        params.abort_callback = { data in
+            guard let data else { return false }
+            return Unmanaged<InferenceJob>.fromOpaque(data).takeUnretainedValue().shouldAbort
+        }
+        params.encoder_begin_callback_user_data = signal
+        params.encoder_begin_callback = { _, _, data in
+            guard let data else { return true }
+            return Unmanaged<InferenceJob>.fromOpaque(data).takeUnretainedValue().encoderWillBegin()
+        }
+
+        let lang = strdup(language.isEmpty ? "auto" : language)
+        params.language = UnsafePointer(lang)
+        defer { free(lang) }
+
+        let rc = samples.withUnsafeBufferPointer { ptr -> Int32 in
+            whisper_full(ctx, params, ptr.baseAddress, Int32(ptr.count))
+        }
+        try job.checkCancellation()
+        guard rc == 0 else { throw TranscriptionError.inferenceFailed(rc) }
+
+        var text = ""
+        let n = whisper_full_n_segments(ctx)
+        for i in 0..<n {
+            if let cstr = whisper_full_get_segment_text(ctx, Int32(i)) {
+                text += String(cString: cstr)
+            }
+        }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Drop standalone hallucination markers like [BLANK_AUDIO].
+        if trimmed.hasPrefix("["), trimmed.hasSuffix("]") { return "" }
+        return trimmed
+    }
+
+    func unload() {
+        if let ctx { whisper_free(ctx); self.ctx = nil }
+    }
+    deinit { unload() }
+}

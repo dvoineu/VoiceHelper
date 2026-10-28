@@ -3,7 +3,7 @@ import Combine
 import CoreAudio
 
 enum AudioInterruption: String, Sendable {
-    case deviceUnavailable, inputChanged, configurationChanged, conversionFailed, inputStalled, systemSleep
+    case deviceUnavailable, inputChanged, configurationChanged, conversionFailed, inputStalled, systemSleep, recordingLimit
     var code: String { "audio-" + rawValue }
     var message: String {
         switch self {
@@ -13,6 +13,7 @@ enum AudioInterruption: String, Sendable {
         case .conversionFailed: return String(localized: "Audio conversion stopped. Check the microphone and try again.")
         case .inputStalled: return String(localized: "The microphone stopped providing audio. Check the input and start a new dictation.")
         case .systemSleep: return String(localized: "Dictation stopped when this Mac went to sleep.")
+        case .recordingLimit: return String(localized: "Dictation stopped at the 10-minute recording limit. Start a new dictation to continue.")
         }
     }
 }

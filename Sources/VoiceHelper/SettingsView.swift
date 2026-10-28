@@ -241,8 +241,9 @@ private struct MicrophoneSection: View {
         } header: {
             Text("Microphone")
         } footer: {
-            Text("Changing or disconnecting the input, an audio format change, or sleep stops dictation. Available audio stays in Dictations for recovery. Recording never resumes automatically. The level test lasts five seconds; audio is discarded and never sent for recognition.")
+            Text("Each dictation is limited to 10 minutes. At the limit, recording stops and available audio stays in Dictations for recovery.\nChanging or disconnecting the input, an audio format change, or sleep also stops dictation. Recording never resumes automatically. The level test lasts five seconds; audio is discarded and never sent for recognition.")
                 .font(.caption).foregroundColor(.secondary)
+                .multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
         }
         .onDisappear { state.stopMicrophoneTest() }
     }

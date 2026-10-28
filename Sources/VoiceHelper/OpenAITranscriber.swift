@@ -36,31 +36,12 @@ enum OpenAITranscriber {
         request.setValue("Bearer \(config.apiKey)", forHTTPHeaderField: "Authorization")
         request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
 
-        var body = Data()
-        func field(_ name: String, _ value: String) {
-            body.append("--\(boundary)\r\n".data(using: .utf8)!)
-            body.append("Content-Disposition: form-data; name=\"\(name)\"\r\n\r\n".data(using: .utf8)!)
-            body.append(value.data(using: .utf8)!)
-            body.append("\r\n".data(using: .utf8)!)
-        }
-
-        body.append("--\(boundary)\r\n".data(using: .utf8)!)
-        body.append("Content-Disposition: form-data; name=\"file\"; filename=\"audio.wav\"\r\n".data(using: .utf8)!)
-        body.append("Content-Type: audio/wav\r\n\r\n".data(using: .utf8)!)
-        body.append(AudioEncoding.wav(from: recording.samples))
-        try Task.checkCancellation()
-        body.append("\r\n".data(using: .utf8)!)
-
-        field("model", config.model.isEmpty ? "whisper-1" : config.model)
-        if let language = config.language, !language.isEmpty, language != "auto" {
-            field("language", language)
-        }
-        field("response_format", "json")
-        body.append("--\(boundary)--\r\n".data(using: .utf8)!)
-        request.httpBody = body
+        let body = MultipartAudioBody(samples: recording.samples, model: config.model,
+                                      language: config.language, boundary: boundary)
+        request.setValue(String(body.byteCount), forHTTPHeaderField: "Content-Length")
 
         do {
-            let operation = TranscriptionHTTPRequest(configuration: configuration, deadlines: deadlines)
+            let operation = TranscriptionHTTPRequest(configuration: configuration, deadlines: deadlines, body: body)
             let (data, response) = try await withTaskCancellationHandler {
                 try Task.checkCancellation()
                 return try await operation.run(request)
@@ -78,6 +59,8 @@ enum OpenAITranscriber {
         } catch is CancellationError {
             throw CancellationError()
         } catch let error as TranscriptionTimeout {
+            throw error
+        } catch let error as ResourceLimitError {
             throw error
         } catch let error as TranscriptionError {
             throw error
@@ -98,13 +81,20 @@ private final class TranscriptionHTTPRequest: NSObject, URLSessionDataDelegate, 
     private var result: Result<(Data, URLResponse), Error>?
     private var response: URLResponse?
     private var data = Data()
+    private var body: MultipartAudioBody?
+    private var producer: MultipartAudioProducer?
+    private var originalURL: URL?
+    private let responseAdmission = NSLock()
+    private var receivedBytes = 0
+    private var responseLimitReached = false
     private var connectionTimer: DispatchWorkItem?
     private var idleTimer: DispatchWorkItem?
     private var overallTimer: DispatchWorkItem?
 
-    init(configuration: URLSessionConfiguration, deadlines: NetworkDeadlines) {
+    init(configuration: URLSessionConfiguration, deadlines: NetworkDeadlines, body: MultipartAudioBody) {
         self.configuration = configuration
         self.deadlines = deadlines
+        self.body = body
     }
 
     func run(_ request: URLRequest) async throws -> (Data, URLResponse) {
@@ -116,7 +106,8 @@ private final class TranscriptionHTTPRequest: NSObject, URLSessionDataDelegate, 
                 self.session = session
                 connectionTimer = timer(after: deadlines.connection, error: .connection)
                 overallTimer = timer(after: deadlines.overall, error: .overall)
-                session.dataTask(with: request).resume()
+                originalURL = request.url
+                session.uploadTask(withStreamedRequest: request).resume()
             }
         }
     }
@@ -144,6 +135,7 @@ private final class TranscriptionHTTPRequest: NSObject, URLSessionDataDelegate, 
         result = value
         connectionTimer?.cancel(); idleTimer?.cancel(); overallTimer?.cancel()
         connectionTimer = nil; idleTimer = nil; overallTimer = nil
+        producer?.cancel(); producer = nil; body = nil
         session?.invalidateAndCancel()
         session = nil
         let waiter = continuation
@@ -151,8 +143,36 @@ private final class TranscriptionHTTPRequest: NSObject, URLSessionDataDelegate, 
         waiter?.resume(with: value)
     }
 
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    needNewBodyStream completionHandler: @escaping (InputStream?) -> Void) {
+        queue.async {
+            guard self.result == nil, let body = self.body else { completionHandler(nil); return }
+            self.producer?.cancel()
+            let producer = body.makeStream()
+            self.producer = producer
+            completionHandler(producer.input)
+        }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+                    completionHandler: @escaping (URLRequest?) -> Void) {
+        queue.async {
+            guard self.result == nil, let original = self.originalURL, let next = request.url,
+                  original.scheme == next.scheme, original.host == next.host, original.port == next.port else {
+                completionHandler(nil); return
+            }
+            completionHandler(request)
+        }
+    }
+
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
                     completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+        if response.expectedContentLength > Int64(ResourceLimits.httpResponseBytes) {
+            queue.async { self.finish(.failure(ResourceLimitError.responseSize)) }
+            completionHandler(.cancel)
+            return
+        }
         queue.async {
             guard self.result == nil else { return }
             self.response = response
@@ -167,6 +187,18 @@ private final class TranscriptionHTTPRequest: NSObject, URLSessionDataDelegate, 
     }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        var reportLimit = false
+        let accepted = responseAdmission.withLock {
+            guard !responseLimitReached else { return false }
+            guard data.count <= ResourceLimits.httpResponseBytes - receivedBytes else {
+                responseLimitReached = true; reportLimit = true; return false
+            }
+            receivedBytes += data.count; return true
+        }
+        guard accepted else {
+            if reportLimit { queue.async { self.finish(.failure(ResourceLimitError.responseSize)) } }
+            return
+        }
         queue.async {
             guard self.result == nil else { return }
             self.data.append(data)

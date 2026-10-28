@@ -42,7 +42,11 @@ final class WhisperEngine: @unchecked Sendable {
     static let shared = WhisperEngine()
 
     private let queue = DispatchQueue(label: "voicehelper.whisper", qos: .userInitiated)
-    private var ctx: OpaquePointer?
+    private let backend: any WhisperModelBackend
+    private let idleTimeout: TimeInterval
+    private var idleTimer: DispatchWorkItem?
+    private var idleGeneration = UUID()
+    private var pressureSource: (any DispatchSourceMemoryPressure)?
     private var loadedPath: String?
     private let jobsLock = NSLock()
     private var acceptingJobs = true
@@ -53,12 +57,18 @@ final class WhisperEngine: @unchecked Sendable {
     private let onEncoderBegin: (@Sendable () -> Void)?
     var pendingJobCount: Int { jobsLock.withLock { jobs.count } }
 
-    init(timeout: TimeInterval = 180, onEncoderBegin: (@Sendable () -> Void)? = nil, inference: Inference? = nil) {
+    init(timeout: TimeInterval = 180, idleTimeout: TimeInterval = 300, backend: (any WhisperModelBackend)? = nil, onEncoderBegin: (@Sendable () -> Void)? = nil, inference: Inference? = nil) {
         self.timeout = timeout
+        self.idleTimeout = idleTimeout
+        self.backend = backend ?? NativeWhisperModel()
         self.inference = inference
         self.onEncoderBegin = onEncoderBegin
         // whisper.cpp logs to stderr by default; keep the console quiet.
         whisper_log_set({ _, _, _ in }, nil)
+        let source = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: queue)
+        source.setEventHandler { [weak self] in self?.releaseContext() }
+        pressureSource = source
+        source.resume()
     }
 
     func transcribe(samples: [Float], modelPath: String, language: String) async throws -> String {
@@ -67,18 +77,22 @@ final class WhisperEngine: @unchecked Sendable {
         log("whisper: queued \(samples.count) samples, model \(modelPath)")
         let id = UUID()
         let job = InferenceJob(onEncoderBegin: onEncoderBegin)
-        guard jobsLock.withLock({
-            guard acceptingJobs else { return false }
+        try jobsLock.withLock {
+            guard acceptingJobs else { throw CancellationError() }
+            guard jobs.count < 2 else { throw ResourceLimitError.inferenceBusy }
             jobs[id] = job
-            return true
-        }) else { throw CancellationError() }
+        }
 
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 job.install(continuation)
                 job.armDeadline(after: timeout)
                 queue.async { [self] in
-                    defer { _ = jobsLock.withLock { jobs.removeValue(forKey: id) } }
+                    idleTimer?.cancel(); idleTimer = nil; idleGeneration = UUID()
+                    defer {
+                        _ = jobsLock.withLock { jobs.removeValue(forKey: id) }
+                        scheduleIdleRelease()
+                    }
                     do {
                         try job.checkCancellation()
                         let text = try autoreleasepool {
@@ -99,67 +113,33 @@ final class WhisperEngine: @unchecked Sendable {
 
     private func transcribeSync(samples: [Float], modelPath: String, language: String, job: InferenceJob) throws -> String {
         try job.checkCancellation()
-        if ctx == nil || loadedPath != modelPath {
+        if loadedPath != modelPath {
+            releaseContext()
             log("whisper: loading model")
-            if let existing = ctx {
-                whisper_free(existing)
-                ctx = nil
-            }
-            var cparams = whisper_context_default_params()
-            cparams.use_gpu = true
-            guard let newCtx = whisper_init_from_file_with_params(modelPath, cparams) else {
-                throw TranscriptionError.modelLoad(modelPath)
-            }
-            ctx = newCtx
+            try backend.load(path: modelPath)
             loadedPath = modelPath
         }
-        guard let ctx else { throw TranscriptionError.modelLoad(modelPath) }
         try job.checkCancellation()
+        return try backend.infer(samples: samples, language: language, job: job)
+    }
 
-        var params = whisper_full_default_params(WHISPER_SAMPLING_GREEDY)
-        params.n_threads = Int32(min(8, ProcessInfo.processInfo.activeProcessorCount))
-        params.print_realtime = false
-        params.print_progress = false
-        params.print_special = false
-        params.print_timestamps = false
-        params.no_timestamps = true
-        params.no_context = true
-        params.translate = false
-        // ABI validated against whisper.cpp 231638a (see whisper-revision.txt).
-        // job stays strongly retained by the queue closure until this call exits.
-        let signal = Unmanaged.passUnretained(job).toOpaque()
-        params.abort_callback_user_data = signal
-        params.abort_callback = { data in
-            guard let data else { return false }
-            return Unmanaged<InferenceJob>.fromOpaque(data).takeUnretainedValue().shouldAbort
-        }
-        params.encoder_begin_callback_user_data = signal
-        params.encoder_begin_callback = { _, _, data in
-            guard let data else { return true }
-            return Unmanaged<InferenceJob>.fromOpaque(data).takeUnretainedValue().encoderWillBegin()
-        }
+    /// Warning/critical pressure queues eviction behind active native work.
+    /// Sharing this entry point with the OS handler makes injected stress exact.
+    func handleMemoryPressure() {
+        queue.async { [self] in releaseContext() }
+    }
 
-        let lang = strdup(language.isEmpty ? "auto" : language)
-        params.language = UnsafePointer(lang)
-        defer { free(lang) }
-
-        let rc = samples.withUnsafeBufferPointer { ptr -> Int32 in
-            whisper_full(ctx, params, ptr.baseAddress, Int32(ptr.count))
+    private func scheduleIdleRelease() {
+        idleTimer?.cancel()
+        let generation = UUID()
+        idleGeneration = generation
+        guard loadedPath != nil else { return }
+        let item = DispatchWorkItem { [weak self] in
+            guard let self, self.idleGeneration == generation else { return }
+            self.releaseContext()
         }
-        try job.checkCancellation()
-        guard rc == 0 else { throw TranscriptionError.inferenceFailed(rc) }
-
-        var text = ""
-        let n = whisper_full_n_segments(ctx)
-        for i in 0..<n {
-            if let cstr = whisper_full_get_segment_text(ctx, Int32(i)) {
-                text += String(cString: cstr)
-            }
-        }
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        // Drop standalone hallucination markers like [BLANK_AUDIO].
-        if trimmed.hasPrefix("["), trimmed.hasSuffix("]") { return "" }
-        return trimmed
+        idleTimer = item
+        queue.asyncAfter(deadline: .now() + idleTimeout, execute: item)
     }
 
     func shutdown(completion: @escaping @Sendable () -> Void) {
@@ -169,6 +149,7 @@ final class WhisperEngine: @unchecked Sendable {
         }
         active.forEach { $0.cancel() }
         queue.async { [self] in
+            pressureSource?.cancel(); pressureSource = nil
             releaseContext()
             completion()
         }
@@ -184,15 +165,21 @@ final class WhisperEngine: @unchecked Sendable {
     }
 
     private func releaseContext() {
+        idleTimer?.cancel(); idleTimer = nil; idleGeneration = UUID()
         autoreleasepool {
-            guard let ctx else { return }
+            guard loadedPath != nil else { return }
             log("whisper: releasing model")
-            whisper_free(ctx)
-            self.ctx = nil
+            backend.unload()
             loadedPath = nil
             log("whisper: model released")
         }
     }
 
-    deinit { if let ctx { whisper_free(ctx) } }
+    deinit {
+        idleTimer?.cancel(); pressureSource?.cancel()
+        if loadedPath != nil {
+            let backend = self.backend
+            queue.async { autoreleasepool { backend.unload() } }
+        }
+    }
 }

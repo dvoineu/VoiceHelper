@@ -111,6 +111,7 @@ final class DictationLibrary: ObservableObject {
         if error is CancellationError { return "cancelled" }
         if error is TranscriptionTimeout { return "timeout" }
         if error is SessionStoreError { return "storage" }
+        if error is ResourceLimitError { return "resource-limit" }
         return "recognition"
     }
 }
