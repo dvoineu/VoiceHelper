@@ -48,14 +48,35 @@ final class TypingInsertionTests: XCTestCase {
     }
 
     @MainActor
-    func testChangedFieldAfterPrefixReportsStoppedTypingInsteadOfGenericUnverified() async throws {
-        let f = TypingFixture()
-        f.afterPost = { f.current = .target(f.target(pid: 22)) }
-        let outcome = try await f.insert(String(repeating: "a", count: 100))
-        XCTAssertEqual(outcome.code, "typingInterrupted")
-        XCTAssertEqual(outcome.reason, .focusChanged)
-        XCTAssertEqual(outcome.typingProgress, .init(sentUTF16: 24, totalUTF16: 100))
-        XCTAssertEqual(f.received, Array(repeating: 97, count: 24))
+    func testTargetChangesAfterPrefixPreserveProgressAndStopEveryRefusal() async throws {
+        let cases: [(String, InsertionReason)] = [
+            ("process", .focusChanged), ("window", .focusChanged), ("field", .focusChanged),
+            ("document", .focusChanged), ("caret", .focusChanged), ("permission", .permissionDenied),
+            ("secure", .secureField), ("readonly", .notEditable)
+        ]
+        for (change, reason) in cases {
+            let f = TypingFixture()
+            f.afterPost = {
+                switch change {
+                case "process": f.current = .target(f.target(pid: 22))
+                case "window": f.current = .target(f.target(window: AXUIElementCreateApplication(33)))
+                case "field": f.current = .target(f.target(element: AXUIElementCreateApplication(44)))
+                case "document":
+                    var target = f.target(); target.documentContext = "fixture-other-document"
+                    f.current = .target(target)
+                case "caret":
+                    f.selection = NSRange(location: f.selection.location + 1, length: 0)
+                    f.current = .target(f.target())
+                case "permission": f.current = .manual(.permissionDenied)
+                case "secure": f.current = .target(f.target(secure: true))
+                default: f.current = .target(f.target(editable: false))
+                }
+            }
+            let outcome = try await f.insert(String(repeating: "a", count: 72))
+            XCTAssertEqual(outcome, .typingInterrupted(.init(sentUTF16: 24, totalUTF16: 72), reason), change)
+            XCTAssertEqual(f.received, Array(repeating: 97, count: 24), change)
+            XCTAssertEqual(f.chunks.count, 1, change)
+        }
     }
 
     @MainActor
@@ -146,9 +167,10 @@ final class TypingFixture {
     var afterPost: (() -> Void)?
     var failNext = false
     init() { current = .target(target()) }
-    func target(pid: pid_t = 11) -> InsertionTarget {
-        .init(pid: pid, bundleID: "fixture.editor", element: element, window: nil,
-              selection: selection, editable: true, secure: false, axWritable: true)
+    func target(pid: pid_t = 11, element: AXUIElement? = nil, window: AXUIElement? = nil,
+                secure: Bool = false, editable: Bool = true) -> InsertionTarget {
+        .init(pid: pid, bundleID: "fixture.editor", element: element ?? self.element, window: window,
+              selection: selection, editable: editable, secure: secure, axWritable: true)
     }
     var client: InsertionClient {
         .init(capture: { self.current }, replace: { _, _, _ in XCTFail("Typing used AX replacement"); return false },
