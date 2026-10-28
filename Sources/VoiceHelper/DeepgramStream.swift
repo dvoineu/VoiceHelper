@@ -76,6 +76,13 @@ final class DeepgramStream: @unchecked Sendable {
     private let makeTransport: @Sendable (URLRequest) -> any DeepgramTransport
     private let admission = NSLock()
     private var didConnect = false
+    private let queueLimits: StreamQueueLimits
+    // Reserved before capturing Data in a dispatch closure; includes in-flight send.
+    private var admitted: [UUID: (bytes: Int, at: TimeInterval)] = [:]
+    private var admittedBytes = 0
+    private var admissionClosed = false
+    private var admissionFailure: ResourceLimitError?
+    var pendingAudioBytes: Int { admission.withLock { admittedBytes } }
     private var transport: (any DeepgramTransport)?
     private var state: State = .new
     private var finals: [String] = []
@@ -83,7 +90,8 @@ final class DeepgramStream: @unchecked Sendable {
     private var failure: Error?
     private var finishContinuation: CheckedContinuation<String, Error>?
     private var timeout: DispatchWorkItem?
-    private var outgoing: [URLSessionWebSocketTask.Message] = []
+    private var outgoing: [(message: URLSessionWebSocketTask.Message, id: UUID?)] = []
+    private var ageTimer: DispatchWorkItem?
     private var sending = false
     private var interimHandler: (@Sendable (String) -> Void)?
     private var failureHandler: (@Sendable (Error) -> Void)?
@@ -104,11 +112,13 @@ final class DeepgramStream: @unchecked Sendable {
 
     init(config: Config, finishTimeout: TimeInterval = 5,
          deadlines: NetworkDeadlines = .init(overall: 1800),
+         queueLimits: StreamQueueLimits = .init(),
          makeTransport: @escaping @Sendable (URLRequest) -> any DeepgramTransport = { WebSocketTransport(request: $0) }) {
         self.config = config
         self.finishTimeout = finishTimeout
         self.deadlines = deadlines
         self.makeTransport = makeTransport
+        self.queueLimits = queueLimits
     }
 
     func connect() throws {
@@ -160,13 +170,33 @@ final class DeepgramStream: @unchecked Sendable {
         }
     }
 
-    func send(_ chunk: Data) {
-        guard !chunk.isEmpty else { return }
+    @discardableResult
+    func send(_ chunk: Data) -> Bool {
+        guard !chunk.isEmpty else { return true }
+        let id = UUID()
+        var overflow = false
+        let accepted = admission.withLock {
+            guard didConnect, !admissionClosed else { return false }
+            guard chunk.count <= queueLimits.maxChunkBytes,
+                  chunk.count <= queueLimits.maxBytes - admittedBytes else {
+                admissionClosed = true; admissionFailure = .streamBacklog; overflow = true
+                return false
+            }
+            admitted[id] = (chunk.count, ProcessInfo.processInfo.systemUptime)
+            admittedBytes += chunk.count
+            return true
+        }
+        guard accepted else {
+            if overflow { queue.async { self.close(error: ResourceLimitError.streamBacklog) } }
+            return false
+        }
         queue.async { [self] in
-            guard state == .open else { return }
-            outgoing.append(.data(chunk))
+            guard state == .open else { releaseAdmission(id); return }
+            outgoing.append((.data(chunk), id))
+            armAgeTimer()
             sendNext()
         }
+        return true
     }
 
     func finish() async throws -> String {
@@ -174,6 +204,7 @@ final class DeepgramStream: @unchecked Sendable {
             try Task.checkCancellation()
             return try await withCheckedThrowingContinuation { continuation in
                 queue.async { [self] in
+                    if let error = admission.withLock({ admissionFailure }) { close(error: error) }
                     if state == .closed {
                         complete(continuation)
                         return
@@ -184,7 +215,8 @@ final class DeepgramStream: @unchecked Sendable {
                     }
                     state = .finishing
                     finishContinuation = continuation
-                    outgoing.append(.string("{\"type\":\"CloseStream\"}"))
+                    admission.withLock { admissionClosed = true }
+                    outgoing.append((.string("{\"type\":\"CloseStream\"}"), nil))
                     let deadline = DispatchWorkItem { [weak self] in
                         self?.close(error: TranscriptionTimeout.finalization)
                     }
@@ -199,6 +231,7 @@ final class DeepgramStream: @unchecked Sendable {
     }
 
     func abort() {
+        admission.withLock { admissionClosed = true }
         queue.async { self.close(error: CancellationError()) }
     }
 
@@ -206,9 +239,12 @@ final class DeepgramStream: @unchecked Sendable {
         guard connected, !sending, state != .closed, !outgoing.isEmpty, let transport else { return }
         sending = true
         let message = outgoing.removeFirst()
-        transport.send(message) { [weak self] error in
+        transport.send(message.message) { [weak self] error in
             guard let self else { return }
             self.queue.async {
+                guard self.state != .closed else { return }
+                if let id = message.id { self.releaseAdmission(id) }
+                self.armAgeTimer()
                 self.sending = false
                 if let error { self.close(error: TranscriptionError.network(error.localizedDescription)) }
                 else { self.madeProgress(); self.sendNext() }
@@ -262,7 +298,13 @@ final class DeepgramStream: @unchecked Sendable {
     private func close(error: Error?) {
         guard state != .closed else { return }
         state = .closed
+        let error: Error? = admission.withLock {
+            admissionClosed = true
+            admitted.removeAll(); admittedBytes = 0
+            return admissionFailure ?? error
+        }
         failure = error
+        ageTimer?.cancel(); ageTimer = nil
         timeout?.cancel()
         timeout = nil
         connectionTimer?.cancel(); idleTimer?.cancel(); overallTimer?.cancel()
@@ -277,6 +319,28 @@ final class DeepgramStream: @unchecked Sendable {
         if let error, !(error is CancellationError), let handler = failureHandler {
             DispatchQueue.main.async { handler(error) }
         }
+    }
+
+    private func releaseAdmission(_ id: UUID) {
+        admission.withLock {
+            if let entry = admitted.removeValue(forKey: id) { admittedBytes -= entry.bytes }
+        }
+    }
+
+    private func armAgeTimer() {
+        ageTimer?.cancel(); ageTimer = nil
+        guard state != .closed,
+              let oldest = admission.withLock({ admitted.values.map(\.at).min() }) else { return }
+        let delay = max(0, oldest + queueLimits.maxAge - ProcessInfo.processInfo.systemUptime)
+        let item = DispatchWorkItem { [weak self] in
+            guard let self, self.state != .closed else { return }
+            let expired = self.admission.withLock {
+                self.admitted.values.contains { ProcessInfo.processInfo.systemUptime - $0.at >= self.queueLimits.maxAge }
+            }
+            if expired { self.close(error: ResourceLimitError.streamBacklog) }
+        }
+        ageTimer = item
+        queue.asyncAfter(deadline: .now() + delay, execute: item)
     }
 
     private func timer(after seconds: TimeInterval, error: TranscriptionTimeout) -> DispatchWorkItem {

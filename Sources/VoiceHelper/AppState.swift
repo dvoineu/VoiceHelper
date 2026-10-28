@@ -346,7 +346,7 @@ final class AppState: ObservableObject {
                     stream.onFailure = { [weak self] error in
                         Task { @MainActor in
                             guard let self, self.sessionID == id else { return }
-                            self.fail(error.localizedDescription)
+                            self.fail(error.localizedDescription, code: DictationLibrary.failureCode(error))
                         }
                     }
                     stream.onInterim = { [weak self] text in
@@ -643,7 +643,7 @@ final class AppState: ObservableObject {
                 let s = max(-1, min(1, samples[index + j]))
                 chunk[j] = Int16(s * 32767)
             }
-            stream.send(chunk.withUnsafeBufferPointer { Data(buffer: $0) })
+            guard stream.send(chunk.withUnsafeBufferPointer { Data(buffer: $0) }) else { throw ResourceLimitError.streamBacklog }
             index += count
             try await Task.sleep(nanoseconds: 20_000_000)
         }
