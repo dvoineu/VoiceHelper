@@ -58,6 +58,7 @@ final class AudioRecorder: AudioRecording {
     var onInterruption: ((AudioInterruption) -> Void)?
     var inputDeviceID: UInt32?
     private let makeEngine: () -> any AudioCaptureEngine
+    private let maxSamples: Int
     private var engine: (any AudioCaptureEngine)?
     private var capture: AudioCaptureBuffer?
     private var recordingID: UUID?
@@ -68,7 +69,8 @@ final class AudioRecorder: AudioRecording {
         isRunning && capture?.hasReceivedInput == false && engine?.interruptionReason() == nil
     }
 
-    init(makeEngine: @escaping () -> any AudioCaptureEngine = { NativeAudioCaptureEngine() }) {
+    init(maxSamples: Int = ResourceLimits.recordingSamples, makeEngine: @escaping () -> any AudioCaptureEngine = { NativeAudioCaptureEngine() }) {
+        self.maxSamples = maxSamples
         self.makeEngine = makeEngine
     }
     deinit { watchdog?.invalidate(); capture?.discard(); engine?.stop() }
@@ -78,7 +80,7 @@ final class AudioRecorder: AudioRecording {
         let backend = makeEngine(), id = UUID()
         do {
             let format = try backend.configure(deviceID: inputDeviceID)
-            let capture = try AudioCaptureBuffer(format: format, onLevel: onLevel, onChunk: onChunk,
+            let capture = try AudioCaptureBuffer(format: format, maxSamples: maxSamples, onLevel: onLevel, onChunk: onChunk,
                 onInterruption: { [weak self] reason in self?.enqueueInterruption(reason, id: id) })
             self.capture = capture; engine = backend; recordingID = id
             backend.installTap({ capture.consume($0) }, configurationChanged: {
