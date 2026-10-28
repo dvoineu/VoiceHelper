@@ -81,7 +81,9 @@ final class TypingInsertionTests: XCTestCase {
         XCTAssertEqual(outcome.code, "typingInterrupted")
         XCTAssertEqual(outcome.reason, .cancelled)
         XCTAssertEqual(f.received, prefix)
-        XCTAssertLessThan(start.duration(to: .now), .milliseconds(500))
+        let elapsed = start.duration(to: .now)
+        XCTAssertLessThan(elapsed, .milliseconds(500))
+        print("TYPING_CANCEL_METRIC stop-and-return=\(elapsed); sent=\(prefix.count)")
     }
 
     @MainActor
