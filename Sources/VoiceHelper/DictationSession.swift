@@ -79,6 +79,7 @@ struct SavedDictation: Codable, Identifiable, Equatable, Sendable {
         switch insertionOutcome {
         case .inserted: return String(localized: "Text inserted")
         case .attemptedUnverified: return String(localized: "Insertion not confirmed")
+        case .typingInterrupted: return String(localized: "Typing stopped")
         case .requiresManualCopy, .failed: return String(localized: "Copy text manually")
         default: return status.title
         }

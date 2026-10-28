@@ -260,7 +260,8 @@ final class InsertionSafetyTests: XCTestCase {
     func testFocusChangeAfterFirstTypingChunkStopsRemainingText() async throws {
         let f = InsertionFixture(); f.changeAfterChunk = true
         let outcome = try await f.insert(String(repeating: "text", count: 30), method: .type)
-        XCTAssertEqual(outcome, .attemptedUnverified); XCTAssertEqual(f.typed.count, 1)
+        XCTAssertEqual(outcome, .typingInterrupted(.init(sentUTF16: 24, totalUTF16: 120), .focusChanged))
+        XCTAssertEqual(f.typed.count, 1)
     }
     @MainActor
     func testEventDispatchCannotReportConfirmedSuccess() async throws {
