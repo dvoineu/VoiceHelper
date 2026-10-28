@@ -1,0 +1,16 @@
+Source: /tmp/vh13-main-thread.sample.txt, sample test-pid 3 1
+Process: VoiceHelperPackageTests; production TextInjector with external test event sink
+Main-thread total: 2404 samples
+Shown waiting branch (excerpt, addresses/user paths removed):
+2370 _CFRunLoopRunSpecificWithOptions
+ 2355 __CFRunLoopRun
+  2354 __CFRunLoopServiceMachPort
+   2354 mach_msg
+    2354 mach_msg_overwrite
+     2354 mach_msg2_internal
+      2354 mach_msg2_trap
+
+Other samples include main dispatch source heartbeat and small typing/iterator work.
+No Thread.sleep/nanosleep frame in the sampled typing stacks.
+This profile does not measure real CGEvent delivery or native AX IPC in TextEdit.
+Instrumented heartbeat max133.846ms exceeded the100ms test budget; see report.

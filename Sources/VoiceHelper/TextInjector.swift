@@ -30,8 +30,11 @@ enum TextInjector {
                        target: InsertionDestination? = nil, verify: Bool = false,
                        verificationLease: SessionLease? = nil,
                        client: InsertionClient? = nil, pasteboard: NSPasteboard = .general,
-                       clipboard: ClipboardRestoration? = nil) async throws -> InsertionOutcome {
-        try Task.checkCancellation()
+                       clipboard: ClipboardRestoration? = nil,
+                       executionLease: SessionLease? = nil,
+                       onTypingProgress: ((TypingProgress) -> Void)? = nil) async throws -> InsertionOutcome {
+        func checkExecution() throws { try Task.checkCancellation(); try executionLease?.check() }
+        try checkExecution()
         let client = client ?? .system
         let destination: InsertionDestination
         if let target { destination = target } else { destination = await client.capture() }
@@ -41,18 +44,19 @@ enum TextInjector {
         }
         if original.secure { return .requiresManualCopy(.secureField) }
         if !original.editable { return .requiresManualCopy(.notEditable) }
+        let total = text.utf16.count
         guard let range = original.selection, range.location >= 0, range.length >= 0,
               range.location != NSNotFound, range.length != NSNotFound,
-              range.length <= Int.max - range.location, text.utf16.count <= Int.max - range.location else {
+              range.length <= Int.max - range.location, total <= Int.max - range.location else {
             return .requiresManualCopy(.unknownTarget)
         }
         var expectedSelection = original.selection
         var pendingCaret: NSRange?
         func refusal() async throws -> InsertionReason? {
             for attempt in 0..<20 {
-            try Task.checkCancellation()
+            try checkExecution()
             let current = await client.capture()
-            try Task.checkCancellation()
+            try checkExecution()
             if case .manual(let reason) = current { return reason }
             guard case .target(let next) = current, original.sameField(next) else { return .focusChanged }
             if next.secure { return .secureField }
@@ -76,22 +80,29 @@ enum TextInjector {
             _ = await withTaskCancellationHandler { await client.replace(original, text, lease) } onCancel: { lease.cancel() }
             try Task.checkCancellation()
         } else if method == .type {
-            var sent = false
+            var sent = 0
+            func stopped(_ reason: InsertionReason) -> InsertionOutcome {
+                .typingInterrupted(.init(sentUTF16: sent, totalUTF16: total), reason)
+            }
             do {
-                for units in unicodeChunks(text) {
-                    if let reason = try await refusal() { return sent ? .attemptedUnverified : .requiresManualCopy(reason) }
+                try await typeOut(text, beforeChunk: {
+                    if let reason = try await refusal() { throw TypingStop.refused(reason) }
+                }, wait: client.waitForNextKeystroke) { units in
+                    try checkExecution()
                     try client.postUnicode(units, original.pid)
-                    sent = true
+                    sent += units.count
+                    onTypingProgress?(.init(sentUTF16: sent, totalUTF16: total))
                     if let range = expectedSelection {
                         pendingCaret = range
                         expectedSelection = NSRange(location: range.location + units.count, length: 0)
                     }
-                    // The caret moves after our own chunk. Revalidate field
-                    // identity separately below; never compare to its old caret.
-                    if text.utf16.count > units.count { try await Task.sleep(nanoseconds: 8_000_000) }
                 }
-            } catch is CancellationError { throw CancellationError() }
-            catch { return sent ? .attemptedUnverified : .failed(.eventCreation) }
+            } catch is CancellationError {
+                if sent > 0 { return stopped(.cancelled) }
+                throw CancellationError()
+            } catch TypingStop.refused(let reason) {
+                return sent > 0 ? stopped(reason) : .requiresManualCopy(reason)
+            } catch { return sent > 0 ? stopped(.eventCreation) : .failed(.eventCreation) }
         } else {
             guard !owner.hasPending else { return .requiresManualCopy(.previousPastePending) }
             let post: () -> Void
@@ -130,31 +141,37 @@ enum TextInjector {
 
     // MARK: - Keystrokes
 
-    static func typeOut(_ text: String, post: ([UniChar]) throws -> Void) async throws {
-        let chunks = unicodeChunks(text)
-        for (index, chunk) in chunks.enumerated() {
+    private enum TypingStop: Error { case refused(InsertionReason) }
+
+    static func typeOut(_ text: String, beforeChunk: () async throws -> Void = {},
+                        wait: () async throws -> Void = { try await Task.sleep(nanoseconds: 8_000_000) },
+                        post: ([UniChar]) throws -> Void) async throws {
+        var chunks = UnicodeChunks(text)
+        var first = true
+        while let chunk = chunks.next() {
+            if !first { try await wait() }
+            try Task.checkCancellation()
+            try await beforeChunk()
             try Task.checkCancellation()
             try post(chunk)
-            if index + 1 < chunks.count { try await Task.sleep(nanoseconds: 8_000_000) }
+            first = false
         }
     }
 
-    private static func unicodeChunks(_ text: String) -> [[UniChar]] {
-        let units = Array(text.utf16)
-        var index = 0, chunks: [[UniChar]] = []
-        while index < units.count {
-            var length = min(24, units.count - index)
-            // Never split a surrogate pair across two events.
-            if length < units.count - index {
-                let last = units[index + length - 1]
-                if (0xD800...0xDBFF).contains(last) { length -= 1 }
+    /// Only one small chunk is owned; a boundary high surrogate is carried over.
+    private struct UnicodeChunks: IteratorProtocol {
+        private var units: String.UTF16View.Iterator
+        private var carried: UniChar?
+        init(_ text: String) { units = text.utf16.makeIterator() }
+        mutating func next() -> [UniChar]? {
+            var chunk: [UniChar] = []
+            if let carried { chunk.append(carried); self.carried = nil }
+            while chunk.count < 24, let unit = units.next() { chunk.append(unit) }
+            if let last = chunk.last, (0xD800...0xDBFF).contains(last) {
+                carried = chunk.removeLast()
             }
-            guard length > 0 else { break }
-
-            chunks.append(Array(units[index..<(index + length)]))
-            index += length
+            return chunk.isEmpty ? nil : chunk
         }
-        return chunks
     }
 
     enum InjectionError: LocalizedError {

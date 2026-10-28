@@ -1,0 +1,17 @@
+Source: /tmp/vh13-native-main-thread.sample.txt, sample app-pid 3 1
+Process: signed release VoiceHelper.app, real CGEvent Type into physical TextEdit
+Input: public RU/EN/emoji/newline; 24000 UTF-16 units; final outcome inserted
+Main-thread total: 2515 samples
+Shown waiting branch (addresses/user paths removed):
+2453 NSApplication.run / nextEventMatching...
+ 2453 RunCurrentEventLoopInMode
+  2453 _CFRunLoopRunSpecificWithOptions
+   2445 __CFRunLoopRun
+    2445 __CFRunLoopServiceMachPort
+     2445 mach_msg / mach_msg_overwrite / mach_msg2_internal / mach_msg2_trap
+
+Separate serial queue: voicehelper.insertion.ax (1250 grouped samples).
+Small work samples include TextInjector.insert/refusal/typeOut.
+No Thread.sleep/nanosleep frame in the sampled typing stacks.
+Range verification confirmed actual full delivery in TextEdit for this run.
+No general OS scheduling, other-app, Intel or low-RAM guarantee follows.

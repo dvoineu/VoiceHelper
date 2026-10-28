@@ -169,7 +169,7 @@ final class SessionStore: @unchecked Sendable {
                   !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw SpeechRecognitionFailure.empty }
             guard raw.utf8.count + text.utf8.count <= 2 * 1024 * 1024 else { throw SessionStoreError.quota }
             row.rawText = raw; row.text = text; row.status = .ready; row.updatedAt = now(); row.failureCode = needsReview ? "speech-review" : nil
-            row.insertionCode = nil; row.insertionReason = nil
+            row.insertionCode = nil; row.insertionReason = nil; row.typingProgress = nil
             rows[id] = row
             let saved = persistOrFallback(id)
             if retention == .off, !keepAudio, !needsReview { volatileAudio[id] = nil; rows[id]?.audioBytes = 0 }
@@ -192,6 +192,7 @@ final class SessionStore: @unchecked Sendable {
             try lease?.check()
             guard var row = rows[id], active.contains(id) else { throw SessionStoreError.missing }
             row.insertionCode = outcome.code; row.insertionReason = outcome.reason
+            row.typingProgress = outcome.typingProgress
             row.status = outcome == .inserted || outcome == .attemptedUnverified ? .insertionRequested : .ready
             row.updatedAt = now(); rows[id] = row; _ = persistOrFallback(id)
         }
@@ -248,12 +249,16 @@ final class SessionStore: @unchecked Sendable {
         }
     }
 
-    func endFailure(_ id: UUID, recording: AudioRecorder.Recording? = nil, code: String, cancelled: Bool = false, interrupted: Bool = false) {
+    func endFailure(_ id: UUID, recording: AudioRecorder.Recording? = nil, code: String, cancelled: Bool = false, interrupted: Bool = false,
+                    insertionOutcome: InsertionOutcome? = nil) {
         queue.async { [self] in
             if let recording { _ = try? finishAudioSync(id, recording: recording) }
             guard var row = rows[id] else { return }
             row.status = interrupted ? .interrupted : (cancelled && row.text != nil ? .ready : (cancelled ? .cancelled : .failed))
             if interrupted { row.isPartial = true }
+            if let outcome = insertionOutcome {
+                row.insertionCode = outcome.code; row.insertionReason = outcome.reason; row.typingProgress = outcome.typingProgress
+            }
             row.failureCode = code; row.updatedAt = now(); rows[id] = row
             _ = persistOrFallback(id); active.remove(id); recordingReservations[id] = nil
         }
@@ -278,12 +283,16 @@ final class SessionStore: @unchecked Sendable {
         }
     }
 
-    func preserveOnExit(_ id: UUID, recording: AudioRecorder.Recording?) {
+    func preserveOnExit(_ id: UUID, recording: AudioRecorder.Recording?, insertionOutcome: InsertionOutcome? = nil) {
         queue.async { [self] in
             if let recording { _ = try? finishAudioSync(id, recording: recording) }
             guard var row = rows[id] else { return }
             if row.status == .recording { row.isPartial = true }
             if row.status == .recording || row.status == .recorded || row.status == .recognizing { row.status = .interrupted }
+            if let outcome = insertionOutcome {
+                row.insertionCode = outcome.code; row.insertionReason = outcome.reason; row.typingProgress = outcome.typingProgress
+                row.status = .ready
+            }
             rows[id] = row; _ = persistOrFallback(id); active.remove(id); recordingReservations[id] = nil
         }
     }

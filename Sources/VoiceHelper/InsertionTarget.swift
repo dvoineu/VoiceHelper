@@ -4,7 +4,7 @@ import Carbon
 
 enum InsertionReason: String, Codable, Sendable {
     case focusChanged, permissionDenied, secureField, notEditable, unknownTarget
-    case eventCreation, clipboardRead, clipboardWrite, previousPastePending
+    case eventCreation, clipboardRead, clipboardWrite, previousPastePending, cancelled
     var message: String {
         switch self {
         case .focusChanged: return String(localized: "The app or insertion point changed. Copy the text from Dictations.")
@@ -16,29 +16,44 @@ enum InsertionReason: String, Codable, Sendable {
         case .clipboardRead: return String(localized: "The clipboard could not be saved safely. Select the text in Dictations to copy it manually.")
         case .clipboardWrite: return String(localized: "The clipboard could not be updated. Select the text in Dictations to copy it manually.")
         case .previousPastePending: return String(localized: "A previous paste is still unconfirmed. Check the destination, then restore the clipboard or copy text manually.")
+        case .cancelled: return String(localized: "Insertion was cancelled. Check the destination before copying text from Dictations.")
         }
     }
+}
+
+/// Counts dispatched UTF-16 units, never confirmed characters in the destination.
+struct TypingProgress: Codable, Equatable, Sendable {
+    let sentUTF16: Int
+    let totalUTF16: Int
+    var isValid: Bool { sentUTF16 > 0 && totalUTF16 >= sentUTF16 }
 }
 
 enum InsertionOutcome: Equatable, Sendable {
     case inserted, attemptedUnverified
     case requiresManualCopy(InsertionReason), failed(InsertionReason)
+    case typingInterrupted(TypingProgress, InsertionReason)
     var code: String {
         switch self {
         case .inserted: return "inserted"
         case .attemptedUnverified: return "attemptedUnverified"
         case .requiresManualCopy: return "requiresManualCopy"
         case .failed: return "failed"
+        case .typingInterrupted: return "typingInterrupted"
         }
     }
     var reason: InsertionReason? {
-        switch self { case .requiresManualCopy(let r), .failed(let r): return r; default: return nil }
+        switch self { case .requiresManualCopy(let r), .failed(let r), .typingInterrupted(_, let r): return r; default: return nil }
+    }
+    var typingProgress: TypingProgress? {
+        if case .typingInterrupted(let progress, _) = self { return progress }; return nil
     }
     var message: String {
         switch self {
         case .inserted: return String(localized: "Text inserted")
         case .attemptedUnverified: return String(localized: "Insertion not confirmed. Check the destination before copying text from Dictations.")
         case .requiresManualCopy(let r), .failed(let r): return r.message
+        case .typingInterrupted(_, let r):
+            return String(localized: "Typing stopped. Delivery is not confirmed. Check the original app before copying the full result from Dictations to avoid duplicating text.") + " " + r.message
         }
     }
 }
@@ -76,6 +91,7 @@ struct InsertionClient {
     var verify: (InsertionTarget, String, SessionLease) async -> Bool
     var preparePaste: (pid_t) throws -> (() -> Void)
     var postUnicode: ([UniChar], pid_t) throws -> Void
+    var waitForNextKeystroke: () async throws -> Void = { try await Task.sleep(nanoseconds: 8_000_000) }
     var writeClipboard: (String, NSPasteboard, PasteboardSnapshot) throws -> ClipboardReplacement = { try ClipboardWriter.copy($0, to: $1, snapshot: $2) }
 
     static var system: Self {

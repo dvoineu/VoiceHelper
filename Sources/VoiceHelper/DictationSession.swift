@@ -65,12 +65,16 @@ struct SavedDictation: Codable, Identifiable, Equatable, Sendable {
     var failureCode: String?
     var insertionCode: String?
     var insertionReason: InsertionReason?
+    var typingProgress: TypingProgress?
     var insertionOutcome: InsertionOutcome? {
         switch insertionCode {
         case "inserted": return .inserted
         case "attemptedUnverified": return .attemptedUnverified
         case "requiresManualCopy": return .requiresManualCopy(insertionReason ?? .unknownTarget)
         case "failed": return .failed(insertionReason ?? .unknownTarget)
+        case "typingInterrupted":
+            guard let typingProgress, typingProgress.isValid else { return .attemptedUnverified }
+            return .typingInterrupted(typingProgress, insertionReason ?? .unknownTarget)
         default: return nil
         }
     }
@@ -79,6 +83,7 @@ struct SavedDictation: Codable, Identifiable, Equatable, Sendable {
         switch insertionOutcome {
         case .inserted: return String(localized: "Text inserted")
         case .attemptedUnverified: return String(localized: "Insertion not confirmed")
+        case .typingInterrupted: return String(localized: "Typing stopped")
         case .requiresManualCopy, .failed: return String(localized: "Copy text manually")
         default: return status.title
         }
@@ -92,7 +97,7 @@ struct SavedDictation: Codable, Identifiable, Equatable, Sendable {
         self.id = id; self.createdAt = createdAt; updatedAt = createdAt; self.config = config
     }
     enum CodingKeys: String, CodingKey {
-        case schemaVersion, id, createdAt, updatedAt, config, status, rawText, text, audioBytes, attempts, isPartial, failureCode, insertionCode, insertionReason
+        case schemaVersion, id, createdAt, updatedAt, config, status, rawText, text, audioBytes, attempts, isPartial, failureCode, insertionCode, insertionReason, typingProgress
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -112,6 +117,7 @@ struct SavedDictation: Codable, Identifiable, Equatable, Sendable {
         failureCode = try c.decodeIfPresent(String.self, forKey: .failureCode)
         insertionCode = try c.decodeIfPresent(String.self, forKey: .insertionCode)
         insertionReason = try c.decodeIfPresent(String.self, forKey: .insertionReason).flatMap(InsertionReason.init(rawValue:))
+        typingProgress = try? c.decodeIfPresent(TypingProgress.self, forKey: .typingProgress)
     }
 }
 
