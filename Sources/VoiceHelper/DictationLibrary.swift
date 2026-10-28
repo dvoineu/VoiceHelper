@@ -53,9 +53,9 @@ final class DictationLibrary: ObservableObject {
         _ = try await store.markRecognizing(id, lease: lease); await refresh()
     }
 
-    func save(_ id: UUID, raw: String, text: String, lease: SessionLease? = nil) async throws {
+    func save(_ id: UUID, raw: String, text: String, keepAudio: Bool = false, needsReview: Bool = false, lease: SessionLease? = nil) async throws {
         guard let store else { return }
-        let row = try await store.saveTranscript(id, raw: raw, text: text, lease: lease)
+        let row = try await store.saveTranscript(id, raw: raw, text: text, keepAudio: keepAudio, needsReview: needsReview, lease: lease)
         if let storageWarning = row.storageWarning { warning = storageWarning }
         await refresh()
     }
@@ -112,6 +112,7 @@ final class DictationLibrary: ObservableObject {
         if error is TranscriptionTimeout { return "timeout" }
         if error is SessionStoreError { return "storage" }
         if error is ResourceLimitError { return "resource-limit" }
+        if let speech = error as? SpeechRecognitionFailure { return speech.code }
         return "recognition"
     }
 }

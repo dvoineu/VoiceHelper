@@ -17,6 +17,7 @@ class PackagingTests(unittest.TestCase):
             (self.root / name).mkdir(parents=True, exist_ok=True)
         for name in ["build.sh", "whisper-revision.txt", "Scripts/sign-app.sh", "Resources/Info.plist", "Resources/AppIcon.icns"]:
             shutil.copy2(ROOT / name, self.root / name)
+        shutil.copytree(ROOT / "Sources/VoiceHelper/Resources/SpeechDetection", self.root / "Sources/VoiceHelper/Resources/SpeechDetection")
         (self.root / "fake-bin/VoiceHelper").write_text("new fixture")
         self.command("cmake", "exit 0")
         revision = (ROOT / "whisper-revision.txt").read_text().strip()
@@ -68,9 +69,20 @@ class PackagingTests(unittest.TestCase):
         app = self.root / "build/VoiceHelper.app"
         self.assertEqual((app / "Contents/MacOS/VoiceHelper").read_text(), "new fixture")
         self.assertTrue((app / "Contents/Resources/AppIcon.icns").exists())
+        self.assertEqual((app / "Contents/Resources/SpeechDetection/silero-v6.2.0.bin").read_bytes(),
+                         (ROOT / "Sources/VoiceHelper/Resources/SpeechDetection/silero-v6.2.0.bin").read_bytes())
+        self.assertTrue((app / "Contents/Resources/SpeechDetection/LICENSE").exists())
         backups = list((self.root / "build/backups").glob("*.app"))
         self.assertEqual(len(backups), 1)
         self.assertEqual((backups[0] / "original").read_text(), "previous fixture")
+
+    def test_corrupt_speech_detector_preserves_existing_app(self):
+        old = self.previous_app()
+        model = self.root / "Sources/VoiceHelper/Resources/SpeechDetection/silero-v6.2.0.bin"
+        model.write_bytes(b"corrupt model")
+        result = self.run_build()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual((old / "original").read_text(), "previous fixture")
 
     def test_wrong_whisper_revision_preserves_existing_app(self):
         old = self.previous_app()

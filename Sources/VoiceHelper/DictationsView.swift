@@ -95,6 +95,15 @@ struct DictationsTab: View {
             Text("\(record.config.provider.shortLabel) · \(record.config.model) · \(record.config.language)").font(.caption).textSelection(.enabled)
             if let endpoint = record.config.endpoint { Text(endpoint).font(.caption).textSelection(.enabled) }
             if record.isPartial { Text("Only the last confirmed portion of the audio is available.").font(.caption).foregroundColor(.orange) }
+            if let code = record.failureCode, let speech = SpeechRecognitionFailure(code: code) {
+                Text(speech.localizedDescription).font(.caption).foregroundColor(.orange)
+                Text(speech.recoveryHint).font(.caption).foregroundColor(.secondary)
+                Button("Check Microphone") { state.settingsTab = .recognition }
+            }
+            if record.failureCode == "speech-review" {
+                Text(SpeechRecognition.reviewMessage).font(.caption).foregroundColor(.orange)
+                Button("Check Microphone") { state.settingsTab = .recognition }
+            }
             if let code = record.failureCode,
                code.hasPrefix("audio-"), let reason = AudioInterruption(rawValue: String(code.dropFirst(6))) {
                 Text(reason.message).font(.caption).foregroundColor(.orange)

@@ -58,6 +58,12 @@ if [[ ! -f Resources/AppIcon.icns || Scripts/generate-icon.swift -nt Resources/A
   cp "$STAGE/AppIcon.iconset/icon_512x512@2x.png" Resources/AppIcon.png
 fi
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+VAD_SHA=$(shasum -a 256 Sources/VoiceHelper/Resources/SpeechDetection/silero-v6.2.0.bin)
+if [[ "${VAD_SHA%% *}" != 2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987 ]]; then
+  print -u2 'Speech detection model integrity check failed'
+  exit 1
+fi
+cp -R Sources/VoiceHelper/Resources/SpeechDetection "$APP/Contents/Resources/SpeechDetection"
 plutil -lint "$APP/Contents/Info.plist"
 
 print '==> [4/4] sign, verify, and replace'

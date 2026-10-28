@@ -505,18 +505,28 @@ final class AppState: ObservableObject {
         try checkSession(operation)
         let lease = recoveryLease
         if startAttempt { try await dictations.recognizing(saved, lease: lease); try checkSession(operation) }
-        let raw: String
-        if let recognize { raw = try await recognize(recording, config) }
-        else { raw = try await transcribe(recording, config: config) }
+        let result: SpeechRecognitionResult
+        if let recognize {
+            // The injected boundary replaces the complete recognition pipeline.
+            // Common result validation still applies to fixtures and providers.
+            let raw = try await recognize(recording, config)
+            result = .init(text: SpeechRecognition.clean(raw, provider: config.provider), requiresReview: false)
+        } else {
+            result = try await recognizeSpeech(recording, config: config, manualRetry: !startAttempt)
+        }
+        let raw = result.text
         try checkSession(operation)
-        try await dictations.save(saved, raw: raw, text: raw, lease: lease)
+        guard !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw SpeechRecognitionFailure.empty }
+        try await dictations.save(saved, raw: raw, text: raw, keepAudio: true, needsReview: result.requiresReview, lease: lease)
         try checkSession(operation)
         let text = try await processText(raw).trimmingCharacters(in: .whitespacesAndNewlines)
         try checkSession(operation)
-        try await dictations.save(saved, raw: raw, text: text, lease: lease)
+        guard !text.isEmpty else { throw SpeechRecognitionFailure.empty }
+        try await dictations.save(saved, raw: raw, text: text, keepAudio: result.requiresReview, needsReview: result.requiresReview, lease: lease)
         try checkSession(operation)
-        if text.isEmpty { transient("No speech detected") }
-        else if insert {
+        if result.requiresReview {
+            transient(SpeechRecognition.reviewMessage, isError: true)
+        } else if insert {
             phase = .inserting
             try await dictations.recordInsertion(saved, outcome: .attemptedUnverified, lease: lease)
             try checkSession(operation)
@@ -590,20 +600,17 @@ final class AppState: ObservableObject {
         var config = transcriptionConfig
         if let provider { config.provider = provider }
         if let modelID { config.modelID = modelID }
-        return try await transcribe(recording, config: config)
+        return try await recognizeSpeech(recording, config: config).text
     }
 
-    private func transcribe(_ recording: AudioRecorder.Recording, config: TranscriptionConfig) async throws -> String {
-        guard !recording.samples.isEmpty else { return "" }
+    private func recognizeSpeech(_ recording: AudioRecorder.Recording, config: TranscriptionConfig,
+                                 manualRetry: Bool = false) async throws -> SpeechRecognitionResult {
+        try await SpeechRecognition.perform(samples: recording.samples, provider: config.provider,
+            manualRetry: manualRetry, alreadyStreaming: config.provider == .deepgram && deepgram != nil,
+            transcribe: { try await self.requestTranscription(recording, config: config) })
+    }
 
-        // Skip whisper for near-silent audio — it hallucinates captions like
-        // [BLANK_AUDIO] or "(sad music)" on room silence.
-        let peak = recording.samples.reduce(Float(0)) { max($0, abs($1)) }
-        if peak < 0.01 {
-            log("audio is silent (peak \(String(format: "%.4f", peak))) — skipping recognition")
-            return ""
-        }
-
+    private func requestTranscription(_ recording: AudioRecorder.Recording, config: TranscriptionConfig) async throws -> String {
         switch config.provider {
         case .local:
             guard let modelPath = ModelStore.shared.modelPath(for: config.modelID) else {

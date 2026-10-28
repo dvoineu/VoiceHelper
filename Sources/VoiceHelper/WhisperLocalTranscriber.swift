@@ -64,7 +64,7 @@ final class WhisperEngine: @unchecked Sendable {
         self.inference = inference
         self.onEncoderBegin = onEncoderBegin
         // whisper.cpp logs to stderr by default; keep the console quiet.
-        whisper_log_set({ _, _, _ in }, nil)
+        WhisperRuntime.configure()
         let source = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: queue)
         source.setEventHandler { [weak self] in self?.releaseContext() }
         pressureSource = source
@@ -73,7 +73,7 @@ final class WhisperEngine: @unchecked Sendable {
 
     func transcribe(samples: [Float], modelPath: String, language: String) async throws -> String {
         try Task.checkCancellation()
-        guard samples.count > Int(AudioRecorder.sampleRate) / 4 else { return "" }
+        guard !samples.isEmpty else { return "" }
         log("whisper: queued \(samples.count) samples, model \(modelPath)")
         let id = UUID()
         let job = InferenceJob(onEncoderBegin: onEncoderBegin)

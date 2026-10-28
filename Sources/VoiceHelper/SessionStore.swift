@@ -161,16 +161,18 @@ final class SessionStore: @unchecked Sendable {
         }
     }
 
-    func saveTranscript(_ id: UUID, raw: String, text: String, lease: SessionLease? = nil) async throws -> SavedDictation {
+    func saveTranscript(_ id: UUID, raw: String, text: String, keepAudio: Bool = false, needsReview: Bool = false, lease: SessionLease? = nil) async throws -> SavedDictation {
         try await perform { [self] in
             try lease?.check()
             guard var row = rows[id], active.contains(id) else { throw SessionStoreError.missing }
+            guard !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw SpeechRecognitionFailure.empty }
             guard raw.utf8.count + text.utf8.count <= 2 * 1024 * 1024 else { throw SessionStoreError.quota }
-            row.rawText = raw; row.text = text; row.status = .ready; row.updatedAt = now(); row.failureCode = nil
+            row.rawText = raw; row.text = text; row.status = .ready; row.updatedAt = now(); row.failureCode = needsReview ? "speech-review" : nil
             row.insertionCode = nil; row.insertionReason = nil
             rows[id] = row
             let saved = persistOrFallback(id)
-            if retention == .off { volatileAudio[id] = nil; rows[id]?.audioBytes = 0 }
+            if retention == .off, !keepAudio, !needsReview { volatileAudio[id] = nil; rows[id]?.audioBytes = 0 }
             return saved
         }
     }
