@@ -509,14 +509,15 @@ final class AppState: ObservableObject {
         if let recognize { raw = try await recognize(recording, config) }
         else { raw = try await transcribe(recording, config: config) }
         try checkSession(operation)
-        try await dictations.save(saved, raw: raw, text: raw, lease: lease)
+        guard !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw SpeechRecognitionFailure.empty }
+        try await dictations.save(saved, raw: raw, text: raw, keepAudio: true, lease: lease)
         try checkSession(operation)
         let text = try await processText(raw).trimmingCharacters(in: .whitespacesAndNewlines)
         try checkSession(operation)
+        guard !text.isEmpty else { throw SpeechRecognitionFailure.empty }
         try await dictations.save(saved, raw: raw, text: text, lease: lease)
         try checkSession(operation)
-        if text.isEmpty { transient("No speech detected") }
-        else if insert {
+        if insert {
             phase = .inserting
             try await dictations.recordInsertion(saved, outcome: .attemptedUnverified, lease: lease)
             try checkSession(operation)

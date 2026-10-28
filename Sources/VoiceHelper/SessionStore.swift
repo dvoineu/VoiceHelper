@@ -161,7 +161,7 @@ final class SessionStore: @unchecked Sendable {
         }
     }
 
-    func saveTranscript(_ id: UUID, raw: String, text: String, lease: SessionLease? = nil) async throws -> SavedDictation {
+    func saveTranscript(_ id: UUID, raw: String, text: String, keepAudio: Bool = false, lease: SessionLease? = nil) async throws -> SavedDictation {
         try await perform { [self] in
             try lease?.check()
             guard var row = rows[id], active.contains(id) else { throw SessionStoreError.missing }
@@ -170,7 +170,7 @@ final class SessionStore: @unchecked Sendable {
             row.insertionCode = nil; row.insertionReason = nil
             rows[id] = row
             let saved = persistOrFallback(id)
-            if retention == .off { volatileAudio[id] = nil; rows[id]?.audioBytes = 0 }
+            if retention == .off, !keepAudio { volatileAudio[id] = nil; rows[id]?.audioBytes = 0 }
             return saved
         }
     }
