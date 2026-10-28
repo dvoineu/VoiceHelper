@@ -26,25 +26,25 @@
 
 ## Task 1: reproduce and preserve empty results
 Files: AppState.swift, DictationLibrary.swift, SessionStore.swift, DictationSession.swift, DictationsView.swift; SpeechRecoveryTests.swift.
-- [ ] Write behavior tests for empty/whitespace, [BLANK_AUDIO], empty processor, Off/durable retry and no insert; watch failures against existing code.
-- [ ] Add typed speech failure/review codes and keep-audio checkpoint option; reject empty ASR before save, keep original audio through postprocessing, persist actionable status.
-- [ ] Run targeted recovery/cancellation tests; expected all pass, raw successful text/copy and PCM preserved on refusal. Commit.
+- [x] Write behavior tests for empty/whitespace, [BLANK_AUDIO], empty processor, Off/durable retry and no insert; watch failures against existing code.
+- [x] Add typed speech failure/review codes and keep-audio checkpoint option; reject empty ASR before save, keep original audio through postprocessing, persist actionable status.
+- [x] Run targeted recovery/cancellation tests; expected all pass, raw successful text/copy and PCM preserved on refusal. Commit.
 
 ## Task 2: detector, model resource and provider policy
 Files: SpeechDetector.swift, SpeechRecognition.swift, WhisperModel.swift, WhisperLocalTranscriber.swift, AppState.swift, Package.swift, build.sh, Tests/packaging_test.py; SpeechDetectionTests.swift.
-- [ ] Failing behavioral tests: low-amplitude speech reaches actual provider boundary, nonSpeech refuses with retained audio, uncertain text requires review, short phrases not silently discarded, bracketed text survives; cancellation/queue admission.
-- [ ] Bundle pinned MIT model; support packaged .app and SwiftPM tests without dev-path fallback in packaged apps. Hash-check before C load, CPU1thread, serial bounded analysis with per-block cancellation.
-- [ ] Remove absolute peak gate and generic bracket strip; apply local-only known marker policy centrally; integrate both injected/real recognizers through one pipeline without double Deepgram request.
-- [ ] Tests pass; package resource availability/corruption/missing behavior and cancellation tested. Commit.
+- [x] Failing behavioral tests: low-amplitude speech reaches actual provider boundary, nonSpeech refuses with retained audio, uncertain text requires review, short phrases not silently discarded, bracketed text survives; cancellation/queue admission.
+- [x] Bundle pinned MIT model; support packaged .app and SwiftPM tests without dev-path fallback in packaged apps. Hash-check before C load, CPU1thread, serial bounded analysis with per-block cancellation.
+- [x] Remove absolute peak gate and generic bracket strip; apply local-only known marker policy centrally; integrate both injected/real recognizers through one pipeline without double Deepgram request.
+- [x] Tests pass; package resource availability/corruption/missing behavior and cancellation tested. Commit.
 
 ## Task 3: corpus and measured policy
 Files: Tests/speech_corpus.py, Tests/VoiceHelperTests/SpeechCorpusTests.swift, Tests/Fixtures/speech-corpus.json; docs/validation/2026-10-28-issue-12.md.
-- [ ] Generate versioned anonymized RU/EN/mixed and synthetic whisper fixtures at gains1/.1/.01/.001, pauses/noise/short words; deterministic silence/noise/click/beep controls. Separate calibration and held-out bases. Audio only in /tmp or ignored scratch.
-- [ ] Run pinned baseline and candidate with actual Tiny/Large; record original ASR output, gate outcome, automatic/review/refused action, WER/CER, false-negative/false-positive rates and cold/warm/added latency. No private cloud keys or paid audio tests; protocol fixtures validate cloud pass-through/policy.
-- [ ] Choose final thresholds from calibration; publish holdout results (including failures) and detector CPU/RAM/cancel/600s bound. Do not redefine raw-ASR hallucination counts as insertion counts.
-- [ ] Update Issue12 acceptance evidence and #5 reusable-corpus note without closing #5. Commit.
+- [x] Generate versioned anonymized RU/EN/mixed and synthetic whisper fixtures at gains1/.1/.01/.001, pauses/noise/short words; deterministic silence/noise/click/beep controls. Separate calibration and held-out bases. Audio only in /tmp or ignored scratch.
+- [x] Run pinned baseline and candidate with actual Tiny/Large; record original ASR output, gate outcome, automatic/review/refused action, WER/CER, false-negative/false-positive rates and measured ASR/added/composed latency (not two end-to-end runs; no separate cold/warm release qualification). No private cloud keys or paid audio tests; protocol fixtures validate cloud pass-through/policy.
+- [x] Choose final thresholds from calibration; publish holdout results (including failures) and detector CPU/RAM/cancel/600s bound. Do not redefine raw-ASR hallucination counts as insertion counts.
+- [x] Update Issue12 acceptance evidence and #5 reusable-corpus note without closing #5. Commit.
 
 ## Task 4: verification, review and PR
-- [ ] Full regression with both real ASR models; applicable sanitizer/cancel/resource and packaging checks; release rebuild/signature/native microphone/UI status/copy/retry smoke.
-- [ ] Fresh independent whole-branch review; fix important findings with reproducing tests and a final green suite. Record remaining hardware/cloud qualifications honestly in linked Issues.
+- [x] Full regression with both real ASR models; applicable sanitizer/cancel/resource and packaging checks; release rebuild/signature/native microphone/UI status/copy/retry smoke. Natural human quiet/whisper qualification remains pending and blocks ready-for-review status.
+- [x] Fresh independent whole-branch review; fix important findings with reproducing tests and a final green suite. Record remaining hardware/cloud qualifications honestly in linked Issues.
 - [ ] Publish validation and checked DoD for performed work only. Push Issue branch and create/attach PR Closes#12; keep Issue/Project In Progress awaiting owner merge.

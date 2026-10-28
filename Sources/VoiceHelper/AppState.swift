@@ -517,7 +517,7 @@ final class AppState: ObservableObject {
         let raw = result.text
         try checkSession(operation)
         guard !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw SpeechRecognitionFailure.empty }
-        try await dictations.save(saved, raw: raw, text: raw, keepAudio: true, lease: lease)
+        try await dictations.save(saved, raw: raw, text: raw, keepAudio: true, needsReview: result.requiresReview, lease: lease)
         try checkSession(operation)
         let text = try await processText(raw).trimmingCharacters(in: .whitespacesAndNewlines)
         try checkSession(operation)

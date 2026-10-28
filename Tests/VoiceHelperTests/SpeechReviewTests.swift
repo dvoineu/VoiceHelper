@@ -3,6 +3,32 @@ import XCTest
 
 final class SpeechReviewTests: XCTestCase {
     @MainActor
+    func testQuitBetweenCheckpointsPreservesUncertaintyAfterRelaunch() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("vh12-review-quit-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = SessionStore(directory: root, retention: .oneDay, keyProvider: FixtureSessionKey())
+        let processing = expectation(description: "between checkpoints")
+        var release: CheckedContinuation<Void, Never>?
+        let state = AppState(recorder: SilentReviewRecorder(), requestMicrophone: { true }, systemIntegration: false,
+            processText: { text in
+                await withCheckedContinuation { release = $0; processing.fulfill() }
+                return text
+            }, insertText: { _, _, _, _, _ in XCTFail("Unconfirmed checkpoint inserted"); return .attemptedUnverified },
+            makeStream: { config in DeepgramStream(config: config, makeTransport: { _ in ReviewTransport() }) }, sessionStore: store)
+        state.provider = .deepgram; state.deepgramKey = "fixture"
+        state.startDictation(); await state.waitForStartup(); state.finishDictation()
+        await fulfillment(of: [processing], timeout: 2)
+        state.shutdown(); release?.resume(); await state.waitForCompletion(); await store.flush()
+        let reopened = SessionStore(directory: root, retention: .oneDay, keyProvider: FixtureSessionKey())
+        let rows = try await reopened.list(), row = try XCTUnwrap(rows.first)
+        XCTAssertEqual(row.failureCode, "speech-review")
+        XCTAssertEqual(row.displayStatus, "Review text")
+        XCTAssertEqual(row.rawText, "Possible words"); XCTAssertEqual(row.text, "Possible words")
+        XCTAssertEqual(row.audioBytes, 32000); XCTAssertNil(row.insertionOutcome)
+        let audio = try await reopened.audio(row.id); XCTAssertEqual(audio.samples.count, 16000)
+    }
+
+    @MainActor
     func testExistingLiveTextSurvivesNoSpeechAssessmentWithoutInsertionOrAudioLoss() async throws {
         for retention in [DictationRetention.off, .oneDay] {
             let root = FileManager.default.temporaryDirectory.appendingPathComponent("vh12-review-\(UUID())")
