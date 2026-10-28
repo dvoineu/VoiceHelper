@@ -12,6 +12,22 @@ final class HTTPStreamingIntegrationTests: XCTestCase {
         }
     }
 
+    func testRealStalledHTTPUploadCancelsWithoutWaitingForServer() async throws {
+        let server = try LocalUploadServer()
+        defer { server.stop() }
+        let work = Task {
+            try await OpenAITranscriber.transcribe(.init(samples: [Float](repeating: 0.25, count: ResourceLimits.recordingSamples), duration: 600),
+                config: .init(baseURL: "http://127.0.0.1:\(server.port)/stall", apiKey: "fixture", model: "fixture", language: nil))
+        }
+        try await Task.sleep(nanoseconds: 100_000_000)
+        let start = ContinuousClock.now
+        work.cancel()
+        do { _ = try await work.value; XCTFail("Cancelled upload returned success") }
+        catch { XCTAssertTrue(error is CancellationError, "\(error)") }
+        XCTAssertLessThan(start.duration(to: .now), .milliseconds(500))
+        print("HTTP_STREAM_CANCEL_METRIC stalled real server: \(start.duration(to: .now))")
+    }
+
     func testRealHTTPResponseLimitDoesNotReturnPartialSuccess() async throws {
         let server = try LocalUploadServer()
         defer { server.stop() }
@@ -33,10 +49,13 @@ private final class LocalUploadServer {
         let pipe = Pipe()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
         process.arguments = ["-u", "-c", #"""
-import http.server, json, struct
+import http.server, json, struct, time
 class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *args): pass
     def do_POST(self):
+        if self.path.startswith('/stall'):
+            time.sleep(5)
+            return
         body = self.rfile.read(int(self.headers['Content-Length']))
         if self.path.startswith('/redirect'):
             self.send_response(307)

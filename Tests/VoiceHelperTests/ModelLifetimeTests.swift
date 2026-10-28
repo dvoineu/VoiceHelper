@@ -73,6 +73,29 @@ final class ModelLifetimeTests: XCTestCase {
         XCTAssertTrue(engine.shutdownAndWait())
     }
 
+    func testRealModelsReloadAfterIdlePressureSwitchAndFailedLoad() async throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let tiny = env["VH_TEST_MODEL_PATH"], let large = env["VH_LARGE_MODEL_PATH"] else {
+            throw XCTSkip("Opt-in real Tiny + Large model-lifetime test")
+        }
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let speech = try XCTUnwrap(AudioEncoding.readWAV(root.appendingPathComponent("Vendor/whisper.cpp/samples/jfk.wav")))
+        let engine = WhisperEngine(idleTimeout: 0.05)
+        let start = ContinuousClock.now
+        for path in [tiny, tiny, large, tiny] {
+            let text = try await engine.transcribe(samples: speech.samples, modelPath: path, language: "en")
+            XCTAssertTrue(text.lowercased().contains("country"))
+            engine.handleMemoryPressure()
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        do { _ = try await engine.transcribe(samples: speech.samples, modelPath: "/nonexistent-model-fixture", language: "en"); XCTFail("Missing model loaded") }
+        catch { XCTAssertNotNil(error as? TranscriptionError) }
+        let recovered = try await engine.transcribe(samples: speech.samples, modelPath: tiny, language: "en")
+        XCTAssertTrue(recovered.lowercased().contains("country"))
+        XCTAssertTrue(engine.shutdownAndWait(timeout: 10))
+        print("MODEL_LIFETIME_METRIC Tiny/Large/pressure/failed-load/recovery: \(start.duration(to: .now))")
+    }
+
     private static var audio: [Float] { [Float](repeating: 0.1, count: 5000) }
 }
 
