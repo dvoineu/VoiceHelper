@@ -115,7 +115,7 @@ struct SavedDictation: Codable, Identifiable, Equatable, Sendable {
 }
 
 enum SessionStoreError: Error, LocalizedError {
-    case unavailable, deletionFailed, keyUnavailable, futureSchema, missing, busy, quota, audioLimit, unsafeEndpoint
+    case unavailable, deletionFailed, keyUnavailable, futureSchema, missing, busy, quota, audioLimit, unsafeEndpoint, recoveryCapacity
     var errorDescription: String? {
         switch self {
         case .deletionFailed: return String(localized: "Some dictations could not be deleted. Check disk access and try again; their files may remain on this Mac.")
@@ -124,6 +124,7 @@ enum SessionStoreError: Error, LocalizedError {
         case .missing: return String(localized: "This dictation or its audio is no longer available.")
         case .busy: return String(localized: "Finish or cancel the active dictation before changing saved data.")
         case .quota: return String(localized: "Dictation storage is full. Delete unneeded dictations or turn saving off. Copy unsaved text before quitting.")
+        case .recoveryCapacity: return String(localized: "Recording cannot start because recovery memory is full. Delete dictations you no longer need, then try again.")
         case .audioLimit: return String(localized: "This dictation reached the 64 MB audio limit. Its confirmed portion remains available.")
         case .unsafeEndpoint: return String(localized: "The original endpoint included credentials or URL parameters and cannot be reused safely. Start a new dictation with a credential-free endpoint.")
         case .unavailable: return String(localized: "This dictation could not be saved. Keep VoiceHelper open and copy its text before quitting.")

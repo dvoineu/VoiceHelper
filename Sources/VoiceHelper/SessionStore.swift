@@ -18,6 +18,8 @@ final class SessionStore: @unchecked Sendable {
     private let fault: @Sendable (SessionIOPoint, URL) throws -> Void
     private let maxBytes: Int
     private let maxAudioBytes: Int
+    private let maxVolatileBytes: Int
+    private var recordingReservations: [UUID: Int] = [:]
     private var retention: DictationRetention
     private var key: SymmetricKey?
     private var loaded = false
@@ -32,10 +34,12 @@ final class SessionStore: @unchecked Sendable {
          keyProvider: any SessionKeyProviding = SystemSessionKey(),
          now: @escaping @Sendable () -> Date = { Date() },
          maxBytes: Int = 256 * 1024 * 1024, maxAudioBytes: Int = 64 * 1024 * 1024,
+         maxVolatileBytes: Int = 64 * 1024 * 1024,
          fault: @escaping @Sendable (SessionIOPoint, URL) throws -> Void = { _, _ in }) {
         self.directory = directory; initialRetention = retention; self.retention = retention
         self.keyProvider = keyProvider; self.now = now; self.maxBytes = maxBytes
         self.maxAudioBytes = maxAudioBytes; self.fault = fault
+        self.maxVolatileBytes = maxVolatileBytes
     }
 
     static func standard(retention: DictationRetention) -> SessionStore {
@@ -56,6 +60,11 @@ final class SessionStore: @unchecked Sendable {
             do { try load(); try expire() } catch { storageFailure = error }
             guard rows[id] == nil, !active.contains(id) else { throw SessionStoreError.busy }
             guard rows.count < 200 else { throw SessionStoreError.quota }
+            // Reserve fallback RAM before AppState starts the microphone, even
+            // with durable retention: disk/Keychain can fail during capture.
+            let required = min(maxAudioBytes, ResourceLimits.recordingSamples * 2)
+            let used = volatileAudio.values.reduce(0) { $0 + $1.count }
+            guard used + reservedBytes() + required <= maxVolatileBytes else { throw SessionStoreError.recoveryCapacity }
             var row = SavedDictation(id: id, createdAt: now(), config: config)
             if let storageFailure {
                 row.storageWarning = (storageFailure as? SessionStoreError ?? .unavailable).localizedDescription
@@ -68,7 +77,7 @@ final class SessionStore: @unchecked Sendable {
                     row.isDurable = true
                 } catch { row.storageWarning = SessionStoreError.unavailable.localizedDescription }
             }
-            rows[id] = row; active.insert(id)
+            rows[id] = row; active.insert(id); recordingReservations[id] = required
             return row
         }
     }
@@ -136,6 +145,7 @@ final class SessionStore: @unchecked Sendable {
         admission.withLock { _ = droppedAudio.remove(id) }
         row.audioBytes = pcm.count; row.isPartial = false; row.updatedAt = now(); row.status = .recorded
         rows[id] = row
+        recordingReservations[id] = nil
         return persistOrFallback(id)
     }
 
@@ -171,7 +181,7 @@ final class SessionStore: @unchecked Sendable {
             row.status = cancelled ? .cancelled : .failed
             // Callers supply a closed category, never a raw server body/key.
             row.failureCode = String(code.prefix(40)); row.updatedAt = now(); rows[id] = row
-            _ = persistOrFallback(id); active.remove(id)
+            _ = persistOrFallback(id); active.remove(id); recordingReservations[id] = nil
         }
     }
 
@@ -192,7 +202,7 @@ final class SessionStore: @unchecked Sendable {
                 rows[id]?.status = .insertionRequested
                 _ = persistOrFallback(id)
             }
-            active.remove(id)
+            active.remove(id); recordingReservations[id] = nil
         }
     }
 
@@ -226,7 +236,7 @@ final class SessionStore: @unchecked Sendable {
 
     func discardRecording(_ id: UUID) {
         queue.async { [self] in
-            active.remove(id)
+            active.remove(id); recordingReservations[id] = nil
             do { try removeSession(id) }
             catch {
                 rows[id]?.status = .cancelled
@@ -243,7 +253,7 @@ final class SessionStore: @unchecked Sendable {
             row.status = interrupted ? .interrupted : (cancelled && row.text != nil ? .ready : (cancelled ? .cancelled : .failed))
             if interrupted { row.isPartial = true }
             row.failureCode = code; row.updatedAt = now(); rows[id] = row
-            _ = persistOrFallback(id); active.remove(id)
+            _ = persistOrFallback(id); active.remove(id); recordingReservations[id] = nil
         }
     }
 
@@ -256,7 +266,7 @@ final class SessionStore: @unchecked Sendable {
                 for dir in try sessionDirectories() {
                     if let id = UUID(uuidString: dir.lastPathComponent) { try removeSession(id) }
                 }
-                rows.removeAll(); volatileAudio.removeAll(); buffers.removeAll()
+                rows.removeAll(); volatileAudio.removeAll(); buffers.removeAll(); recordingReservations.removeAll()
                 retention = value; loaded = true; return
             }
             let previous = retention
@@ -272,7 +282,7 @@ final class SessionStore: @unchecked Sendable {
             guard var row = rows[id] else { return }
             if row.status == .recording { row.isPartial = true }
             if row.status == .recording || row.status == .recorded || row.status == .recognizing { row.status = .interrupted }
-            rows[id] = row; _ = persistOrFallback(id); active.remove(id)
+            rows[id] = row; _ = persistOrFallback(id); active.remove(id); recordingReservations[id] = nil
         }
     }
 
@@ -448,17 +458,23 @@ final class SessionStore: @unchecked Sendable {
             syncDirectory(directory)
             // If physical removal fails, the committed tombstone stays hidden
             // and cleanup retries on next launch; report the failure to caller.
-            rows[id] = nil; volatileAudio[id] = nil; buffers[id] = nil; active.remove(id)
+            rows[id] = nil; volatileAudio[id] = nil; buffers[id] = nil; active.remove(id); recordingReservations[id] = nil
             try FileManager.default.removeItem(at: tombstone)
         }
-        rows[id] = nil; volatileAudio[id] = nil; buffers[id] = nil; active.remove(id)
+        rows[id] = nil; volatileAudio[id] = nil; buffers[id] = nil; active.remove(id); recordingReservations[id] = nil
         admission.withLock { _ = droppedAudio.remove(id) }
     }
 
     private func retainVolatile(_ data: Data, id: UUID) throws {
         let used = volatileAudio.filter { $0.key != id }.values.reduce(0) { $0 + $1.count }
-        guard used + data.count <= 64 * 1024 * 1024 else { throw SessionStoreError.quota }
+        guard used + data.count + reservedBytes(excluding: id) <= maxVolatileBytes else { throw SessionStoreError.quota }
         volatileAudio[id] = data
+    }
+
+    private func reservedBytes(excluding id: UUID? = nil) -> Int {
+        recordingReservations.reduce(0) { total, entry in
+            total + (entry.key == id ? 0 : max(0, entry.value - (volatileAudio[entry.key]?.count ?? 0)))
+        }
     }
 
     private func flagStorageFailure(_ id: UUID) {
