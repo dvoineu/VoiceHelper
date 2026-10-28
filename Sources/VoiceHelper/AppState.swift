@@ -123,7 +123,10 @@ final class AppState: ObservableObject {
     private let processText: @MainActor (String) async throws -> String
     typealias Insertion = @MainActor (String, TextInjector.Method, Bool, InsertionDestination, Bool) async throws -> InsertionOutcome
     private let insertText: Insertion?
+    private let insertionClient: InsertionClient?
     private var verificationLease: SessionLease?
+    private var insertionLease: SessionLease?
+    private var typingProgress: TypingProgress?
     private let captureInsertionTarget: @MainActor () async -> InsertionDestination
     private var insertionTarget: InsertionDestination = .manual(.unknownTarget)
     private let makeStream: (DeepgramStream.Config) -> DeepgramStream
@@ -149,6 +152,7 @@ final class AppState: ObservableObject {
          recognize: Recognition? = nil,
          processText: @escaping @MainActor (String) async throws -> String = { $0 },
          insertText: Insertion? = nil,
+         insertionClient: InsertionClient? = nil,
          captureInsertionTarget: (@MainActor () async -> InsertionDestination)? = nil,
          makeStream: @escaping (DeepgramStream.Config) -> DeepgramStream = { DeepgramStream(config: $0) },
          audioDevices: AudioDeviceManager? = nil,
@@ -161,6 +165,7 @@ final class AppState: ObservableObject {
         self.recognize = recognize
         self.processText = processText
         self.insertText = insertText
+        self.insertionClient = insertionClient
         self.captureInsertionTarget = captureInsertionTarget ?? (systemIntegration ? { await TextInjector.captureTarget() } : { .manual(.unknownTarget) })
         self.makeStream = makeStream
         let policy = DictationRetention(rawValue: UserDefaults.standard.string(forKey: "dictationRetention") ?? "off") ?? .off
@@ -440,11 +445,13 @@ final class AppState: ObservableObject {
         log("cancel requested (phase: \(phase))")
         switch phase {
         case .recording, .transcribing, .inserting:
+            let stoppedTyping = stoppedTypingOutcome()
+            insertionLease?.cancel(); insertionLease = nil; typingProgress = nil
             verificationLease?.cancel(); verificationLease = nil
             recoveryLease?.cancel(); recoveryLease = nil
             if let saved = savedSessionID {
                 if phase == .recording { dictations.discardRecording(saved) }
-                else { dictations.failed(saved, recording: stoppedRecording, code: "cancelled", cancelled: true) }
+                else { dictations.failed(saved, recording: stoppedRecording, code: "cancelled", cancelled: true, insertionOutcome: stoppedTyping) }
             }
             let wasInserting = phase == .inserting
             sessionID = nil
@@ -465,9 +472,9 @@ final class AppState: ObservableObject {
             interimText = ""
             level = 0
             phase = .idle
-            transient(wasInserting
+            transient(stoppedTyping?.message ?? (wasInserting
                 ? String(localized: "Dictation cancelled. Some text may already have been inserted.")
-                : String(localized: "Dictation cancelled"))
+                : String(localized: "Dictation cancelled")))
         case .idle:
             break
         }
@@ -528,6 +535,9 @@ final class AppState: ObservableObject {
             transient(SpeechRecognition.reviewMessage, isError: true)
         } else if insert {
             phase = .inserting
+            let execution = SessionLease()
+            insertionLease = execution
+            typingProgress = method == .type ? .init(sentUTF16: 0, totalUTF16: text.utf16.count) : nil
             try await dictations.recordInsertion(saved, outcome: .attemptedUnverified, lease: lease)
             try checkSession(operation)
             let consent = SessionLease()
@@ -538,7 +548,11 @@ final class AppState: ObservableObject {
             if let insertText { outcome = try await insertText(text, method, restore, target, currentlyAllowed) }
             else {
                 outcome = try await TextInjector.insert(text, method: method, restoreClipboard: restore,
-                    target: target, verify: currentlyAllowed, verificationLease: consent)
+                    target: target, verify: currentlyAllowed, verificationLease: consent, client: insertionClient,
+                    executionLease: execution, onTypingProgress: { [weak self] progress in
+                        guard let self, self.sessionID == operation, self.insertionLease === execution else { return }
+                        self.typingProgress = progress
+                    })
             }
             if verificationLease === consent { verificationLease = nil }
             try checkSession(operation)
@@ -547,6 +561,7 @@ final class AppState: ObservableObject {
             }
             try await dictations.recordInsertion(saved, outcome: outcome, lease: lease)
             try checkSession(operation)
+            if insertionLease === execution { insertionLease = nil; typingProgress = nil }
             transient(outcome.message)
         } else { transient(String(localized: "Text ready in Dictations")) }
         await dictations.finish(saved, insertionRequested: false, lease: lease)
@@ -669,6 +684,7 @@ final class AppState: ObservableObject {
     }
 
     private func fail(_ message: String, code: String = "recognition", interrupted: Bool = false) {
+        insertionLease?.cancel(); insertionLease = nil; typingProgress = nil
         verificationLease?.cancel(); verificationLease = nil
         recoveryLease?.cancel(); recoveryLease = nil
         if let saved = savedSessionID {
@@ -808,15 +824,22 @@ final class AppState: ObservableObject {
     func waitForStartup() async { await startWork?.value }
     func waitForCompletion() async { await finishWork?.value }
 
+    private func stoppedTypingOutcome() -> InsertionOutcome? {
+        guard phase == .inserting, let progress = typingProgress else { return nil }
+        return progress.sentUTF16 > 0 ? .typingInterrupted(progress, .cancelled) : .requiresManualCopy(.cancelled)
+    }
+
     func shutdown() {
         stopMicrophoneTest()
+        let stoppedTyping = stoppedTypingOutcome()
+        insertionLease?.cancel(); insertionLease = nil; typingProgress = nil
         verificationLease?.cancel(); verificationLease = nil
         recoveryLease?.cancel(); recoveryLease = nil
         guard !isShuttingDown else { return }
         isShuttingDown = true
         if let saved = savedSessionID {
             let recording = isAudioCaptureActive ? recorder.stop() : stoppedRecording
-            dictations.store?.preserveOnExit(saved, recording: recording)
+            dictations.store?.preserveOnExit(saved, recording: recording, insertionOutcome: stoppedTyping)
         }
         sessionID = nil
         savedSessionID = nil

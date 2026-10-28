@@ -32,10 +32,10 @@ Files: TextInjector.swift, InsertionTarget.swift; Tests/VoiceHelperTests/TypingI
 
 ## Task 2: session lifetime and durable recovery
 Files: AppState.swift, DictationLibrary.swift, DictationSession.swift, SessionStore.swift, DictationsView.swift; TypingRecoveryTests.swift.
-- [ ] RED real controller+store tests for cancel/restart/quit after prefix; retain full raw/processed text, stopped outcome/reason/progress, no late chunks to next target. Test old schema2 and invalid optional progress fallback.
-- [ ] Create/revoke per-insertion execution lease independent of verification; track progress only for the current session. Cancel/quit enqueue final interrupted outcome with existing preservation operation before releasing the session.
-- [ ] Persist optional progress, derive Typing stopped and existing Copy Text behavior. No automatic remainder/full replay; cancellation returns idle promptly without awaiting AX.
-- [ ] GREEN recovery and existing cancellation/insertion/clipboard suites. Commit.
+- [x] RED real controller+store tests for cancel/restart/quit after prefix; retain full raw/processed text, stopped outcome/reason/progress, no late chunks to next target. Test old schema2 and invalid optional progress fallback.
+- [x] Create/revoke per-insertion execution lease independent of verification; track progress only for the current session. Cancel/quit enqueue final interrupted outcome with existing preservation operation before releasing the session.
+- [x] Persist optional progress, derive Typing stopped and existing Copy Text behavior. No automatic remainder/full replay; cancellation returns idle promptly without awaiting AX.
+- [x] GREEN recovery and existing cancellation/insertion/clipboard suites. Commit.
 
 ## Task 3: final verification, review and PR
 - [ ] Full regression with Tiny/Large, applicable TSan, packaging, release build/signature; measured24000-unit runloop responsiveness and cancellation, public Unicode corpus/order.
