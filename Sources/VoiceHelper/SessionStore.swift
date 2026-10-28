@@ -165,6 +165,8 @@ final class SessionStore: @unchecked Sendable {
         try await perform { [self] in
             try lease?.check()
             guard var row = rows[id], active.contains(id) else { throw SessionStoreError.missing }
+            guard !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw SpeechRecognitionFailure.empty }
             guard raw.utf8.count + text.utf8.count <= 2 * 1024 * 1024 else { throw SessionStoreError.quota }
             row.rawText = raw; row.text = text; row.status = .ready; row.updatedAt = now(); row.failureCode = needsReview ? "speech-review" : nil
             row.insertionCode = nil; row.insertionReason = nil

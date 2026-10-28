@@ -172,6 +172,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let group = DispatchGroup()
             group.enter(); state.flushDictations { group.leave() }
             group.enter(); WhisperEngine.shared.shutdown { group.leave() }
+            group.enter(); SpeechDetector.shared.shutdown { group.leave() }
             group.notify(queue: .global(qos: .userInitiated), execute: completion)
         }, completed: { [weak self] in
             guard let owner = self else { return }
@@ -301,7 +302,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     log("transcribe-test RESULT: \(text)")
                 } catch {
                     diagnosticExitCode = 1
-                    log("transcribe-test ERROR: \(error.localizedDescription)")
+                    if let speech = error as? SpeechRecognitionFailure {
+                        log("transcribe-test ERROR: \(speech.code); input WAV preserved")
+                    } else { log("transcribe-test ERROR: \(error.localizedDescription)") }
                 }
                 NSApp.terminate(nil)
             }

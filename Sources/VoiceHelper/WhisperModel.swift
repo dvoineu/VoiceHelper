@@ -1,6 +1,12 @@
 import Foundation
 import CWhisper
 
+enum WhisperRuntime {
+    // Swift static initialization serializes this process-wide C callback setup.
+    private static let configured: Void = { whisper_log_set({ _, _, _ in }, nil) }()
+    static func configure() { _ = configured }
+}
+
 /// Called exclusively on WhisperEngine's serial native queue.
 protocol WhisperModelBackend: AnyObject {
     func load(path: String) throws

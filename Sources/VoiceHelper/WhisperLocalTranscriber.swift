@@ -64,7 +64,7 @@ final class WhisperEngine: @unchecked Sendable {
         self.inference = inference
         self.onEncoderBegin = onEncoderBegin
         // whisper.cpp logs to stderr by default; keep the console quiet.
-        whisper_log_set({ _, _, _ in }, nil)
+        WhisperRuntime.configure()
         let source = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: queue)
         source.setEventHandler { [weak self] in self?.releaseContext() }
         pressureSource = source

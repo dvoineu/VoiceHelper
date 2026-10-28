@@ -74,6 +74,15 @@ final class SpeechDetectionTests: XCTestCase {
         XCTAssertEqual(b.decision, .uncertain)
     }
 
+    func testInvalidPCMNeverReachesNativeDetector() async throws {
+        for invalid in [Float.nan, .infinity, -.infinity] {
+            var samples = [Float](repeating: 0.001, count: 32000)
+            samples[16385] = invalid
+            do { _ = try await SpeechDetector().assess(samples); XCTFail("Nonfinite audio accepted") }
+            catch { XCTAssertEqual(error as? SpeechRecognitionFailure, .invalid) }
+        }
+    }
+
     func testBundledVADRejectsDigitalSilenceAndDoesNotCallShortInputSilence() async throws {
         let detector = SpeechDetector()
         let silence = try await detector.assess([Float](repeating: 0, count: 16000))

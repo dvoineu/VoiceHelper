@@ -1,6 +1,7 @@
 import Foundation
 import CryptoKit
 import CWhisper
+import Accelerate
 
 struct SpeechAssessment: Sendable {
     enum Decision: String, Sendable { case speech, nonSpeech, uncertain }
@@ -19,13 +20,15 @@ final class SpeechDetector: @unchecked Sendable {
     typealias Analysis = @Sendable ([Float], SessionLease) throws -> SpeechAssessment
     private let queue = DispatchQueue(label: "voicehelper.speech", qos: .userInitiated)
     private let admission = NSLock()
-    private var pending = 0
+    private var jobs: [UUID: SessionLease] = [:]
+    private var accepting = true
     private let modelURL: @Sendable () -> URL?
     private let analysis: Analysis?
-    var pendingAnalysisCount: Int { admission.withLock { pending } }
+    var pendingAnalysisCount: Int { admission.withLock { jobs.count } }
 
     init(modelURL: @escaping @Sendable () -> URL? = { bundledModelURL() }, analysis: Analysis? = nil) {
         self.modelURL = modelURL; self.analysis = analysis
+        WhisperRuntime.configure()
     }
 
     static func bundledModelURL() -> URL? {
@@ -38,15 +41,16 @@ final class SpeechDetector: @unchecked Sendable {
 
     func assess(_ samples: [Float]) async throws -> SpeechAssessment {
         try Task.checkCancellation()
-        let lease = SessionLease()
+        let lease = SessionLease(), id = UUID()
         try admission.withLock {
-            guard pending < 2 else { throw ResourceLimitError.inferenceBusy }
-            pending += 1
+            guard accepting else { throw CancellationError() }
+            guard jobs.count < 2 else { throw ResourceLimitError.inferenceBusy }
+            jobs[id] = lease
         }
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 queue.async { [self] in
-                    defer { admission.withLock { pending -= 1 } }
+                    defer { _ = admission.withLock { jobs.removeValue(forKey: id) } }
                     do {
                         try lease.check()
                         let value = try autoreleasepool {
@@ -61,14 +65,29 @@ final class SpeechDetector: @unchecked Sendable {
         } onCancel: { lease.cancel() }
     }
 
+    func shutdown(completion: @escaping @Sendable () -> Void) {
+        let active = admission.withLock {
+            accepting = false
+            return Array(jobs.values)
+        }
+        active.forEach { $0.cancel() }
+        queue.async(execute: completion)
+    }
+
     private func assessSync(_ samples: [Float], lease: SessionLease) throws -> SpeechAssessment {
         var peak: Float = 0
         for start in stride(from: 0, to: samples.count, by: 16384) {
             try lease.check()
-            for value in samples[start..<min(start + 16384, samples.count)] {
-                guard value.isFinite else { throw SpeechRecognitionFailure.invalid }
-                peak = max(peak, abs(value))
+            let count = min(16384, samples.count - start)
+            var maximum: Float = 0, sum: Float = 0
+            samples.withUnsafeBufferPointer { input in
+                let pointer = input.baseAddress!.advanced(by: start)
+                vDSP_sve(pointer, 1, &sum, vDSP_Length(count))
+                vDSP_maxmgv(pointer, 1, &maximum, vDSP_Length(count))
             }
+            // The sum propagates NaN even if a vector maximum ignores it.
+            guard sum.isFinite, maximum.isFinite else { throw SpeechRecognitionFailure.invalid }
+            peak = max(peak, maximum)
         }
         if samples.isEmpty || peak == 0 { return .init(decision: .nonSpeech, peak: peak) }
         if samples.count < 4000 { return .init(decision: .uncertain, peak: peak) }
@@ -93,9 +112,14 @@ final class SpeechDetector: @unchecked Sendable {
             try lease.check()
             if ProcessInfo.processInfo.systemUptime > deadline { return .init(decision: .uncertain, peak: peak) }
             let count = min(buffer.count, samples.count - start)
-            for i in 0..<count { buffer[i] = (samples[start + i] / peak) * 0.5 }
-            let success = buffer.withUnsafeBufferPointer {
-                whisper_vad_detect_speech_no_reset(context, $0.baseAddress, Int32(count))
+            let success = samples.withUnsafeBufferPointer { input in
+                buffer.withUnsafeMutableBufferPointer { output in
+                    var divisor = peak, scale: Float = 0.5
+                    // Divide before multiplying to handle finite subnormal PCM.
+                    vDSP_vsdiv(input.baseAddress!.advanced(by: start), 1, &divisor, output.baseAddress!, 1, vDSP_Length(count))
+                    vDSP_vsmul(output.baseAddress!, 1, &scale, output.baseAddress!, 1, vDSP_Length(count))
+                    return whisper_vad_detect_speech_no_reset(context, output.baseAddress, Int32(count))
+                }
             }
             guard success, let probabilities = whisper_vad_probs(context) else {
                 return .init(decision: .uncertain, peak: peak)

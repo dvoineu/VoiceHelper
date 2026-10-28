@@ -37,6 +37,9 @@ enum SpeechRecognition {
         guard !samples.isEmpty else { throw SpeechRecognitionFailure.empty }
         let assessment = try await assess(samples)
         try Task.checkCancellation()
+        if ProcessInfo.processInfo.environment["VH_SPEECH_TRACE"] == "1" {
+            log("speech-check: \(assessment.decision.rawValue); quiet=\(assessment.isQuiet)")
+        }
         if assessment.decision == .nonSpeech, !manualRetry, !alreadyStreaming {
             throw assessment.isQuiet ? SpeechRecognitionFailure.lowSignal : SpeechRecognitionFailure.noSpeech
         }

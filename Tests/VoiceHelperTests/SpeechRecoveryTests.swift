@@ -30,6 +30,18 @@ final class SpeechRecoveryTests: XCTestCase {
         }
     }
 
+    func testPersistenceBoundaryRefusesBlankTranscriptWithoutDeletingPCM() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("vh12-store-blank-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = SessionStore(directory: root)
+        let row = try await store.begin(config: .init(provider: .local, model: "tiny", language: "en"))
+        _ = try await store.finishAudio(row.id, recording: .init(samples: [Float](repeating: 0.1, count: 16000), duration: 1))
+        do { _ = try await store.saveTranscript(row.id, raw: " ", text: ""); XCTFail("Blank checkpoint accepted") }
+        catch { XCTAssertEqual(error as? SpeechRecognitionFailure, .empty) }
+        let audio = try await store.audio(row.id)
+        XCTAssertEqual(audio.samples.count, 16000)
+    }
+
     @MainActor
     func testEmptyPostprocessorKeepsRawTextAndPCMForCopyAndRetry() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("vh12-processing-\(UUID())")

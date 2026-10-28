@@ -1,0 +1,19 @@
+{
+  "version": "voicehelper-quiet-v1",
+  "utterances": [
+    {"id":"ru_note","split":"calibration","language":"ru","voice":"Milena","text":"Открой новый документ и сохрани важную заметку."},
+    {"id":"en_note","split":"calibration","language":"en","voice":"Samantha","text":"Please save this note and open the next document."},
+    {"id":"mixed_open","split":"calibration","language":"auto","parts":[["Milena","Открой проект"],["Samantha","Voice Helper"],["Milena","и добавь новую задачу."]]},
+    {"id":"whisper_note","split":"calibration","language":"en","voice":"Whisper","text":"Please save this note and open the next document."},
+    {"id":"ru_meeting","split":"holdout","language":"ru","voice":"Milena","text":"Завтра в десять часов у нас будет важная встреча."},
+    {"id":"ru_question","split":"holdout","language":"ru","voice":"Milena","text":"Пожалуйста проверь настройки микрофона перед началом записи."},
+    {"id":"ru_phrase","split":"holdout","language":"ru","voice":"Milena","text":"Сначала сохрани исходный текст затем открой следующую страницу."},
+    {"id":"ru_short","split":"holdout","language":"ru","voice":"Milena","text":"Да."},
+    {"id":"en_meeting","split":"holdout","language":"en","voice":"Samantha","text":"Our next meeting starts tomorrow at ten in the morning."},
+    {"id":"en_question","split":"holdout","language":"en","voice":"Samantha","text":"Check the microphone settings before you start recording."},
+    {"id":"en_phrase","split":"holdout","language":"en","voice":"Samantha","text":"Keep the original words and open the following page."},
+    {"id":"en_short","split":"holdout","language":"en","voice":"Samantha","text":"Go."},
+    {"id":"mixed_save","split":"holdout","language":"auto","parts":[["Milena","Добавь задачу в"],["Samantha","Git Hub"],["Milena","и проверь результат."]]},
+    {"id":"whisper_meeting","split":"holdout","language":"en","voice":"Whisper","text":"We need to check the final result before copying the text."}
+  ]
+}
