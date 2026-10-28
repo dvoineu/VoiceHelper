@@ -39,6 +39,8 @@ Files: AppState.swift, DictationLibrary.swift, DictationSession.swift, SessionSt
 
 ## Task 3: final verification, review and PR
 - [x] Full regression with Tiny/Large, applicable TSan, packaging, release build/signature; measured24000-unit runloop responsiveness and cancellation, public Unicode corpus/order.
-- [ ] GUI positive Type insertion, long input/cancel/window-switch/retained copy/status where permitted. Record unsupported physical Esc/profile conditions and link #18; no unverified checks marked passed.
+- [x] GUI positive Type insertion, long input/cancel/window-switch/retained copy/status where permitted. Record unsupported physical Esc/profile conditions and link #18; no unverified checks marked passed.
 - [x] Fresh whole-branch review, one RED→GREEN important-fix pass and final green suite. Record measured evidence/DoD in docs/validation/2026-10-28-issue-13.md and Issue13.
-- [ ] Audit diff/secrets/artifacts, push Issue branch, create/attach PR Closes#13, Project In Progress/P1/Stability; do not merge.
+- [x] Audit diff/secrets/artifacts, push Issue branch, create/attach PR Closes#13, Project In Progress/P1/Stability; do not merge.
+
+Published PR #37; positive native short/24000 verified by app and short by CUA, physical target change verified by interrupted outcome plus owner confirmation. Final physical Esc/Inserting/stopped/full-copy is explicitly owner-attested; no independent stopped-record snapshot. Original Paste setting restored. Broader matrix #18 and unrelated fixture cleanup #36 remain open; Issue13/PR In Progress awaiting review/authorized merge.
