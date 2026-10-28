@@ -125,8 +125,17 @@ final class AudioRecorder: AudioRecording {
 enum AudioEncoding {
     /// 16 kHz mono 16-bit PCM WAV, as consumed by cloud transcription APIs.
     static func wav(from samples: [Float], sampleRate: Double = AudioRecorder.sampleRate) -> Data {
-        let pcmCount = samples.count
-        var data = Data(capacity: 44 + pcmCount * 2)
+        var data = wavHeader(sampleCount: samples.count, sampleRate: sampleRate)
+        data.reserveCapacity(44 + samples.count * 2)
+        for s in samples {
+            var value = Int16(max(-1, min(1, s)) * 32767).littleEndian
+            withUnsafeBytes(of: &value) { data.append(contentsOf: $0) }
+        }
+        return data
+    }
+
+    static func wavHeader(sampleCount pcmCount: Int, sampleRate: Double = AudioRecorder.sampleRate) -> Data {
+        var data = Data(capacity: 44)
 
         func append(_ value: UInt32) {
             var v = value.littleEndian
@@ -152,10 +161,6 @@ enum AudioEncoding {
         data.append("data".data(using: .ascii)!)
         append(UInt32(pcmCount * 2))
 
-        for s in samples {
-            let v = Int16(max(-1, min(1, s)) * 32767)
-            append16(UInt16(bitPattern: v))
-        }
         return data
     }
 
