@@ -41,67 +41,158 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             .sink { [weak self] in self?.updateStatusItem() }
     }
 
+    /// Icon only: the label made VoiceHelper (and its neighbours) disappear
+    /// behind the notch. State is in the symbol, tooltip and accessibility label.
     private func updateStatusItem() {
         guard let button = statusItem?.button else { return }
-        let symbol = state.phase == .recording ? "waveform.circle.fill" : "waveform"
-        button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "VoiceHelper")
+        let symbol: String
+        let status: String
+        switch state.phase {
+        case .idle: symbol = "waveform"; status = ""
+        case .recording: symbol = "waveform.circle.fill"; status = String(localized: "recording")
+        case .transcribing: symbol = "ellipsis.circle"; status = String(localized: "recognizing")
+        case .inserting: symbol = "ellipsis.circle"; status = String(localized: "inserting text")
+        }
+        let label = status.isEmpty ? "VoiceHelper" : "VoiceHelper, \(status)"
+        button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
         button.image?.isTemplate = true
-        button.imagePosition = .imageLeading
-        button.title = " VoiceHelper"
-        button.toolTip = "VoiceHelper — Speech Dictation"
-        button.setAccessibilityLabel("VoiceHelper")
+        button.imagePosition = .imageOnly
+        button.title = ""
+        button.toolTip = label
+        button.setAccessibilityLabel(label)
     }
 
     func menuWillOpen(_ menu: NSMenu) {
         menu.autoenablesItems = false
         menu.removeAllItems()
-        menu.addItem(withTitle: "VoiceHelper", action: nil, keyEquivalent: "").isEnabled = false
-        menu.addItem(.separator())
         let title: String
         switch state.phase {
-        case .idle: title = "Start Dictation"
-        case .recording: title = "Stop Dictation"
-        case .transcribing: title = "Transcribing…"
+        case .idle: title = String(localized: "Start Dictation")
+        case .recording: title = String(localized: "Stop Dictation")
+        case .transcribing: title = String(localized: "Recognizing…")
         case .inserting: title = String(localized: "Inserting text…")
         }
         let toggle = menu.addItem(withTitle: title, action: #selector(toggleDictation), keyEquivalent: "")
         toggle.target = self
         toggle.isEnabled = state.phase == .idle || state.phase == .recording
+        if toggle.isEnabled { Self.showShortcut(state.toggleHotkey, on: toggle) }
         if state.phase != .idle {
-            menu.addItem(withTitle: String(localized: "Cancel Dictation"), action: #selector(cancelDictation), keyEquivalent: "").target = self
+            let cancel = menu.addItem(withTitle: String(localized: "Cancel Dictation"), action: #selector(cancelDictation), keyEquivalent: "\u{1b}")
+            cancel.target = self; cancel.keyEquivalentModifierMask = []
         }
-        if !state.hudMessage.isEmpty { menu.addItem(withTitle: state.hudMessage, action: nil, keyEquivalent: "").isEnabled = false }
-        if let error = state.shortcutError { menu.addItem(withTitle: error, action: nil, keyEquivalent: "").isEnabled = false }
         menu.addItem(.separator())
-        let providers = NSMenu(title: "Speech Recognition")
+
+        let latest = state.dictations.latest
+        if let latest {
+            var parts = [String(localized: "Last"), latest.createdAt.formatted(date: .omitted, time: .shortened)]
+            if let app = latest.targetApp?.name { parts.append(app) }
+            menu.addItem(withTitle: parts.joined(separator: " · "), action: nil, keyEquivalent: "").isEnabled = false
+            let preview = menu.addItem(withTitle: "", action: nil, keyEquivalent: "")
+            preview.attributedTitle = NSAttributedString(string: Self.preview(latest.bestText ?? ""),
+                attributes: [.font: NSFont.menuFont(ofSize: NSFont.smallSystemFontSize), .foregroundColor: NSColor.secondaryLabelColor])
+            preview.isEnabled = false
+        }
+        let pasteLast = menu.addItem(withTitle: String(localized: "Paste Last Dictation"), action: #selector(pasteLast), keyEquivalent: "")
+        pasteLast.target = self; pasteLast.isEnabled = latest != nil && state.phase == .idle
+        Self.showShortcut(state.pasteLastHotkey, on: pasteLast)
+        let copyLast = menu.addItem(withTitle: String(localized: "Copy Last Dictation"), action: #selector(copyLast), keyEquivalent: "")
+        copyLast.target = self; copyLast.isEnabled = latest != nil
+        menu.addItem(.separator())
+
+        let engine = menu.addItem(withTitle: "\(engineTitle) · \(state.languageName)", action: nil, keyEquivalent: "")
+        engine.submenu = engineMenu()
+        engine.isEnabled = state.phase == .idle
+        let devices = state.audioDevices
+        let microphone = menu.addItem(withTitle: String(localized: "Microphone: \(devices.currentInput?.name ?? String(localized: "Unavailable"))"), action: nil, keyEquivalent: "")
+        microphone.submenu = microphoneMenu()
+        microphone.isEnabled = state.phase == .idle
+        menu.addItem(.separator())
+
+        if let problem = setupProblem {
+            let fix = menu.addItem(withTitle: problem.title, action: #selector(fixSetup(_:)), keyEquivalent: "")
+            fix.target = self; fix.representedObject = problem.section
+        }
+        menu.addItem(withTitle: String(localized: "History…"), action: #selector(openDictations), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self
+        menu.addItem(withTitle: "Quit VoiceHelper", action: #selector(quit), keyEquivalent: "q").target = self
+    }
+
+    /// Shortcuts are shown for reference; the status menu only sees key presses while it is open.
+    static func showShortcut(_ hotkey: Hotkey?, on item: NSMenuItem) {
+        guard let hotkey, let equivalent = hotkey.menuKeyEquivalent else { return }
+        item.keyEquivalent = equivalent.key
+        item.keyEquivalentModifierMask = equivalent.modifiers
+    }
+
+    static func preview(_ text: String) -> String {
+        let flat = text.split(whereSeparator: { $0.isNewline }).joined(separator: " ")
+        let first = String(flat.prefix(48)), rest = String(flat.dropFirst(48).prefix(48))
+        let second = rest.isEmpty ? "" : "\n" + rest + (flat.count > 96 ? "…" : "")
+        return "“" + first + second + "”"
+    }
+
+    private var engineTitle: String {
+        switch state.provider {
+        case .local:
+            let name = state.localModelID.split(separator: "-").map { $0.capitalized }.joined(separator: " ")
+            return "Whisper \(name)"
+        case .openai: return "\(state.provider.shortLabel) · \(state.openAIModel)"
+        case .deepgram: return "\(state.provider.shortLabel) · \(state.deepgramModel)"
+        }
+    }
+
+    private func engineMenu() -> NSMenu {
+        let menu = NSMenu(title: String(localized: "Speech Recognition"))
+        menu.autoenablesItems = false
         for provider in STTProvider.allCases {
-            let item = providers.addItem(withTitle: provider.shortLabel, action: #selector(selectProvider(_:)), keyEquivalent: "")
+            let item = menu.addItem(withTitle: provider.shortLabel, action: #selector(selectProvider(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = provider.rawValue
             item.state = provider == state.provider ? .on : .off
         }
-        let providerItem = menu.addItem(withTitle: "Speech Recognition", action: nil, keyEquivalent: "")
-        providerItem.submenu = providers
-        let languages = NSMenu(title: "Language")
+        if state.provider == .local, state === AppState.shared {
+            menu.addItem(.separator())
+            for row in ModelStore.shared.rows where row.isDownloaded {
+                let item = menu.addItem(withTitle: row.model.displayName, action: #selector(selectModel(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = row.model.id
+                item.state = row.model.id == state.localModelID ? .on : .off
+            }
+        }
+        menu.addItem(.separator())
+        let languages = NSMenu(title: String(localized: "Language"))
         for language in LanguageChoice.all {
             let item = languages.addItem(withTitle: language.name, action: #selector(selectLanguage(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = language.code
             item.state = language.code == state.languageCode ? .on : .off
         }
-        menu.addItem(withTitle: "Language", action: nil, keyEquivalent: "").submenu = languages
+        menu.addItem(withTitle: String(localized: "Language"), action: nil, keyEquivalent: "").submenu = languages
+        return menu
+    }
+
+    private func microphoneMenu() -> NSMenu {
+        let devices = state.audioDevices
+        let menu = NSMenu(title: String(localized: "Microphone"))
+        menu.autoenablesItems = false
+        let automatic = menu.addItem(withTitle: String(localized: "System Default"), action: #selector(selectMicrophone(_:)), keyEquivalent: "")
+        automatic.target = self; automatic.representedObject = ""
+        automatic.state = devices.selectedUID.isEmpty ? .on : .off
         menu.addItem(.separator())
-        let latest = state.dictations.latest
-        let pasteLast = menu.addItem(withTitle: String(localized: "Paste Last Dictation"), action: #selector(pasteLast), keyEquivalent: "")
-        pasteLast.target = self; pasteLast.isEnabled = latest != nil && state.phase == .idle
-        let copyLast = menu.addItem(withTitle: String(localized: "Copy Last Dictation"), action: #selector(copyLast), keyEquivalent: "")
-        copyLast.target = self; copyLast.isEnabled = latest != nil
-        menu.addItem(withTitle: String(localized: "Dictations…"), action: #selector(openDictations), keyEquivalent: "").target = self
-        if TextInjector.hasPendingClipboard {
-            menu.addItem(withTitle: String(localized: "Restore Previous Clipboard"), action: #selector(restoreClipboard), keyEquivalent: "").target = self
+        for input in devices.snapshot.inputs {
+            let item = menu.addItem(withTitle: input.name, action: #selector(selectMicrophone(_:)), keyEquivalent: "")
+            item.target = self; item.representedObject = input.uid
+            item.state = input.uid == devices.selectedUID ? .on : .off
         }
-        menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self
-        menu.addItem(withTitle: "Quit VoiceHelper", action: #selector(quit), keyEquivalent: "q").target = self
+        return menu
+    }
+
+    /// One actionable line for the first thing that stops dictation from working.
+    private var setupProblem: (title: String, section: AppState.SettingsTab)? {
+        if Permissions.microphoneDenied { return (String(localized: "Microphone access needed — Fix…"), .permissions) }
+        if !Permissions.accessibilityTrusted { return (String(localized: "Accessibility access needed — Fix…"), .permissions) }
+        if state.shortcutError != nil { return (String(localized: "Shortcut problem — Fix…"), .shortcuts) }
+        return nil
     }
 
     func makeMainMenu() -> NSMenu {
@@ -128,6 +219,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func selectProvider(_ item: NSMenuItem) {
         if let raw = item.representedObject as? String, let provider = STTProvider(rawValue: raw) { state.provider = provider }
     }
+    @objc private func selectModel(_ item: NSMenuItem) {
+        if let id = item.representedObject as? String { state.localModelID = id }
+    }
+    @objc private func selectMicrophone(_ item: NSMenuItem) {
+        if let uid = item.representedObject as? String { state.audioDevices.selectedUID = uid }
+    }
+    @objc private func fixSetup(_ item: NSMenuItem) {
+        if let section = item.representedObject as? AppState.SettingsTab { state.settingsTab = section }
+        showSettingsWindow()
+    }
     @objc private func selectLanguage(_ item: NSMenuItem) {
         if let code = item.representedObject as? String { state.languageCode = code }
     }
@@ -135,9 +236,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func copyLast() { state.copyLastDictation() }
     @objc private func openSettings() { showSettingsWindow() }
     @objc private func openDictations() { state.settingsTab = .dictations; showSettingsWindow() }
-    @objc private func restoreClipboard() {
-        if !TextInjector.restorePendingClipboard() { state.dictations.error = String(localized: "The previous clipboard could not be restored. Check clipboard access and try again.") }
-    }
     @objc private func quit() { NSApp.terminate(nil) }
 
     private var settingsWindow: NSWindow?

@@ -46,6 +46,26 @@ struct Hotkey: Equatable, Codable {
         [toggle, pushToTalk].contains(pasteLastDefault) ? nil : pasteLastDefault
     }
 
+    /// The same shortcut as an NSMenuItem key equivalent, for display in menus.
+    var menuKeyEquivalent: (key: String, modifiers: NSEvent.ModifierFlags)? {
+        var flags: NSEvent.ModifierFlags = []
+        if modifiers & UInt32(controlKey) != 0 { flags.insert(.control) }
+        if modifiers & UInt32(optionKey) != 0 { flags.insert(.option) }
+        if modifiers & UInt32(shiftKey) != 0 { flags.insert(.shift) }
+        if modifiers & UInt32(cmdKey) != 0 { flags.insert(.command) }
+        let special: [UInt32: Int] = [49: 0x20, 36: 0x0D, 48: 0x09, 51: 0x08, 53: 0x1B,
+                                      123: NSLeftArrowFunctionKey, 124: NSRightArrowFunctionKey,
+                                      125: NSDownArrowFunctionKey, 126: NSUpArrowFunctionKey]
+        if let scalar = special[keyCode].flatMap({ UnicodeScalar(UInt32($0)) }) { return (String(Character(scalar)), flags) }
+        let name = Self.keyName(for: keyCode)
+        if name.hasPrefix("F"), let number = Int(name.dropFirst()), (1...20).contains(number),
+           let scalar = UnicodeScalar(UInt32(NSF1FunctionKey + number - 1)) {
+            return (String(Character(scalar)), flags)
+        }
+        guard name.count == 1 else { return nil }
+        return (name.lowercased(), flags)
+    }
+
     private static func keyName(for code: UInt32) -> String {
         let names: [UInt32: String] = [
             0: "A", 1: "S", 2: "D", 3: "F", 4: "H", 5: "G", 6: "Z", 7: "X", 8: "C", 9: "V",
