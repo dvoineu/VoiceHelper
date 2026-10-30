@@ -185,6 +185,10 @@ final class AppState: ObservableObject {
     private var pressAndHold = PressAndHold()
     /// Short hint under the recording capsule ("Release to insert", "Press ⌥Space to stop").
     @Published private(set) var recordingHint = ""
+    /// The input the last recording used, for failure messages and the HUD.
+    private(set) var lastUsedInput: AudioInputDevice?
+    /// Shown for the first second of a recording when the input is worth naming.
+    private(set) var microphoneNotice = ""
     @Published var pasteLastHotkey: Hotkey? = Hotkey.pasteLastDefault {
         didSet {
             persistHotkey(pasteLastHotkey, "pasteLastHotkey")
@@ -425,6 +429,7 @@ final class AppState: ObservableObject {
     }
 
     private func computeRecordingHint(at now: Date) -> String {
+        if !microphoneNotice.isEmpty, now.timeIntervalSince(recordingStartedAt) < 1 { return microphoneNotice }
         if hotkeyMode == .pressAndHold, pressAndHold.isHolding(at: now) { return String(localized: "Release to insert") }
         // The stop hint is shown only for the first seconds of a recording.
         guard now.timeIntervalSince(recordingStartedAt) < 2.5, !pressAndHold.keyDown, let key = toggleHotkey else { return "" }
@@ -507,7 +512,13 @@ final class AppState: ObservableObject {
                     log("model ready: \(modelPath)")
                 }
 
-                if manageAudioInput { recorder.inputDeviceID = try audioDevices.beginUse().id }
+                if manageAudioInput {
+                    let substituted = audioDevices.autoSubstituted
+                    let input = try audioDevices.beginUse()
+                    recorder.inputDeviceID = input.id
+                    microphoneNotice = Self.microphoneNotice(input: input, previous: lastUsedInput, substituted: substituted) ?? ""
+                    lastUsedInput = input
+                }
                 try await dictations.begin(id, config: savedConfig(for: activeConfig ?? transcriptionConfig))
                 guard !Task.isCancelled, sessionID == id else { dictations.discardRecording(id); return }
                 if let targetApp { await dictations.setTargetApp(id, app: targetApp) }
@@ -611,7 +622,9 @@ final class AppState: ObservableObject {
                 cancelDictation()
             } catch {
                 guard sessionID == id, !Task.isCancelled else { return }
-                fail(error.localizedDescription, code: DictationLibrary.failureCode(error, inserting: phase == .inserting))
+                var message = error.localizedDescription
+                if error is SpeechRecognitionFailure, let hint = Self.inputHint(lastUsedInput) { message += " " + hint }
+                fail(message, code: DictationLibrary.failureCode(error, inserting: phase == .inserting))
             }
             guard sessionID == id else { return }
             deepgram?.abort()
@@ -988,6 +1001,24 @@ final class AppState: ObservableObject {
     }
 
     // MARK: - HUD helpers
+
+    /// Names the microphone at the start of a recording only when it is not
+    /// the obvious one: Auto skipped a virtual default, the input is virtual
+    /// or external, or it changed since the last dictation.
+    nonisolated static func microphoneNotice(input: AudioInputDevice, previous: AudioInputDevice?, substituted: Bool) -> String? {
+        if substituted { return String(localized: "Mic: \(input.name) (virtual default skipped)") }
+        let changed = previous.map { $0.uid != input.uid } ?? false
+        let external = input.transport != nil && !input.isBuiltIn
+        guard input.isVirtual || external || changed else { return nil }
+        return String(localized: "Mic: \(input.displayName)")
+    }
+
+    /// Added to "no speech" failures so a silent virtual input is easy to spot.
+    nonisolated static func inputHint(_ input: AudioInputDevice?) -> String? {
+        guard let input else { return nil }
+        guard input.isVirtual else { return String(localized: "Input: \(input.name).") }
+        return String(localized: "Input: \(input.name). This looks like a virtual device; choose a microphone in the menu bar → Microphone.")
+    }
 
     private func audioInterrupted(_ reason: AudioInterruption) {
         if isTestingMicrophone {

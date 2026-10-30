@@ -175,16 +175,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let devices = state.audioDevices
         let menu = NSMenu(title: String(localized: "Microphone"))
         menu.autoenablesItems = false
-        let automatic = menu.addItem(withTitle: String(localized: "System Default"), action: #selector(selectMicrophone(_:)), keyEquivalent: "")
+        let automatic = menu.addItem(withTitle: Self.autoMicrophoneTitle(devices), action: #selector(selectMicrophone(_:)), keyEquivalent: "")
         automatic.target = self; automatic.representedObject = ""
         automatic.state = devices.selectedUID.isEmpty ? .on : .off
         menu.addItem(.separator())
         for input in devices.snapshot.inputs {
-            let item = menu.addItem(withTitle: input.name, action: #selector(selectMicrophone(_:)), keyEquivalent: "")
+            let item = menu.addItem(withTitle: input.displayName, action: #selector(selectMicrophone(_:)), keyEquivalent: "")
             item.target = self; item.representedObject = input.uid
             item.state = input.uid == devices.selectedUID ? .on : .off
         }
         return menu
+    }
+
+    /// "Auto (MacBook Pro Microphone)" while Auto is selected.
+    @MainActor static func autoMicrophoneTitle(_ devices: AudioDeviceManager) -> String {
+        guard devices.selectedUID.isEmpty, let input = devices.currentInput else { return String(localized: "Auto") }
+        return String(localized: "Auto (\(input.name))")
     }
 
     /// One actionable line for the first thing that stops dictation from working.

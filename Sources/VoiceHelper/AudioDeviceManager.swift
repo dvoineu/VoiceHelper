@@ -24,11 +24,37 @@ struct AudioInputDevice: Identifiable, Equatable, Sendable {
     let name: String
     let sampleRate: Double
     let channels: UInt32
+    /// `kAudioDevicePropertyTransportType`; nil when it was not read (fixtures).
+    var transport: UInt32? = nil
+
+    /// Loopback and meeting devices (BlackHole, Teams, Zoom, aggregates) that
+    /// often deliver silence when they become the system default input.
+    var isVirtual: Bool { transport.map(AudioTransport.isVirtual) ?? false }
+    var isBuiltIn: Bool { transport == kAudioDeviceTransportTypeBuiltIn }
+    var displayName: String { isVirtual ? String(localized: "\(name) (virtual)") : name }
+}
+
+enum AudioTransport {
+    static func isVirtual(_ transport: UInt32) -> Bool {
+        [kAudioDeviceTransportTypeVirtual, kAudioDeviceTransportTypeAggregate,
+         kAudioDeviceTransportTypeAutoAggregate, kAudioDeviceTransportTypeUnknown].contains(transport)
+    }
 }
 
 struct AudioInputSnapshot: Equatable, Sendable {
     var inputs: [AudioInputDevice] = []
     var defaultID: AudioDeviceID = 0
+
+    /// Auto: the system default when it is a real microphone; otherwise the
+    /// last physical microphone used, the built-in one, or any physical one.
+    func automaticInput(lastPhysicalUID: String?) -> (input: AudioInputDevice?, substituted: Bool) {
+        let systemDefault = inputs.first { $0.id == defaultID }
+        if let systemDefault, !systemDefault.isVirtual { return (systemDefault, false) }
+        if let lastPhysicalUID, let last = inputs.first(where: { $0.uid == lastPhysicalUID && !$0.isVirtual }) { return (last, true) }
+        if let builtIn = inputs.first(where: { $0.isBuiltIn }) { return (builtIn, true) }
+        if let physical = inputs.first(where: { !$0.isVirtual }) { return (physical, true) }
+        return (systemDefault, false)
+    }
 }
 
 /// MainActor owns selection and notifications; only stable UID is persisted.
@@ -62,6 +88,7 @@ final class AudioDeviceManager: ObservableObject {
         self.monitor = monitor; self.persistSelection = persistSelection
         self.workspaceCenter = workspaceCenter; self.inventory = inventory
         self.selectedUID = selectedUID ?? (persistSelection ? UserDefaults.standard.string(forKey: "microphoneUID") ?? "" : "")
+        lastPhysicalUID = persistSelection ? UserDefaults.standard.string(forKey: "lastPhysicalMicrophoneUID") : nil
         refresh()
         if monitor { observeProperties() }
         for (name, sleeping) in [(NSWorkspace.willSleepNotification, true), (NSWorkspace.didWakeNotification, false)] {
@@ -77,9 +104,20 @@ final class AudioDeviceManager: ObservableObject {
 
     deinit { for token in workspaceObservers { workspaceCenter.removeObserver(token) } }
 
+    /// The last physical microphone used in Auto, for when a virtual device
+    /// takes over the system default.
+    private(set) var lastPhysicalUID: String?
+
+    /// An explicit choice (even a virtual device) is always respected; an
+    /// empty selection means Auto.
     var currentInput: AudioInputDevice? {
-        activeInput ?? snapshot.inputs.first { selectedUID.isEmpty ? $0.id == snapshot.defaultID : $0.uid == selectedUID }
+        if let activeInput { return activeInput }
+        guard selectedUID.isEmpty else { return snapshot.inputs.first { $0.uid == selectedUID } }
+        return snapshot.automaticInput(lastPhysicalUID: lastPhysicalUID).input
     }
+
+    /// Auto skipped a virtual system default.
+    var autoSubstituted: Bool { selectedUID.isEmpty && snapshot.automaticInput(lastPhysicalUID: lastPhysicalUID).substituted }
 
     func refresh() {
         guard !stopped else { return }
@@ -116,6 +154,10 @@ final class AudioDeviceManager: ObservableObject {
             throw AudioRecorder.RecorderError.unavailable
         }
         activeInput = input
+        if !input.isVirtual, input.transport != nil {
+            lastPhysicalUID = input.uid
+            if persistSelection { UserDefaults.standard.set(input.uid, forKey: "lastPhysicalMicrophoneUID") }
+        }
         return input
     }
     func endUse() { activeInput = nil }
@@ -173,7 +215,8 @@ enum CoreAudioInputs {
             let channels = channelCount(id)
             guard channels > 0, scalar(id, kAudioDevicePropertyDeviceIsAlive, initial: UInt32(0)) != 0,
                   let uid = string(id, kAudioDevicePropertyDeviceUID), let name = string(id, kAudioObjectPropertyName) else { return nil }
-            return .init(id: id, uid: uid, name: name, sampleRate: scalar(id, kAudioDevicePropertyNominalSampleRate, initial: Double(0)), channels: channels)
+            return .init(id: id, uid: uid, name: name, sampleRate: scalar(id, kAudioDevicePropertyNominalSampleRate, initial: Double(0)), channels: channels,
+                         transport: scalar(id, kAudioDevicePropertyTransportType, initial: UInt32(kAudioDeviceTransportTypeUnknown)))
         }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         return .init(inputs: inputs, defaultID: scalar(system, kAudioHardwarePropertyDefaultInputDevice, initial: AudioDeviceID(0)))
     }

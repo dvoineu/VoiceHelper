@@ -379,15 +379,20 @@ private struct MicrophoneSection: View {
     var body: some View {
         Section {
             Picker("Microphone", selection: $devices.selectedUID) {
-                Text("System Default").tag("")
-                ForEach(devices.snapshot.inputs) { input in Text(input.name).tag(input.uid) }
+                Text("Auto").tag("")
+                ForEach(devices.snapshot.inputs) { input in Text(input.displayName).tag(input.uid) }
                 if !devices.selectedUID.isEmpty, !devices.snapshot.inputs.contains(where: { $0.uid == devices.selectedUID }) {
                     Text("Unavailable microphone").tag(devices.selectedUID)
                 }
             }
             .disabled(state.phase != .idle || state.isTestingMicrophone)
             if let input = devices.currentInput {
-                LabeledContent("Current input", value: input.name)
+                LabeledContent("Current input", value: input.displayName)
+                if devices.autoSubstituted {
+                    Text("The system input is a virtual device, so Auto uses this microphone instead.").font(.caption).foregroundColor(.secondary)
+                } else if input.isVirtual {
+                    Text("Virtual devices often record silence. Choose a physical microphone if recognition comes back empty.").font(.caption).foregroundColor(.orange)
+                }
             } else {
                 Text("The selected microphone is unavailable. Choose an available microphone.")
                     .font(.caption).foregroundColor(.orange)
