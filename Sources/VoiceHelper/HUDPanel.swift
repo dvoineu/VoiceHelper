@@ -286,6 +286,9 @@ struct HUDView: View {
                     .font(.system(size: 12, weight: .medium, design: .monospaced))
                     .foregroundColor(.secondary)
             }
+            if state.submitArmed {
+                Text("↩ send").font(.system(size: 11, weight: .medium)).foregroundColor(.secondary)
+            }
             if interaction.hovering {
                 HUDButton(systemImage: "stop.fill", label: String(localized: "Stop")) { state.finishDictation() }
                 HUDButton(systemImage: "xmark", label: String(localized: "Cancel")) { state.cancelDictation() }

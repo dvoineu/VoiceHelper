@@ -225,6 +225,8 @@ private struct InsertionTab: View {
                 }
                 .pickerStyle(.segmented)
                 Caption(state.insertionReliability.summary)
+                Toggle("\(SubmitKey.symbol(stoppingWith: state.toggleHotkey)) when stopping sends the message", isOn: $state.submitWithModifier)
+                Caption(String(localized: "Hold it while you stop dictation to press Return after the text is inserted."))
                 Toggle("Restore my clipboard", isOn: $state.restoreClipboard)
                 Caption(String(localized: "Your previous clipboard comes back after pasting."))
             }

@@ -163,6 +163,14 @@ final class AppState: ObservableObject {
         }
     }
     @Published var playSounds = false { didSet { persist(playSounds, "playSounds") } }
+    /// Holding the submit modifier (⇧, or ⌃ when the shortcut uses ⇧) while
+    /// stopping presses Return after a successful insertion.
+    @Published var submitWithModifier = true { didSet { persist(submitWithModifier, "submitWithModifier") } }
+    /// True while recording and the submit modifier is held: the overlay shows "↩ send".
+    @Published private(set) var submitArmed = false
+    private var submitPoll: Timer?
+    private let modifierFlags: () -> CGEventFlags
+    private let pressReturn: @MainActor (pid_t) -> Void
     @Published var launchAtLogin = false { didSet { persist(launchAtLogin, "launchAtLogin"); applyLoginItem() } }
 
     @Published var toggleHotkey: Hotkey? = Hotkey.toggleDefault {
@@ -240,7 +248,11 @@ final class AppState: ObservableObject {
          captureInsertionTarget: (@MainActor () async -> InsertionDestination)? = nil,
          makeStream: @escaping (DeepgramStream.Config) -> DeepgramStream = { DeepgramStream(config: $0) },
          audioDevices: AudioDeviceManager? = nil,
-         sessionStore: SessionStore? = nil) {
+         sessionStore: SessionStore? = nil,
+         modifierFlags: (() -> CGEventFlags)? = nil,
+         pressReturn: (@MainActor (pid_t) -> Void)? = nil) {
+        self.modifierFlags = modifierFlags ?? (systemIntegration ? { CGEventSource.flagsState(.combinedSessionState) } : { [] })
+        self.pressReturn = pressReturn ?? (systemIntegration ? { pid in SubmitKey.postReturn(to: pid) } : { _ in })
         self.recorder = recorder
         self.requestMicrophone = requestMicrophone
         self.systemIntegration = systemIntegration
@@ -359,9 +371,27 @@ final class AppState: ObservableObject {
         case .idle:
             startDictation()
         case .recording:
-            finishDictation()
+            finishDictation(submit: submitRequested(stoppedWith: toggleHotkey))
         case .transcribing, .inserting:
             break
+        }
+    }
+
+    /// Read at the moment of the stop event, never later.
+    private func submitRequested(stoppedWith hotkey: Hotkey?) -> Bool {
+        submitWithModifier && SubmitKey.isHeld(modifierFlags(), stoppingWith: hotkey)
+    }
+
+    private func startSubmitPolling(stopKey: Hotkey?) {
+        submitPoll?.invalidate(); submitArmed = false
+        guard systemIntegration, submitWithModifier else { return }
+        submitPoll = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                guard self.phase == .recording else { self.submitPoll?.invalidate(); self.submitPoll = nil; self.submitArmed = false; return }
+                let armed = SubmitKey.isHeld(self.modifierFlags(), stoppingWith: stopKey)
+                if armed != self.submitArmed { self.submitArmed = armed }
+            }
         }
     }
 
@@ -372,7 +402,7 @@ final class AppState: ObservableObject {
     }
 
     func handlePTTReleased() {
-        if phase == .recording { finishDictation() }
+        if phase == .recording { finishDictation(submit: submitRequested(stoppedWith: pushToTalkHotkey)) }
     }
 
     // MARK: - Dictation lifecycle
@@ -399,6 +429,7 @@ final class AppState: ObservableObject {
         targetApp = systemIntegration ? Self.frontmostApp() : nil
         if systemIntegration, playSounds { NSSound(named: "Tink")?.play() }
         phase = .recording
+        startSubmitPolling(stopKey: toggleHotkey)
         recordingStartedAt = Date()
         level = 0
         levels.reset()
@@ -498,8 +529,9 @@ final class AppState: ObservableObject {
         }
     }
 
-    func finishDictation() {
+    func finishDictation(submit: Bool = false) {
         guard phase == .recording, let id = sessionID else { return }
+        submitPoll?.invalidate(); submitPoll = nil; submitArmed = false
         if systemIntegration, playSounds { NSSound(named: "Pop")?.play() }
         phase = .transcribing
         let pendingStart = startWork
@@ -531,7 +563,8 @@ final class AppState: ObservableObject {
                 try checkSession(id)
                 stoppedRecording = nil
                 try await recognizeAndSave(recording, config: config, operation: id, saved: id,
-                                           insert: true, method: insertion, restore: restore, target: insertionTarget, verify: verify)
+                                           insert: true, method: insertion, restore: restore, target: insertionTarget, verify: verify,
+                                           submit: submit)
             } catch is CancellationError {
                 guard sessionID == id else { return }
                 cancelDictation()
@@ -637,7 +670,7 @@ final class AppState: ObservableObject {
                                   operation: UUID, saved: UUID, insert: Bool,
                                   method: TextInjector.Method = .paste, restore: Bool = true,
                                   target: InsertionDestination = .manual(.unknownTarget), verify: Bool = false,
-                                  startAttempt: Bool = true) async throws {
+                                  submit: Bool = false, startAttempt: Bool = true) async throws {
         try checkSession(operation)
         let lease = recoveryLease
         if startAttempt { try await dictations.recognizing(saved, lease: lease); try checkSession(operation) }
@@ -671,7 +704,15 @@ final class AppState: ObservableObject {
             try checkSession(operation)
             // An unconfirmed paste is not a warning: the overlay says it is inserted,
             // and the unconfirmed status stays in Dictations history.
-            showOutcome(outcome, text: text)
+            var submitted = false
+            if submit, !outcome.isFailure, case .target(let destination) = target {
+                // Give the app a moment to take the paste before Return.
+                try await Task.sleep(nanoseconds: SubmitKey.delayNanoseconds)
+                try checkSession(operation)
+                pressReturn(destination.pid)
+                submitted = true
+            }
+            showOutcome(outcome, text: text, submitted: submitted)
         } else { transient(String(localized: "Text ready in Dictations")) }
         await dictations.finish(saved, insertionRequested: false, lease: lease)
         try checkSession(operation)
@@ -756,11 +797,11 @@ final class AppState: ObservableObject {
 
     /// A refusal waits as a card with the text; success and unconfirmed pastes
     /// show the short result. With the overlay hidden a refusal never holds Esc.
-    private func showOutcome(_ outcome: InsertionOutcome, text: String) {
+    private func showOutcome(_ outcome: InsertionOutcome, text: String, submitted: Bool = false) {
         if let action = NeedsAction(outcome, text: text) {
             show(overlayMode == .hidden ? .failure(outcome.message) : .needsAction(action))
         } else {
-            show(.inserted(words: Self.wordCount(text)))
+            show(.inserted(words: Self.wordCount(text), submitted: submitted))
         }
     }
 
@@ -1023,6 +1064,7 @@ final class AppState: ObservableObject {
         verifyInsertedText = d.bool(forKey: "verifyInsertedText")
         insertionReliability = InsertionReliability.migrated(stored: d.string(forKey: "insertionReliability"), legacyVerify: verifyInsertedText)
         playSounds = d.bool(forKey: "playSounds")
+        if d.object(forKey: "submitWithModifier") != nil { submitWithModifier = d.bool(forKey: "submitWithModifier") }
         overlayMode = OverlayMode.migrated(stored: d.string(forKey: "overlayMode"),
                                            legacyShowOverlay: d.object(forKey: "showOverlay") == nil ? nil : d.bool(forKey: "showOverlay"))
         if d.object(forKey: "launchAtLogin") != nil { launchAtLogin = d.bool(forKey: "launchAtLogin") }
