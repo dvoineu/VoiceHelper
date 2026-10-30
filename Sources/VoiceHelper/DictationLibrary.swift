@@ -95,8 +95,22 @@ final class DictationLibrary: ObservableObject {
         } catch { self.error = (error as? SessionStoreError ?? (value == .off ? .deletionFailed : .unavailable)).localizedDescription }
     }
 
+    /// The newest dictation with text, whatever its insertion status.
+    nonisolated static func latest(in records: [SavedDictation]) -> SavedDictation? {
+        records.filter { $0.bestText != nil }.max { $0.createdAt < $1.createdAt }
+    }
+    var latest: SavedDictation? { Self.latest(in: records) }
+
+    func setTargetApp(_ id: UUID, app: TargetApp) async {
+        await store?.setTargetApp(id, app: app); await refresh()
+    }
+
+    func recordRepeatPaste(_ id: UUID, outcome: InsertionOutcome) async {
+        await store?.recordRepeatPaste(id, outcome: outcome); await refresh()
+    }
+
     func copyText(_ record: SavedDictation) async {
-        guard let text = record.text ?? record.rawText, !text.isEmpty else { return }
+        guard let text = record.bestText else { return }
         do {
             let snapshot = try await PasteboardSnapshot.capture(pasteboard: .general)
             try Task.checkCancellation()

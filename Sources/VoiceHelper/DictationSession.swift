@@ -66,6 +66,18 @@ struct SavedDictation: Codable, Identifiable, Equatable, Sendable {
     var insertionCode: String?
     var insertionReason: InsertionReason?
     var typingProgress: TypingProgress?
+    /// The app that was frontmost when the dictation started (name and bundle
+    /// ID only, never document content).
+    var targetApp: TargetApp?
+    /// How many times the text was pasted again with Paste Last Dictation.
+    var repeatPastes = 0
+    /// Non-empty final text, or the raw transcript when processing failed.
+    var bestText: String? {
+        for candidate in [text, rawText] {
+            if let candidate, !candidate.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return candidate }
+        }
+        return nil
+    }
     var insertionOutcome: InsertionOutcome? {
         switch insertionCode {
         case "inserted": return .inserted
@@ -88,6 +100,37 @@ struct SavedDictation: Codable, Identifiable, Equatable, Sendable {
         default: return status.title
         }
     }
+    enum HistoryStatus: Equatable, Sendable {
+        case inserted, notInserted, interrupted, failed, unconfirmed, inProgress, ready
+        var title: String {
+            switch self {
+            case .inserted: return String(localized: "Inserted")
+            case .notInserted: return String(localized: "Not inserted")
+            case .interrupted: return String(localized: "Interrupted")
+            case .failed: return String(localized: "Error")
+            case .unconfirmed: return String(localized: "Unconfirmed")
+            case .inProgress: return String(localized: "In progress")
+            case .ready: return String(localized: "Text ready")
+            }
+        }
+    }
+    /// One status per history row: the insertion result wins over the
+    /// recognition state, so a recovered-then-pasted dictation reads Inserted.
+    var historyStatus: HistoryStatus {
+        switch insertionOutcome {
+        case .inserted?: return .inserted
+        case .attemptedUnverified?: return .unconfirmed
+        case .requiresManualCopy?, .failed?: return .notInserted
+        case .typingInterrupted?: return .interrupted
+        case nil: break
+        }
+        switch status {
+        case .interrupted, .cancelled: return .interrupted
+        case .failed: return .failed
+        case .recording, .recorded, .recognizing: return .inProgress
+        case .ready, .insertionRequested: return .ready
+        }
+    }
     // Runtime flags are deliberately excluded from the on-disk schema.
     var isDurable = false
     var storageWarning: String?
@@ -98,6 +141,7 @@ struct SavedDictation: Codable, Identifiable, Equatable, Sendable {
     }
     enum CodingKeys: String, CodingKey {
         case schemaVersion, id, createdAt, updatedAt, config, status, rawText, text, audioBytes, attempts, isPartial, failureCode, insertionCode, insertionReason, typingProgress
+        case targetApp, repeatPastes
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -118,7 +162,14 @@ struct SavedDictation: Codable, Identifiable, Equatable, Sendable {
         insertionCode = try c.decodeIfPresent(String.self, forKey: .insertionCode)
         insertionReason = try c.decodeIfPresent(String.self, forKey: .insertionReason).flatMap(InsertionReason.init(rawValue:))
         typingProgress = try? c.decodeIfPresent(TypingProgress.self, forKey: .typingProgress)
+        targetApp = try? c.decodeIfPresent(TargetApp.self, forKey: .targetApp)
+        repeatPastes = (try? c.decodeIfPresent(Int.self, forKey: .repeatPastes)) ?? 0
     }
+}
+
+struct TargetApp: Codable, Equatable, Sendable {
+    var name: String?
+    var bundleID: String?
 }
 
 enum SessionStoreError: Error, LocalizedError {

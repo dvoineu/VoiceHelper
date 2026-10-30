@@ -38,6 +38,33 @@ struct Hotkey: Equatable, Codable {
     }
 
     static let toggleDefault = Hotkey(keyCode: 49, modifiers: UInt32(optionKey)) // ⌥Space
+    static let pasteLastDefault = Hotkey(keyCode: 9, modifiers: UInt32(optionKey | shiftKey)) // ⌥⇧V
+
+    /// First launch with Paste Last Dictation: on when ⌥⇧V is not already one of
+    /// the user's own shortcuts, otherwise off until they choose one.
+    static func migratedPasteLast(toggle: Hotkey?, pushToTalk: Hotkey?) -> Hotkey? {
+        [toggle, pushToTalk].contains(pasteLastDefault) ? nil : pasteLastDefault
+    }
+
+    /// The same shortcut as an NSMenuItem key equivalent, for display in menus.
+    var menuKeyEquivalent: (key: String, modifiers: NSEvent.ModifierFlags)? {
+        var flags: NSEvent.ModifierFlags = []
+        if modifiers & UInt32(controlKey) != 0 { flags.insert(.control) }
+        if modifiers & UInt32(optionKey) != 0 { flags.insert(.option) }
+        if modifiers & UInt32(shiftKey) != 0 { flags.insert(.shift) }
+        if modifiers & UInt32(cmdKey) != 0 { flags.insert(.command) }
+        let special: [UInt32: Int] = [49: 0x20, 36: 0x0D, 48: 0x09, 51: 0x08, 53: 0x1B,
+                                      123: NSLeftArrowFunctionKey, 124: NSRightArrowFunctionKey,
+                                      125: NSDownArrowFunctionKey, 126: NSUpArrowFunctionKey]
+        if let scalar = special[keyCode].flatMap({ UnicodeScalar(UInt32($0)) }) { return (String(Character(scalar)), flags) }
+        let name = Self.keyName(for: keyCode)
+        if name.hasPrefix("F"), let number = Int(name.dropFirst()), (1...20).contains(number),
+           let scalar = UnicodeScalar(UInt32(NSF1FunctionKey + number - 1)) {
+            return (String(Character(scalar)), flags)
+        }
+        guard name.count == 1 else { return nil }
+        return (name.lowercased(), flags)
+    }
 
     private static func keyName(for code: UInt32) -> String {
         let names: [UInt32: String] = [
@@ -69,10 +96,12 @@ final class HotkeyManager {
     var onToggleReleased: (() -> Void)?
     var onPTTPressed: (() -> Void)?
     var onPTTReleased: (() -> Void)?
+    var onPasteLastPressed: (() -> Void)?
 
     private var toggleRef: EventHotKeyRef?
     private var pttRef: EventHotKeyRef?
     private var escRef: EventHotKeyRef?
+    private var pasteLastRef: EventHotKeyRef?
     private var handlerRef: EventHandlerRef?
 
     var onEscPressed: (() -> Void)?
@@ -80,6 +109,7 @@ final class HotkeyManager {
     private let toggleID = EventHotKeyID(signature: OSType(0x56480001), id: 1) // "VH\0\1"
     private let pttID = EventHotKeyID(signature: OSType(0x56480001), id: 2)
     private let escID = EventHotKeyID(signature: OSType(0x56480001), id: 3)
+    private let pasteLastID = EventHotKeyID(signature: OSType(0x56480001), id: 4)
 
     typealias RegisterKey = (Hotkey, EventHotKeyID, UnsafeMutablePointer<EventHotKeyRef?>) -> OSStatus
     private let registerKey: RegisterKey
@@ -127,6 +157,8 @@ final class HotkeyManager {
                     DispatchQueue.main.async { manager.onPTTReleased?() }
                 case (3, UInt32(kEventHotKeyPressed)):
                     DispatchQueue.main.async { manager.onEscPressed?() }
+                case (4, UInt32(kEventHotKeyPressed)):
+                    DispatchQueue.main.async { manager.onPasteLastPressed?() }
                 default:
                     break
                 }
@@ -140,9 +172,18 @@ final class HotkeyManager {
     }
 
     @discardableResult
-    func register(toggle: Hotkey?, pushToTalk: Hotkey?) -> [String] {
+    func register(toggle: Hotkey?, pushToTalk: Hotkey?, pasteLast: Hotkey? = nil) -> [String] {
         unregisterAll()
         var failures: [String] = []
+        var pushToTalk = pushToTalk, pasteLast = pasteLast
+        if let key = pushToTalk, key == toggle {
+            failures.append(String(localized: "\(key.display) is already used to start dictation. Choose a different push-to-talk shortcut."))
+            pushToTalk = nil
+        }
+        if let key = pasteLast, key == toggle || key == pushToTalk {
+            failures.append(String(localized: "\(key.display) is already used for dictation. Choose a different shortcut for Paste Last Dictation."))
+            pasteLast = nil
+        }
         if let toggle {
             let status = registerKey(toggle, toggleID, &toggleRef)
             if status != noErr { failures.append("Could not register \(toggle.display). Choose a different shortcut (error \(status)).") }
@@ -153,6 +194,11 @@ final class HotkeyManager {
             if status != noErr { failures.append("Could not register \(pushToTalk.display). Choose a different shortcut (error \(status)).") }
             log("push-to-talk '\(pushToTalk.display)' registered: \(status == noErr ? "ok" : "failed (\(status))")")
         }
+        if let pasteLast {
+            let status = registerKey(pasteLast, pasteLastID, &pasteLastRef)
+            if status != noErr { failures.append("Could not register \(pasteLast.display). Choose a different shortcut (error \(status)).") }
+            log("paste-last '\(pasteLast.display)' registered: \(status == noErr ? "ok" : "failed (\(status))")")
+        }
         return failures
     }
 
@@ -160,6 +206,8 @@ final class HotkeyManager {
         if let toggleRef { UnregisterEventHotKey(toggleRef) }
         if let pttRef { UnregisterEventHotKey(pttRef) }
         if let escRef { UnregisterEventHotKey(escRef) }
+        if let pasteLastRef { UnregisterEventHotKey(pasteLastRef) }
+        pasteLastRef = nil
         toggleRef = nil
         pttRef = nil
         escRef = nil
@@ -179,4 +227,69 @@ final class HotkeyManager {
             escRef = nil
         }
     }
+}
+
+/// How the dictation shortcut behaves.
+enum HotkeyMode: String, CaseIterable, Identifiable, Sendable {
+    /// Tap to toggle, hold to talk — one key for both.
+    case pressAndHold
+    case toggleOnly
+    /// The previous behaviour: the shortcut toggles, a second key is push-to-talk.
+    case separateKeys
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .pressAndHold: return String(localized: "Tap or hold")
+        case .toggleOnly: return String(localized: "Tap to start and stop")
+        case .separateKeys: return String(localized: "Separate keys")
+        }
+    }
+    var summary: String {
+        switch self {
+        case .pressAndHold: return String(localized: "Tap to start and tap again to stop, or hold while speaking and release to insert.")
+        case .toggleOnly: return String(localized: "Press once to start, press again to stop.")
+        case .separateKeys: return String(localized: "The dictation shortcut toggles; a second shortcut works while held.")
+        }
+    }
+
+    /// People who already set up push-to-talk keep their two keys.
+    static func migrated(stored: String?, hasPushToTalk: Bool) -> HotkeyMode {
+        if let stored, let mode = HotkeyMode(rawValue: stored) { return mode }
+        return hasPushToTalk ? .separateKeys : .pressAndHold
+    }
+}
+
+/// One key, two gestures: recording starts on press so no words are lost;
+/// a release before `threshold` keeps recording (toggle), a later release
+/// stops it (push-to-talk). A press while recording stops.
+struct PressAndHold: Equatable {
+    static let threshold: TimeInterval = 0.3
+    enum Action: Equatable { case start, stop, none }
+
+    private(set) var pressedAt: Date?
+    private(set) var keyDown = false
+
+    mutating func press(at now: Date, idle: Bool, recording: Bool) -> Action {
+        guard !keyDown else { return .none } // key repeat
+        keyDown = true
+        if idle { pressedAt = now; return .start }
+        pressedAt = nil
+        return recording ? .stop : .none
+    }
+
+    mutating func release(at now: Date, recording: Bool) -> Action {
+        keyDown = false
+        guard let start = pressedAt else { return .none }
+        pressedAt = nil
+        guard recording else { return .none }
+        return now.timeIntervalSince(start) >= Self.threshold ? .stop : .none
+    }
+
+    /// Held long enough that releasing will stop and insert.
+    func isHolding(at now: Date) -> Bool {
+        guard keyDown, let pressedAt else { return false }
+        return now.timeIntervalSince(pressedAt) >= Self.threshold
+    }
+
+    mutating func reset() { pressedAt = nil; keyDown = false }
 }

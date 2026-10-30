@@ -19,6 +19,9 @@ final class SessionStore: @unchecked Sendable {
     private let maxBytes: Int
     private let maxAudioBytes: Int
     private let maxVolatileBytes: Int
+    /// Memory-only history keeps at most this many dictations; the oldest
+    /// finished ones are dropped first.
+    let memoryRecordLimit: Int
     private var recordingReservations: [UUID: Int] = [:]
     private var retention: DictationRetention
     private var key: SymmetricKey?
@@ -35,11 +38,13 @@ final class SessionStore: @unchecked Sendable {
          now: @escaping @Sendable () -> Date = { Date() },
          maxBytes: Int = 256 * 1024 * 1024, maxAudioBytes: Int = 64 * 1024 * 1024,
          maxVolatileBytes: Int = 64 * 1024 * 1024,
+         memoryRecordLimit: Int = 50,
          fault: @escaping @Sendable (SessionIOPoint, URL) throws -> Void = { _, _ in }) {
         self.directory = directory; initialRetention = retention; self.retention = retention
         self.keyProvider = keyProvider; self.now = now; self.maxBytes = maxBytes
         self.maxAudioBytes = maxAudioBytes; self.fault = fault
         self.maxVolatileBytes = maxVolatileBytes
+        self.memoryRecordLimit = max(1, memoryRecordLimit)
     }
 
     static func standard(retention: DictationRetention) -> SessionStore {
@@ -59,6 +64,7 @@ final class SessionStore: @unchecked Sendable {
             var storageFailure: Error?
             do { try load(); try expire() } catch { storageFailure = error }
             guard rows[id] == nil, !active.contains(id) else { throw SessionStoreError.busy }
+            if retention == .off { evictOldestInMemory(keeping: memoryRecordLimit - 1) }
             guard rows.count < 200 else { throw SessionStoreError.quota }
             // Reserve fallback RAM before AppState starts the microphone, even
             // with durable retention: disk/Keychain can fail during capture.
@@ -194,6 +200,27 @@ final class SessionStore: @unchecked Sendable {
             row.insertionCode = outcome.code; row.insertionReason = outcome.reason
             row.typingProgress = outcome.typingProgress
             row.status = outcome == .inserted || outcome == .attemptedUnverified ? .insertionRequested : .ready
+            row.updatedAt = now(); rows[id] = row; _ = persistOrFallback(id)
+        }
+    }
+
+    func setTargetApp(_ id: UUID, app: TargetApp) async {
+        _ = try? await perform { [self] in
+            guard rows[id] != nil else { return }
+            rows[id]?.targetApp = app; _ = persistOrFallback(id)
+        }
+    }
+
+    /// A later paste of saved text. A success replaces an earlier refusal; a
+    /// failed repeat never hides that the text was once inserted.
+    func recordRepeatPaste(_ id: UUID, outcome: InsertionOutcome) async {
+        _ = try? await perform { [self] in
+            guard var row = rows[id], !active.contains(id) else { return }
+            row.repeatPastes += 1
+            if !outcome.isFailure {
+                row.insertionCode = outcome.code; row.insertionReason = nil; row.typingProgress = nil
+                if row.status == .ready { row.status = .insertionRequested }
+            }
             row.updatedAt = now(); rows[id] = row; _ = persistOrFallback(id)
         }
     }
@@ -474,6 +501,15 @@ final class SessionStore: @unchecked Sendable {
         }
         rows[id] = nil; volatileAudio[id] = nil; buffers[id] = nil; active.remove(id); recordingReservations[id] = nil
         admission.withLock { _ = droppedAudio.remove(id) }
+    }
+
+    private func evictOldestInMemory(keeping limit: Int) {
+        let finished = rows.values.filter { !active.contains($0.id) }.sorted { $0.createdAt < $1.createdAt }
+        var excess = rows.count - limit
+        for row in finished where excess > 0 {
+            rows[row.id] = nil; volatileAudio[row.id] = nil; buffers[row.id] = nil
+            excess -= 1
+        }
     }
 
     private func retainVolatile(_ data: Data, id: UUID) throws {

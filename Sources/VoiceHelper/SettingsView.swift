@@ -1,38 +1,141 @@
 import AppKit
+import Combine
 import SwiftUI
 
+/// System Settings–style window: sidebar sections, a permissions banner on
+/// top of every section, one-line explanations under each setting.
 struct SettingsView: View {
     @ObservedObject var state: AppState
 
     var body: some View {
-        VStack(spacing: 10) {
-            HStack(spacing: 10) {
-                if let url = Bundle.main.url(forResource: "AppIcon", withExtension: "icns"), let icon = NSImage(contentsOf: url) {
-                    Image(nsImage: icon).resizable().frame(width: 36, height: 36).accessibilityHidden(true)
+        NavigationSplitView {
+            List(AppState.SettingsTab.visible, selection: Binding(get: { state.settingsTab }, set: { if let value = $0 { state.settingsTab = value } })) { section in
+                Label { Text(section.title) } icon: { SectionIcon(section: section) }
+                    .tag(section)
+            }
+            .navigationSplitViewColumnWidth(min: 170, ideal: 190, max: 240)
+        } detail: {
+            VStack(spacing: 0) {
+                PermissionBanner()
+                detail
+            }
+            .navigationTitle(state.settingsTab.title)
+        }
+        .frame(minWidth: 680, minHeight: 520)
+    }
+
+    @ViewBuilder private var detail: some View {
+        switch state.settingsTab {
+        case .general: GeneralTab(state: state)
+        case .recognition: RecognitionTab(state: state)
+        case .insertion: InsertionTab(state: state)
+        case .history: DictationsTab(state: state, library: state.dictations)
+        case .shortcuts: ShortcutsTab(state: state)
+        }
+    }
+}
+
+extension AppState.SettingsTab {
+    /// The Dictionary section appears once custom vocabulary (#22) exists.
+    static var visible: [Self] { allCases }
+    var title: String {
+        switch self {
+        case .general: return String(localized: "General")
+        case .recognition: return String(localized: "Recognition")
+        case .insertion: return String(localized: "Insertion")
+        case .history: return String(localized: "History")
+        case .shortcuts: return String(localized: "Shortcuts")
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .general: return "gearshape.fill"
+        case .recognition: return "waveform"
+        case .insertion: return "text.cursor"
+        case .history: return "clock.fill"
+        case .shortcuts: return "keyboard.fill"
+        }
+    }
+    var color: Color {
+        switch self {
+        case .general: return .gray
+        case .recognition: return .purple
+        case .insertion: return .blue
+        case .history: return .orange
+        case .shortcuts: return .pink
+        }
+    }
+}
+
+private struct SectionIcon: View {
+    let section: AppState.SettingsTab
+    var body: some View {
+        Image(systemName: section.symbol)
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundColor(.white)
+            .frame(width: 20, height: 20)
+            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(section.color.gradient))
+            .accessibilityHidden(true)
+    }
+}
+
+/// Shown above any section while Microphone or Accessibility is missing.
+/// Polls once a second while visible, so granting access needs no restart.
+private struct PermissionBanner: View {
+    @State private var micGranted = Permissions.microphoneAuthorized
+    @State private var axGranted = Permissions.accessibilityTrusted
+    private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+
+    var body: some View {
+        Group {
+            if !micGranted || !axGranted {
+                HStack(spacing: 10) {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundColor(.orange)
+                    Text(message).font(.callout).fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    Button("Allow…") { allow() }
                 }
-                Text("VoiceHelper").font(.title2.weight(.semibold))
-                Spacer()
-            }.padding(.horizontal, 20).padding(.top, 12)
-            TabView(selection: $state.settingsTab) {
-            GeneralTab(state: state)
-                .tabItem { Label("General", systemImage: "gearshape") }
-                .tag(AppState.SettingsTab.general)
-            RecognitionTab(state: state)
-                .tabItem { Label("Recognition", systemImage: "waveform") }
-                .tag(AppState.SettingsTab.recognition)
-            DictationsTab(state: state, library: state.dictations)
-                .tabItem { Label("Dictations", systemImage: "text.bubble") }
-                .tag(AppState.SettingsTab.dictations)
-            ShortcutsTab(state: state)
-                .tabItem { Label("Shortcuts", systemImage: "keyboard") }
-                .tag(AppState.SettingsTab.shortcuts)
-            AboutTab()
-                .tabItem { Label("Permissions", systemImage: "checkmark.shield") }
-                .tag(AppState.SettingsTab.permissions)
+                .padding(10)
+                .background(Color.orange.opacity(0.12))
+            }
         }
-            .frame(width: 620, height: 500)
+        .onReceive(timer) { _ in refresh() }
+        .onAppear(perform: refresh)
+    }
+
+    private var message: String {
+        switch (micGranted, axGranted) {
+        case (false, false): return String(localized: "VoiceHelper needs Microphone and Accessibility access.")
+        case (false, _): return String(localized: "VoiceHelper needs Microphone access to record.")
+        default: return String(localized: "VoiceHelper needs Accessibility access to insert text.")
         }
-        .frame(width: 620, height: 558)
+    }
+
+    private func refresh() {
+        micGranted = Permissions.microphoneAuthorized
+        axGranted = Permissions.accessibilityTrusted
+    }
+
+    private func allow() {
+        if !micGranted {
+            Task {
+                _ = await Permissions.requestMicrophone()
+                refresh()
+                if !Permissions.microphoneAuthorized { Permissions.openSystemSettings(.microphone) }
+            }
+        } else {
+            Permissions.promptForAccessibility()
+            Permissions.openSystemSettings(.accessibility)
+        }
+    }
+}
+
+/// One line under a setting; details live in the README.
+private struct Caption: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View {
+        Text(text).font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -44,30 +147,101 @@ private struct GeneralTab: View {
     var body: some View {
         Form {
             Section {
-                Picker("Language", selection: $state.languageCode) {
+                Picker("Dictation language", selection: $state.languageCode) {
                     ForEach(LanguageChoice.all) { language in
                         Text(language.name).tag(language.code)
                     }
                 }
-                Picker("Insert text using", selection: $state.insertMethod) {
+                Toggle("Launch at login", isOn: $state.launchAtLogin)
+                Toggle("Play start and stop sounds", isOn: $state.playSounds)
+            }
+            PermissionStatusSection()
+            Section {
+                LabeledContent("VoiceHelper version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0")
+                if let url = URL(string: "https://github.com/dvoineu/VoiceHelper#readme") {
+                    Link("Learn more", destination: url)
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+private struct PermissionStatusSection: View {
+    @State private var micGranted = Permissions.microphoneAuthorized
+    @State private var axGranted = Permissions.accessibilityTrusted
+    private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+
+    var body: some View {
+        Section("Permissions") {
+            row(title: String(localized: "Microphone"), subtitle: String(localized: "Records your speech"), granted: micGranted) {
+                Task {
+                    _ = await Permissions.requestMicrophone()
+                    micGranted = Permissions.microphoneAuthorized
+                    if !micGranted { Permissions.openSystemSettings(.microphone) }
+                }
+            }
+            row(title: String(localized: "Accessibility"), subtitle: String(localized: "Inserts text into the app you are using"), granted: axGranted) {
+                Permissions.promptForAccessibility()
+                Permissions.openSystemSettings(.accessibility)
+            }
+        }
+        .onReceive(timer) { _ in
+            micGranted = Permissions.microphoneAuthorized
+            axGranted = Permissions.accessibilityTrusted
+        }
+    }
+
+    private func row(title: String, subtitle: String, granted: Bool, action: @escaping () -> Void) -> some View {
+        HStack {
+            Image(systemName: granted ? "checkmark.circle.fill" : "exclamationmark.circle")
+                .foregroundColor(granted ? .green : .orange)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                Text(subtitle).font(.caption).foregroundColor(.secondary)
+            }
+            Spacer()
+            if !granted { Button("Allow…", action: action) }
+        }
+    }
+}
+
+// MARK: - Insertion
+
+private struct InsertionTab: View {
+    @ObservedObject var state: AppState
+
+    var body: some View {
+        Form {
+            Section {
+                Picker("Insert text", selection: $state.insertMethod) {
                     ForEach(TextInjector.Method.allCases) { method in
                         Text(method.label).tag(method)
                     }
                 }
-                Toggle("Restore clipboard after verified paste", isOn: $state.restoreClipboard)
-                Toggle("Verify inserted text", isOn: $state.verifyInsertedText)
-                Toggle("Show recording overlay", isOn: $state.showOverlay)
-                Toggle("Launch at login", isOn: $state.launchAtLogin)
-            } footer: {
-                Text("Dictation uses the original app and text field. If they change or cannot be checked safely, copy the result from Dictations.")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-                Text("Verification reads only the newly inserted text range through Accessibility, up to 64 KB. It never reads the whole document. Without verification, delivery is unconfirmed and paste keeps the previous clipboard in memory. Check the destination, then use Restore Previous Clipboard in Dictations before another automatic paste. An unconfirmed paste stays on the clipboard after quitting.")
-                    .font(.caption).foregroundColor(.secondary)
+                Caption(String(localized: "Pasting is fastest and works in most apps."))
+                Picker("Reliability", selection: $state.insertionReliability) {
+                    ForEach(InsertionReliability.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                Caption(state.insertionReliability.summary)
+                Toggle("\(SubmitKey.symbol(stoppingWith: state.toggleHotkey)) when stopping sends the message", isOn: $state.submitWithModifier)
+                Caption(String(localized: "Hold it while you stop dictation to press Return after the text is inserted."))
+                Toggle("Voice commands", isOn: $state.voiceCommandsEnabled)
+                ForEach(VoiceCommands.all) { command in
+                    Caption(command.phrases.map { "«\($0)»" }.joined(separator: ", ") + " — " + command.title)
+                }
+                Toggle("Restore my clipboard", isOn: $state.restoreClipboard)
+                Caption(String(localized: "Your previous clipboard comes back after pasting."))
+            }
+            Section {
+                Picker("Dictation window", selection: $state.overlayMode) {
+                    ForEach(OverlayMode.allCases) { Text($0.label).tag($0) }
+                }
+                Caption(String(localized: "Where the recording overlay appears."))
             }
         }
         .formStyle(.grouped)
-        .padding(4)
     }
 }
 
@@ -105,7 +279,6 @@ private struct RecognitionTab: View {
             }
         }
         .formStyle(.grouped)
-        .padding(4)
     }
 
     private var localSection: some View {
@@ -210,15 +383,20 @@ private struct MicrophoneSection: View {
     var body: some View {
         Section {
             Picker("Microphone", selection: $devices.selectedUID) {
-                Text("System Default").tag("")
-                ForEach(devices.snapshot.inputs) { input in Text(input.name).tag(input.uid) }
+                Text("Auto").tag("")
+                ForEach(devices.snapshot.inputs) { input in Text(input.displayName).tag(input.uid) }
                 if !devices.selectedUID.isEmpty, !devices.snapshot.inputs.contains(where: { $0.uid == devices.selectedUID }) {
                     Text("Unavailable microphone").tag(devices.selectedUID)
                 }
             }
             .disabled(state.phase != .idle || state.isTestingMicrophone)
             if let input = devices.currentInput {
-                LabeledContent("Current input", value: input.name)
+                LabeledContent("Current input", value: input.displayName)
+                if devices.autoSubstituted {
+                    Text("The system input is a virtual device, so Auto uses this microphone instead.").font(.caption).foregroundColor(.secondary)
+                } else if input.isVirtual {
+                    Text("Virtual devices often record silence. Choose a physical microphone if recognition comes back empty.").font(.caption).foregroundColor(.orange)
+                }
             } else {
                 Text("The selected microphone is unavailable. Choose an available microphone.")
                     .font(.caption).foregroundColor(.orange)
@@ -258,17 +436,36 @@ private struct ShortcutsTab: View {
         Form {
             Section {
                 HotkeyRow(
-                    title: "Toggle recording",
-                    subtitle: "Press once to start, press again to stop",
+                    title: "Dictation",
+                    subtitle: state.hotkeyMode.summary,
                     hotkey: $state.toggleHotkey,
                     allowClear: false
                 )
+                Picker("Dictation key", selection: $state.hotkeyMode) {
+                    ForEach(HotkeyMode.allCases) { Text($0.title).tag($0) }
+                }
+                Picker("Stop after a pause", selection: $state.autoStopDelay) {
+                    ForEach(AutoStopDelay.allCases) { Text($0.title).tag($0) }
+                }
+                Caption(String(localized: "Ends a recording you started with a tap once you stop speaking. Ignored while you hold the key."))
+                if state.hotkeyMode == .separateKeys {
+                    HotkeyRow(
+                        title: "Push to talk",
+                        subtitle: "Hold to record, release to insert",
+                        hotkey: $state.pushToTalkHotkey,
+                        allowClear: true
+                    )
+                }
                 HotkeyRow(
-                    title: "Push to talk",
-                    subtitle: "Hold to record, release to transcribe",
-                    hotkey: $state.pushToTalkHotkey,
+                    title: "Paste last dictation",
+                    subtitle: "Pastes your latest dictation where the cursor is now",
+                    hotkey: $state.pasteLastHotkey,
                     allowClear: true
                 )
+                if state.pasteLastHotkeyNeedsChoice {
+                    Text("⌥⇧V is already used by another VoiceHelper shortcut. Choose a shortcut for Paste last dictation.")
+                        .font(.caption).foregroundColor(.orange)
+                }
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Cancel dictation")
@@ -293,7 +490,6 @@ private struct ShortcutsTab: View {
             }
         }
         .formStyle(.grouped)
-        .padding(4)
     }
 }
 
@@ -380,84 +576,5 @@ private struct KeyCatcher: NSViewRepresentable {
         }
 
         deinit { detach() }
-    }
-}
-
-// MARK: - Permissions
-
-private struct AboutTab: View {
-    @State private var micGranted = Permissions.microphoneAuthorized
-    @State private var axGranted = Permissions.accessibilityTrusted
-
-    var body: some View {
-        Form {
-            Section {
-                permissionRow(
-                    title: "Microphone",
-                    subtitle: "Required to record your speech",
-                    granted: micGranted
-                ) {
-                    Task {
-                        _ = await Permissions.requestMicrophone()
-                        micGranted = Permissions.microphoneAuthorized
-                        if !micGranted { Permissions.openSystemSettings(.microphone) }
-                    }
-                }
-
-                permissionRow(
-                    title: "Accessibility",
-                    subtitle: "Required to type the transcript into the frontmost app",
-                    granted: axGranted
-                ) {
-                    Permissions.promptForAccessibility()
-                    Permissions.openSystemSettings(.accessibility)
-                }
-            } footer: {
-                Text("After granting Accessibility, restart VoiceHelper so macOS picks up the new permission.")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-            }
-
-            Section {
-                HStack {
-                    Text("VoiceHelper version")
-                    Spacer()
-                    Text(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0")
-                        .foregroundColor(.secondary)
-                }
-                Button("Check permissions again") {
-                    micGranted = Permissions.microphoneAuthorized
-                    axGranted = Permissions.accessibilityTrusted
-                }
-            }
-        }
-        .formStyle(.grouped)
-        .padding(4)
-        .onAppear {
-            micGranted = Permissions.microphoneAuthorized
-            axGranted = Permissions.accessibilityTrusted
-        }
-    }
-
-    private func permissionRow(
-        title: String,
-        subtitle: String,
-        granted: Bool,
-        action: @escaping () -> Void
-    ) -> some View {
-        HStack {
-            Image(systemName: granted ? "checkmark.circle.fill" : "exclamationmark.circle")
-                .foregroundColor(granted ? .green : .orange)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                Text(subtitle)
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-            }
-            Spacer()
-            if !granted {
-                Button("Grant…", action: action)
-            }
-        }
     }
 }
