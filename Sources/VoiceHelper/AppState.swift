@@ -309,10 +309,12 @@ final class AppState: ObservableObject {
 
         startWork = Task { [self] in
             log("start task begin")
+            // Target capture may walk an app's AX tree or place the caret
+            // (Electron recovery); it must never delay the microphone, or the
+            // first words are lost. Insertion waits for it via this task.
+            let capture = captureInsertionTarget
+            let targetCapture = Task { @MainActor in await capture() }
             do {
-                let destination = await captureInsertionTarget()
-                guard !Task.isCancelled, sessionID == id else { return }
-                insertionTarget = destination
                 let micGranted = await requestMicrophone()
                 guard !Task.isCancelled, sessionID == id else { return }
                 log("microphone access: \(micGranted ? "granted" : "denied")")
@@ -379,6 +381,9 @@ final class AppState: ObservableObject {
 
                 try recorder.start()
                 log("audio engine running")
+                let destination = await targetCapture.value
+                guard !Task.isCancelled, sessionID == id else { return }
+                insertionTarget = destination
             } catch {
                 log("start failed: \(error.localizedDescription)")
                 guard sessionID == id, !Task.isCancelled else { return }
