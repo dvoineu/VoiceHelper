@@ -172,6 +172,8 @@ final class AppState: ObservableObject {
     /// Holding the submit modifier (⇧, or ⌃ when the shortcut uses ⇧) while
     /// stopping presses Return after a successful insertion.
     @Published var submitWithModifier = true { didSet { persist(submitWithModifier, "submitWithModifier") } }
+    /// "New line", "new paragraph" and a final "send it" (ru and en).
+    @Published var voiceCommandsEnabled = true { didSet { persist(voiceCommandsEnabled, "voiceCommands") } }
     /// Stop after a pause; toggle recordings only, never while a key is held.
     @Published var autoStopDelay: AutoStopDelay = .off { didSet { persist(autoStopDelay.rawValue, "autoStopAfterSilence") } }
     /// Remaining part of the auto-stop countdown (1 → 0) for the overlay.
@@ -760,7 +762,13 @@ final class AppState: ObservableObject {
         guard !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw SpeechRecognitionFailure.empty }
         try await dictations.save(saved, raw: raw, text: raw, keepAudio: true, needsReview: result.requiresReview, lease: lease)
         try checkSession(operation)
-        let text = try await processText(raw).trimmingCharacters(in: .whitespacesAndNewlines)
+        var text = try await processText(raw).trimmingCharacters(in: .whitespacesAndNewlines)
+        var submit = submit
+        if voiceCommandsEnabled {
+            let commands = VoiceCommands.apply(text)
+            text = commands.text.trimmingCharacters(in: .whitespaces)
+            if commands.submit { submit = insert; log("voice command: send") }
+        }
         try checkSession(operation)
         guard !text.isEmpty else { throw SpeechRecognitionFailure.empty }
         try await dictations.save(saved, raw: raw, text: text, keepAudio: result.requiresReview, needsReview: result.requiresReview, lease: lease)
@@ -1178,6 +1186,7 @@ final class AppState: ObservableObject {
         playSounds = d.bool(forKey: "playSounds")
         if d.object(forKey: "submitWithModifier") != nil { submitWithModifier = d.bool(forKey: "submitWithModifier") }
         autoStopDelay = AutoStopDelay(rawValue: d.double(forKey: "autoStopAfterSilence")) ?? .off
+        if d.object(forKey: "voiceCommands") != nil { voiceCommandsEnabled = d.bool(forKey: "voiceCommands") }
         overlayMode = OverlayMode.migrated(stored: d.string(forKey: "overlayMode"),
                                            legacyShowOverlay: d.object(forKey: "showOverlay") == nil ? nil : d.bool(forKey: "showOverlay"))
         if d.object(forKey: "launchAtLogin") != nil { launchAtLogin = d.bool(forKey: "launchAtLogin") }
