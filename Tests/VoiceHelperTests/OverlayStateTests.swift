@@ -23,6 +23,7 @@ final class OverlayStateTests: XCTestCase {
         XCTAssertEqual(history.values, [0, 0.5, 0.7])
     }
 
+    @MainActor
     func testResultDurationsAndRedOnlyForFailures() {
         XCTAssertEqual(AppState.HUDResult.inserted(words: 3).displayDuration, 0.9)
         XCTAssertEqual(AppState.HUDResult.failure("x").displayDuration, 6)
@@ -32,6 +33,7 @@ final class OverlayStateTests: XCTestCase {
         XCTAssertFalse(AppState.HUDResult.inserted(words: 1).dismissibleByEscape)
     }
 
+    @MainActor
     func testTimerAndWordCount() {
         let start = Date()
         XCTAssertEqual(HUDView.timer(since: start, now: start.addingTimeInterval(7.9)), "0:07")

@@ -82,28 +82,54 @@ final class AppState: ObservableObject {
     @Published var interimText: String = ""
     /// Result shown under the overlay after a dictation ends. One value replaces the
     /// old message-plus-flag pair, so a success can never carry an error style.
+    /// A refused insertion with the recognized text kept for Paste Here / Copy.
+    struct NeedsAction: Equatable {
+        var reason: InsertionReason
+        var text: String
+        var partial = false
+
+        var title: String { partial ? String(localized: "Partly inserted") : reason.overlayTitle }
+        var warning: String? {
+            partial ? String(localized: "Some text may already be in the field. Check it before pasting to avoid duplicates.") : nil
+        }
+        var opensAccessibilitySettings: Bool { reason == .permissionDenied && !partial }
+
+        init(reason: InsertionReason, text: String, partial: Bool = false) {
+            self.reason = reason; self.text = text; self.partial = partial
+        }
+        init?(_ outcome: InsertionOutcome, text: String) {
+            guard outcome.isFailure, let reason = outcome.reason else { return nil }
+            self.init(reason: reason, text: text, partial: outcome.typingProgress != nil)
+        }
+    }
+
     enum HUDResult: Equatable {
         case none
         case inserted(words: Int, submitted: Bool = false)
+        case copied
         case notice(String)
         case failure(String)
+        case needsAction(NeedsAction)
 
         var isFailure: Bool { if case .failure = self { return true }; return false }
+        var needsAction: NeedsAction? { if case .needsAction(let value) = self { return value }; return nil }
         /// Results that wait for the user keep Esc registered so it can close them.
-        var dismissibleByEscape: Bool { isFailure }
+        var dismissibleByEscape: Bool { isFailure || needsAction != nil }
         var message: String {
             switch self {
             case .none: return ""
             case .inserted(let words, let submitted):
                 return submitted ? String(localized: "Inserted and sent") : String(localized: "Inserted · \(words) words")
+            case .copied: return String(localized: "Copied")
             case .notice(let message), .failure(let message): return message
+            case .needsAction(let action): return action.title
             }
         }
         /// How long the result stays; nil keeps it until it is dismissed.
         var displayDuration: TimeInterval? {
             switch self {
-            case .none: return nil
-            case .inserted: return 0.9
+            case .none, .needsAction: return nil
+            case .inserted, .copied: return 0.9
             case .notice: return 2.5
             case .failure: return 6
             }
@@ -630,7 +656,7 @@ final class AppState: ObservableObject {
             try checkSession(operation)
             // An unconfirmed paste is not a warning: the overlay says it is inserted,
             // and the unconfirmed status stays in Dictations history.
-            show(outcome.isFailure ? .failure(outcome.message) : .inserted(words: Self.wordCount(text)))
+            showOutcome(outcome, text: text)
         } else { transient(String(localized: "Text ready in Dictations")) }
         await dictations.finish(saved, insertionRequested: false, lease: lease)
         try checkSession(operation)
@@ -678,8 +704,12 @@ final class AppState: ObservableObject {
 
     /// Pastes a saved dictation into the currently focused field.
     func paste(_ record: SavedDictation) {
-        guard phase == .idle, !isShuttingDown else { transient(String(localized: "Wait for the dictation to finish")); return }
         guard let text = record.bestText else { transient(String(localized: "No dictation to paste")); return }
+        paste(text, recordID: record.id)
+    }
+
+    private func paste(_ text: String, recordID: UUID?) {
+        guard phase == .idle, !isShuttingDown else { transient(String(localized: "Wait for the dictation to finish")); return }
         let operation = UUID()
         let method = insertMethod, restore = restoreClipboard, verify = verifyInsertedText
         sessionID = operation; savedSessionID = nil
@@ -691,9 +721,9 @@ final class AppState: ObservableObject {
                 let target = await captureInsertionTarget()
                 try checkSession(operation)
                 let outcome = try await deliver(text, method: method, restore: restore, target: target, verify: verify, operation: operation)
-                await dictations.recordRepeatPaste(record.id, outcome: outcome)
+                if let recordID { await dictations.recordRepeatPaste(recordID, outcome: outcome) }
                 try checkSession(operation)
-                show(outcome.isFailure ? .failure(outcome.message) : .inserted(words: Self.wordCount(text)))
+                showOutcome(outcome, text: text)
             } catch is CancellationError {
                 guard sessionID == operation else { return }
                 cancelDictation(); return
@@ -706,9 +736,49 @@ final class AppState: ObservableObject {
         }
     }
 
+    // MARK: - Refusal card
+
+    /// A refusal waits as a card with the text; success and unconfirmed pastes
+    /// show the short result. With the overlay hidden a refusal never holds Esc.
+    private func showOutcome(_ outcome: InsertionOutcome, text: String) {
+        if let action = NeedsAction(outcome, text: text) {
+            show(overlayMode == .hidden ? .failure(outcome.message) : .needsAction(action))
+        } else {
+            show(.inserted(words: Self.wordCount(text)))
+        }
+    }
+
+    /// "Paste Here": the focused field now, without re-checking the original.
+    func pasteFromCard() {
+        guard let action = hudResult.needsAction else { return }
+        if action.opensAccessibilitySettings {
+            if systemIntegration { Permissions.openSystemSettings(.accessibility) }
+            dismissHUD(); return
+        }
+        dismissHUD()
+        paste(action.text, recordID: nil)
+    }
+
+    func copyFromCard() {
+        guard let action = hudResult.needsAction else { return }
+        copy(action.text)
+    }
+
+    private func copy(_ text: String) {
+        do {
+            if systemIntegration {
+                let snapshot = try PasteboardSnapshot(pasteboard: .general)
+                try ClipboardWriter.copy(text, to: .general, snapshot: snapshot)
+            }
+            show(.copied)
+        } catch {
+            transient(String(localized: "Could not copy the text. Select it and copy it manually."), isError: true)
+        }
+    }
+
     func copyLastDictation() {
-        guard let record = dictations.latest else { transient(String(localized: "No dictation to copy")); return }
-        Task { await dictations.copyText(record) }
+        guard let text = dictations.latest?.bestText else { transient(String(localized: "No dictation to copy")); return }
+        copy(text)
     }
 
     private static func frontmostApp() -> TargetApp? {

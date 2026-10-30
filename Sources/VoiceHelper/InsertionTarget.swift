@@ -21,6 +21,24 @@ enum InsertionReason: String, Codable, Sendable {
     }
 }
 
+extension InsertionReason {
+    /// One short line for the overlay card; `message` stays the history text.
+    var overlayTitle: String {
+        switch self {
+        case .focusChanged: return String(localized: "Not inserted: the cursor moved")
+        case .permissionDenied: return String(localized: "Not inserted: no Accessibility access")
+        case .secureField: return String(localized: "Not inserted: the field is protected")
+        case .notEditable: return String(localized: "Not inserted: the field is not editable")
+        case .unknownTarget: return String(localized: "Not inserted: no text field found")
+        case .eventCreation: return String(localized: "Not inserted: keyboard input failed")
+        case .clipboardRead: return String(localized: "Not inserted: the clipboard could not be saved")
+        case .clipboardWrite: return String(localized: "Not inserted: the clipboard could not be updated")
+        case .previousPastePending: return String(localized: "Not inserted: a previous paste is unconfirmed")
+        case .cancelled: return String(localized: "Not inserted: cancelled")
+        }
+    }
+}
+
 /// Counts dispatched UTF-16 units, never confirmed characters in the destination.
 struct TypingProgress: Codable, Equatable, Sendable {
     let sentUTF16: Int

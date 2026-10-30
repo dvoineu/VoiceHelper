@@ -225,7 +225,10 @@ struct HUDView: View {
     }
 
     private var isCard: Bool {
-        if case .failure = state.hudResult { return true }
+        switch state.hudResult {
+        case .failure, .needsAction: return true
+        default: break
+        }
         return state.phase == .recording && !state.interimText.isEmpty
     }
 
@@ -233,6 +236,10 @@ struct HUDView: View {
         switch state.hudResult {
         case .failure(let message):
             failureCard(message)
+        case .needsAction(let action):
+            actionCard(action)
+        case .copied:
+            capsule { Image(systemName: "doc.on.doc").foregroundColor(.secondary) } label: { Text("Copied") }
         case .inserted:
             capsule { Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundColor(.green) } label: {
                 Text(state.hudMessage)
@@ -311,6 +318,48 @@ struct HUDView: View {
             Spacer(minLength: 0)
             HUDButton(systemImage: "xmark", label: String(localized: "Close")) { state.dismissHUD() }
         }
+    }
+
+    /// Amber card that keeps the text until the user acts or presses Esc.
+    private func actionCard(_ action: AppState.NeedsAction) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundColor(.orange)
+                Text(action.title).font(.system(size: 12, weight: .semibold))
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                HUDButton(systemImage: "xmark", label: String(localized: "Close")) { state.dismissHUD() }
+            }
+            Text(action.text)
+                .font(.system(size: 12))
+                .foregroundColor(.secondary)
+                .lineLimit(2)
+                .truncationMode(.tail)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if let warning = action.warning {
+                Text(warning).font(.system(size: 11)).foregroundColor(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: 8) {
+                if action.opensAccessibilitySettings {
+                    Button(String(localized: "Open Accessibility Settings")) { state.pasteFromCard() }
+                        .keyboardShortcut(.defaultAction)
+                } else if !action.partial {
+                    Button(pasteHereTitle) { state.pasteFromCard() }
+                        .keyboardShortcut(.defaultAction)
+                }
+                Button(action.partial ? String(localized: "Copy All") : String(localized: "Copy")) { state.copyFromCard() }
+                Spacer(minLength: 0)
+            }
+            .controlSize(.small)
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    private var pasteHereTitle: String {
+        let base = String(localized: "Paste Here")
+        guard let key = state.pasteLastHotkey else { return base }
+        return "\(base) \(key.display)"
     }
 
     nonisolated static func timer(since start: Date, now: Date) -> String {
