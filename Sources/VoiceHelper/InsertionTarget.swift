@@ -75,6 +75,10 @@ struct InsertionTarget: @unchecked Sendable {
     /// the caret itself. Never part of identity comparisons: the same field may
     /// arrive focused on one capture and inferred on another.
     var inferred: Bool = false
+    /// False when the app reports no editable signals (Terminal.app): its AX
+    /// selection follows program output, not the input cursor, so a moved
+    /// selection is no evidence that the insertion point changed.
+    var caretTracked: Bool = true
 
     func sameField(_ other: Self) -> Bool {
         pid == other.pid && bundleID == other.bundleID && fieldIdentifier == other.fieldIdentifier
@@ -181,7 +185,7 @@ private final class AXInsertionProbe: @unchecked Sendable {
                                  window: target.window, selection: selection, editable: target.editable,
                                  secure: target.secure, axWritable: target.axWritable,
                                  fieldIdentifier: target.fieldIdentifier, documentContext: target.documentContext,
-                                 inferred: true))
+                                 inferred: true, caretTracked: target.caretTracked))
         }
     }
     private static func captureSync(pid: pid_t, bundleID: String?, recovery: Bool) -> InsertionDestination {
@@ -200,7 +204,7 @@ private final class AXInsertionProbe: @unchecked Sendable {
             // Chromium-family apps often report no focused element while their
             // tree still marks the real text field as focused.
             return recoverFromTree(pid: pid, bundleID: bundleID, app: app, window: window, document: document,
-                                   allowInference: false, refusal: .unknownTarget)
+                                   allowInference: false, enableAccessibility: recovery, refusal: .unknownTarget)
         }
         _ = AXUIElementSetMessagingTimeout(element, 0.05)
         var actualPID: pid_t = 0
@@ -218,13 +222,14 @@ private final class AXInsertionProbe: @unchecked Sendable {
             return .target(.init(pid: pid, bundleID: bundleID, element: element,
                                  window: window,
                                  selection: selection(element), editable: true, secure: false, axWritable: writable,
-                                 fieldIdentifier: attribute(element, kAXIdentifierAttribute) as? String, documentContext: document))
+                                 fieldIdentifier: attribute(element, kAXIdentifierAttribute) as? String, documentContext: document,
+                                 caretTracked: editable))
         }
         // Focus sits on a container (Chromium web areas). Recover another
         // field only when the container is not an editing surface itself, so
         // a focused editor with an unexposed caret is never retargeted.
         return recoverFromTree(pid: pid, bundleID: bundleID, app: app, window: window, document: document,
-                               allowInference: recovery && !editable, refusal: .notEditable)
+                               allowInference: recovery && !editable, enableAccessibility: recovery, refusal: .notEditable)
     }
     private struct RecoveredField {
         let element: AXUIElement
@@ -236,7 +241,8 @@ private final class AXInsertionProbe: @unchecked Sendable {
     /// caller allows inference and the tree was read completely.
     private static func recoverFromTree(pid: pid_t, bundleID: String?, app: AXUIElement,
                                         window: AXUIElement?, document: String?,
-                                        allowInference: Bool, refusal: InsertionReason) -> InsertionDestination {
+                                        allowInference: Bool, enableAccessibility: Bool,
+                                        refusal: InsertionReason) -> InsertionDestination {
         func collect() -> (focusedFields: [RecoveredField], inferable: [RecoveredField], incomplete: Bool) {
             var focusedFields: [RecoveredField] = [], inferable: [RecoveredField] = []
             var incomplete = false, scanned = 0
@@ -265,9 +271,10 @@ private final class AXInsertionProbe: @unchecked Sendable {
             return (focusedFields, inferable, incomplete)
         }
         var (focusedFields, inferable, incomplete) = collect()
-        if focusedFields.isEmpty, inferable.isEmpty {
+        if enableAccessibility, focusedFields.isEmpty, inferable.isEmpty {
             // VS Code-family editors keep their AX tree off until an
-            // accessibility client announces itself.
+            // accessibility client announces itself. Only the initial capture
+            // pays for this: strict re-validation runs before every typed chunk.
             _ = AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)
             usleep(500_000)
             (focusedFields, inferable, incomplete) = collect()

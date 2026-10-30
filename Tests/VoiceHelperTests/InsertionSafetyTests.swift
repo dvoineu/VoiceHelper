@@ -132,15 +132,42 @@ final class InsertionSafetyTests: XCTestCase {
     }
 
     @MainActor
-    func testRestoreOffStillBlocksOverlappingUnconfirmedPastes() async throws {
+    func testUnconfirmedPastesChainAndKeepTheOriginalClipboard() async throws {
         let f = InsertionFixture(writable: false)
         let first = try await TextInjector.insert("first", method: .paste, restoreClipboard: false, target: .target(f.target()), verify: true,
             client: f.client, pasteboard: f.board, clipboard: f.owner)
         XCTAssertEqual(first, .attemptedUnverified)
         let second = try await TextInjector.insert("second", method: .paste, restoreClipboard: false, target: .target(f.target()), verify: true,
             client: f.client, pasteboard: f.board, clipboard: f.owner)
-        XCTAssertEqual(second, .requiresManualCopy(.previousPastePending))
-        XCTAssertEqual(f.board.string(forType: .string), "first"); XCTAssertEqual(f.pastes, 1)
+        XCTAssertEqual(second, .attemptedUnverified)
+        XCTAssertEqual(f.board.string(forType: .string), "second"); XCTAssertEqual(f.pastes, 2)
+        XCTAssertTrue(f.owner.restorePending())
+        XCTAssertEqual(f.board.string(forType: .string), "original")
+    }
+
+    @MainActor
+    func testPendingPasteOnAnotherPasteboardStillBlocks() async throws {
+        let f = InsertionFixture(writable: false), other = NSPasteboard.withUniqueName(); defer { other.releaseGlobally() }
+        other.setString("other", forType: .string)
+        _ = try await f.insert("first")
+        let blocked = try await TextInjector.insert("second", method: .paste, restoreClipboard: true, target: .target(f.target()),
+            client: f.client, pasteboard: other, clipboard: f.owner)
+        XCTAssertEqual(blocked, .requiresManualCopy(.previousPastePending)); XCTAssertEqual(f.pastes, 1)
+    }
+
+    @MainActor
+    func testTerminalSelectionDriftDoesNotRefuseTheSameField() async throws {
+        let f = InsertionFixture(writable: false)
+        var original = f.target(); original.caretTracked = false
+        var drifted = f.target(range: NSRange(location: 40, length: 0)); drifted.caretTracked = false
+        f.current = .target(drifted); f.verified = true
+        let outcome = try await TextInjector.insert("ls", method: .paste, restoreClipboard: true, target: .target(original), verify: true,
+            client: f.client, pasteboard: f.board, clipboard: f.owner)
+        XCTAssertEqual(outcome, .attemptedUnverified); XCTAssertEqual(f.pastes, 1); XCTAssertEqual(f.reads, 0)
+        f.current = .target(f.target(element: AXUIElementCreateApplication(20)))
+        let moved = try await TextInjector.insert("ls", method: .paste, restoreClipboard: true, target: .target(original),
+            client: f.client, pasteboard: f.board, clipboard: f.owner)
+        XCTAssertEqual(moved, .requiresManualCopy(.focusChanged)); XCTAssertEqual(f.pastes, 1)
     }
     @MainActor
     func testChangedAppFieldAndCaretNeverReceiveTextOrClipboard() async throws {
@@ -209,8 +236,8 @@ final class InsertionSafetyTests: XCTestCase {
         try await Task.sleep(nanoseconds: 850_000_000)
         XCTAssertEqual(f.board.string(forType: .string), "delayed text", "No 750ms early restoration")
         XCTAssertTrue(f.owner.hasPending)
-        let blocked = try await f.insert("second transcript", verify: true)
-        XCTAssertEqual(blocked, .requiresManualCopy(.previousPastePending)); XCTAssertEqual(f.pastes, 1)
+        let chained = try await f.insert("second transcript", verify: true)
+        XCTAssertEqual(chained, .attemptedUnverified); XCTAssertEqual(f.pastes, 2)
         f.board.clearContents(); f.board.setString("new user copy", forType: .string)
         f.owner.restorePending()
         XCTAssertEqual(f.board.string(forType: .string), "new user copy")
