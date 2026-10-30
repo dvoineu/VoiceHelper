@@ -77,7 +77,13 @@ final class AppState: ObservableObject {
 
     // MARK: Published state
 
-    @Published var phase: Phase = .idle { didSet { if phase != oldValue { phaseChangedAt = Date() }; syncCancelHotkey() } }
+    @Published var phase: Phase = .idle {
+        didSet {
+            if phase != oldValue { phaseChangedAt = Date() }
+            if phase != .recording { autoStop = nil; if autoStopProgress != nil { autoStopProgress = nil } }
+            syncCancelHotkey()
+        }
+    }
     private(set) var phaseChangedAt = Date()
     /// Latest input level; the overlay draws from `levels`, so this is not published.
     var level: Float = 0
@@ -166,6 +172,12 @@ final class AppState: ObservableObject {
     /// Holding the submit modifier (⇧, or ⌃ when the shortcut uses ⇧) while
     /// stopping presses Return after a successful insertion.
     @Published var submitWithModifier = true { didSet { persist(submitWithModifier, "submitWithModifier") } }
+    /// Stop after a pause; toggle recordings only, never while a key is held.
+    @Published var autoStopDelay: AutoStopDelay = .off { didSet { persist(autoStopDelay.rawValue, "autoStopAfterSilence") } }
+    /// Remaining part of the auto-stop countdown (1 → 0) for the overlay.
+    @Published private(set) var autoStopProgress: Double?
+    private var autoStop: SilenceAutoStop?
+    private var startedByPushToTalk = false
     /// True while recording and the submit modifier is held: the overlay shows "↩ send".
     @Published private(set) var submitArmed = false
     private var submitPoll: Timer?
@@ -444,7 +456,9 @@ final class AppState: ObservableObject {
     }
 
     func handlePTTPressed() {
-        if phase == .idle { startDictation() }
+        guard phase == .idle else { return }
+        startDictation()
+        startedByPushToTalk = true; autoStop = nil
     }
 
     func handlePTTReleased() {
@@ -477,6 +491,8 @@ final class AppState: ObservableObject {
         phase = .recording
         startSubmitPolling(stopKey: toggleHotkey)
         recordingStartedAt = Date()
+        startedByPushToTalk = false
+        autoStop = autoStopDelay == .off ? nil : SilenceAutoStop(silence: autoStopDelay.rawValue)
         level = 0
         levels.reset()
         interimText = ""
@@ -528,6 +544,7 @@ final class AppState: ObservableObject {
                         guard let self, self.sessionID == id else { return }
                         self.level = value
                         self.levels.push(value)
+                        self.feedAutoStop(value)
                     }
                 }
                 recorder.onInterruption = { [weak self] reason in
@@ -1000,6 +1017,27 @@ final class AppState: ObservableObject {
         return try await stream.finish()
     }
 
+    // MARK: - Auto-stop
+
+    private func feedAutoStop(_ value: Float) {
+        guard phase == .recording, var detector = autoStop else { return }
+        let now = Date()
+        // Holding the dictation key means the user decides when to stop.
+        if startedByPushToTalk || pressAndHold.keyDown {
+            if autoStopProgress != nil { autoStopProgress = nil }
+            return
+        }
+        let decision = detector.feed(value, at: now.timeIntervalSince(recordingStartedAt))
+        autoStop = detector
+        switch decision {
+        case .listening: if autoStopProgress != nil { autoStopProgress = nil }
+        case .countdown(let remaining): autoStopProgress = remaining
+        case .stop:
+            log("auto-stop after \(autoStopDelay.rawValue)s pause")
+            finishDictation()
+        }
+    }
+
     // MARK: - HUD helpers
 
     /// Names the microphone at the start of a recording only when it is not
@@ -1139,6 +1177,7 @@ final class AppState: ObservableObject {
         insertionReliability = InsertionReliability.migrated(stored: d.string(forKey: "insertionReliability"), legacyVerify: verifyInsertedText)
         playSounds = d.bool(forKey: "playSounds")
         if d.object(forKey: "submitWithModifier") != nil { submitWithModifier = d.bool(forKey: "submitWithModifier") }
+        autoStopDelay = AutoStopDelay(rawValue: d.double(forKey: "autoStopAfterSilence")) ?? .off
         overlayMode = OverlayMode.migrated(stored: d.string(forKey: "overlayMode"),
                                            legacyShowOverlay: d.object(forKey: "showOverlay") == nil ? nil : d.bool(forKey: "showOverlay"))
         if d.object(forKey: "launchAtLogin") != nil { launchAtLogin = d.bool(forKey: "launchAtLogin") }

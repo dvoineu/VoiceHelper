@@ -289,6 +289,14 @@ struct HUDView: View {
             if !state.recordingHint.isEmpty, !interaction.hovering {
                 Text(state.recordingHint).font(.system(size: 11)).foregroundColor(.secondary).lineLimit(1)
             }
+            if let remaining = state.autoStopProgress {
+                // Shrinks during the last 0.7 s before an auto-stop; speech resets it.
+                Circle().trim(from: 0, to: remaining)
+                    .stroke(Color.secondary, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                    .frame(width: 12, height: 12)
+                    .accessibilityLabel(Text("Stopping after the pause"))
+            }
             if state.submitArmed {
                 Text("↩ send").font(.system(size: 11, weight: .medium)).foregroundColor(.secondary)
             }

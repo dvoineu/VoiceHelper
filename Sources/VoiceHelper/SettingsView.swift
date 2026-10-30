@@ -440,6 +440,10 @@ private struct ShortcutsTab: View {
                 Picker("Dictation key", selection: $state.hotkeyMode) {
                     ForEach(HotkeyMode.allCases) { Text($0.title).tag($0) }
                 }
+                Picker("Stop after a pause", selection: $state.autoStopDelay) {
+                    ForEach(AutoStopDelay.allCases) { Text($0.title).tag($0) }
+                }
+                Caption(String(localized: "Ends a recording you started with a tap once you stop speaking. Ignored while you hold the key."))
                 if state.hotkeyMode == .separateKeys {
                     HotkeyRow(
                         title: "Push to talk",
