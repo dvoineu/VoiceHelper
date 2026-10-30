@@ -1,0 +1,133 @@
+import CoreGraphics
+import Foundation
+
+/// Where the dictation overlay appears. Replaces the old `showOverlay` switch.
+enum OverlayMode: String, CaseIterable, Identifiable, Sendable {
+    case nearText, bottom, hidden
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .nearText: return String(localized: "Near text")
+        case .bottom: return String(localized: "Bottom of screen")
+        case .hidden: return String(localized: "Hidden")
+        }
+    }
+
+    /// A stored mode wins; otherwise the legacy `showOverlay = false` means hidden.
+    static func migrated(stored: String?, legacyShowOverlay: Bool?) -> OverlayMode {
+        if let stored, let mode = OverlayMode(rawValue: stored) { return mode }
+        return legacyShowOverlay == false ? .hidden : .nearText
+    }
+}
+
+struct OverlayScreen: Equatable, Sendable {
+    var frame: CGRect
+    var visibleFrame: CGRect
+}
+
+/// What the overlay is placed against. All rects are AppKit coordinates
+/// (origin at the bottom left of the primary screen).
+enum OverlayAnchor: Equatable, Sendable {
+    case caret(CGRect)
+    case field(CGRect)
+    /// The bottom of a screen: the one holding `near`, or the fallback screen.
+    case screen(near: CGRect?)
+
+    var name: String {
+        switch self {
+        case .caret: return "caret"
+        case .field: return "field"
+        case .screen: return "screen"
+        }
+    }
+}
+
+/// Pure placement rules: computed once per dictation, never from the pointer.
+enum OverlayPlacement {
+    static let lineGap: CGFloat = 8
+    static let caretLead: CGFloat = 14
+    static let edgeInset: CGFloat = 16
+    static let dockClearance: CGFloat = 80
+    static let maxCaretSide: CGFloat = 200
+    static let tallField: CGFloat = 120
+    /// A target captured this fast is shown at the caret without a move.
+    static let directPlacementWindow: TimeInterval = 0.15
+
+    /// AX reports rects from the top left of the primary screen; AppKit from its
+    /// bottom left. `primaryHeight` is the primary screen's frame height.
+    static func appKitRect(fromAX rect: CGRect, primaryHeight: CGFloat) -> CGRect {
+        CGRect(x: rect.minX, y: primaryHeight - rect.minY - rect.height, width: rect.width, height: rect.height)
+    }
+
+    static func plausibleCaret(_ rect: CGRect, screens: [OverlayScreen]) -> Bool {
+        guard [rect.minX, rect.minY, rect.width, rect.height].allSatisfy(\.isFinite) else { return false }
+        guard rect.height > 0, rect.width >= 0, rect.width <= maxCaretSide, rect.height <= maxCaretSide else { return false }
+        let point = CGPoint(x: rect.minX, y: rect.midY)
+        return screens.contains { $0.frame.contains(point) }
+    }
+
+    static func plausibleField(_ rect: CGRect, screens: [OverlayScreen]) -> Bool {
+        guard [rect.minX, rect.minY, rect.width, rect.height].allSatisfy(\.isFinite) else { return false }
+        guard rect.width > 0, rect.height > 0 else { return false }
+        return screens.contains { $0.frame.intersects(rect) }
+    }
+
+    /// Caret → focused field → screen. Inputs are raw AX rects.
+    static func anchor(caretAX: CGRect?, fieldAX: CGRect?, screens: [OverlayScreen]) -> OverlayAnchor {
+        guard let primary = screens.first else { return .screen(near: nil) }
+        let height = primary.frame.maxY
+        let caret = caretAX.map { appKitRect(fromAX: $0, primaryHeight: height) }
+        let field = fieldAX.map { appKitRect(fromAX: $0, primaryHeight: height) }
+        if let caret, plausibleCaret(caret, screens: screens) { return .caret(caret) }
+        if let field, plausibleField(field, screens: screens) { return .field(field) }
+        return .screen(near: field ?? caret)
+    }
+
+    static func screen(containing rect: CGRect?, screens: [OverlayScreen], fallback: OverlayScreen?) -> OverlayScreen? {
+        if let rect {
+            let center = CGPoint(x: rect.midX, y: rect.midY)
+            if let hit = screens.first(where: { $0.frame.contains(center) }) { return hit }
+            if let hit = screens.first(where: { $0.frame.intersects(rect) }) { return hit }
+        }
+        return fallback ?? screens.first
+    }
+
+    /// The panel's top-left corner (AppKit: x, maxY). The overlay keeps this
+    /// corner when it changes size.
+    static func topLeft(for anchor: OverlayAnchor, size: CGSize, screens: [OverlayScreen],
+                        fallback: OverlayScreen?) -> CGPoint {
+        let line: CGRect
+        let lead: CGFloat
+        switch anchor {
+        case .caret(let rect):
+            line = rect; lead = caretLead
+        case .field(let rect):
+            guard rect.height <= tallField else {
+                // A large editor: sit inside its visible bottom edge.
+                guard let screen = screen(containing: rect, screens: screens, fallback: fallback) else { return .zero }
+                let visible = screen.visibleFrame
+                let bottom = max(rect.minY, visible.minY) + lineGap
+                return CGPoint(x: clampX(rect.minX + lineGap, width: size.width, in: visible),
+                               y: min(bottom + size.height, visible.maxY))
+            }
+            line = rect; lead = 0
+        case .screen(let near):
+            guard let screen = screen(containing: near, screens: screens, fallback: fallback) else { return .zero }
+            let visible = screen.visibleFrame
+            return CGPoint(x: clampX(visible.midX - size.width / 2, width: size.width, in: visible),
+                           y: visible.minY + dockClearance + size.height)
+        }
+        guard let screen = screen(containing: line, screens: screens, fallback: fallback) else { return .zero }
+        let visible = screen.visibleFrame
+        var top = line.minY - lineGap
+        if top - size.height < visible.minY { top = line.maxY + lineGap + size.height }
+        top = min(top, visible.maxY)
+        return CGPoint(x: clampX(line.minX - lead, width: size.width, in: visible), y: top)
+    }
+
+    static func clampX(_ x: CGFloat, width: CGFloat, in visible: CGRect) -> CGFloat {
+        let low = visible.minX + edgeInset
+        let high = visible.maxX - edgeInset - width
+        return high < low ? low : min(max(x, low), high)
+    }
+}

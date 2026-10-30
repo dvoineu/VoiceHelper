@@ -100,6 +100,16 @@ enum InsertionDestination: Sendable {
     case target(InsertionTarget), manual(InsertionReason)
 }
 
+/// Raw AX rects (top-left origin) for placing the overlay near the text.
+struct OverlayRects: Sendable {
+    var caret: CGRect?
+    var field: CGRect?
+}
+
+extension InsertionTarget {
+    func overlayRects() async -> OverlayRects { await AXInsertionProbe.shared.overlayRects(self) }
+}
+
 /// Pure target-choice rules for recovery walks; the probe supplies the counts.
 /// A focused field always wins; without focus only a single candidate may be
 /// inferred, and only the caller decides whether inference is allowed at all.
@@ -360,6 +370,38 @@ private final class AXInsertionProbe: @unchecked Sendable {
         let error = AXUIElementCopyAttributeValue(element, kAXChildrenAttribute as CFString, &value)
         guard error == .success, let list = value as? [AXUIElement] else { return (error, []) }
         return (.success, list)
+    }
+    /// Overlay placement only: reads the caret and field rects, never changes
+    /// focus, selection or AX settings in the target app.
+    func overlayRects(_ target: InsertionTarget) async -> OverlayRects {
+        await run {
+            _ = AXUIElementSetMessagingTimeout(target.element, 0.05)
+            return OverlayRects(caret: Self.caretBounds(target), field: Self.frame(target.element))
+        }
+    }
+    private static func caretBounds(_ target: InsertionTarget) -> CGRect? {
+        guard let current = selection(target.element) ?? target.selection else { return nil }
+        var ranges = [CFRange(location: current.location, length: current.length)]
+        if current.length == 0, current.location > 0 { ranges.append(CFRange(location: current.location - 1, length: 1)) }
+        for var range in ranges {
+            guard let value = AXValueCreate(.cfRange, &range) else { continue }
+            var raw: CFTypeRef?
+            guard AXUIElementCopyParameterizedAttributeValue(target.element, kAXBoundsForRangeParameterizedAttribute as CFString, value, &raw) == .success,
+                  let raw, CFGetTypeID(raw) == AXValueGetTypeID() else { continue }
+            var rect = CGRect.zero
+            guard AXValueGetValue(raw as! AXValue, .cgRect, &rect), rect.height > 0 else { continue }
+            // The previous character's box: the caret sits on its trailing edge.
+            if current.length == 0, range.length == 1 { rect = CGRect(x: rect.maxX, y: rect.minY, width: 0, height: rect.height) }
+            return rect
+        }
+        return nil
+    }
+    private static func frame(_ element: AXUIElement) -> CGRect? {
+        guard let position = attribute(element, kAXPositionAttribute), CFGetTypeID(position) == AXValueGetTypeID(),
+              let size = attribute(element, kAXSizeAttribute), CFGetTypeID(size) == AXValueGetTypeID() else { return nil }
+        var point = CGPoint.zero, extent = CGSize.zero
+        guard AXValueGetValue(position as! AXValue, .cgPoint, &point), AXValueGetValue(size as! AXValue, .cgSize, &extent) else { return nil }
+        return CGRect(origin: point, size: extent)
     }
     func replace(_ target: InsertionTarget, text: String, lease: SessionLease) async -> Bool {
         await run {

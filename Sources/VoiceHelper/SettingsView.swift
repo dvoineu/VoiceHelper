@@ -56,7 +56,9 @@ private struct GeneralTab: View {
                 }
                 Toggle("Restore clipboard after verified paste", isOn: $state.restoreClipboard)
                 Toggle("Verify inserted text", isOn: $state.verifyInsertedText)
-                Toggle("Show recording overlay", isOn: $state.showOverlay)
+                Picker("Dictation window", selection: $state.overlayMode) {
+                    ForEach(OverlayMode.allCases) { Text($0.label).tag($0) }
+                }
                 Toggle("Launch at login", isOn: $state.launchAtLogin)
             } footer: {
                 Text("Dictation uses the original app and text field. If they change or cannot be checked safely, copy the result from Dictations.")

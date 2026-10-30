@@ -107,7 +107,7 @@ final class AppState: ObservableObject {
     @Published var verifyInsertedText = false {
         didSet { persist(verifyInsertedText, "verifyInsertedText"); if !verifyInsertedText { verificationLease?.cancel() } }
     }
-    @Published var showOverlay = true { didSet { persist(showOverlay, "showOverlay") } }
+    @Published var overlayMode: OverlayMode = .nearText { didSet { persist(overlayMode.rawValue, "overlayMode") } }
     @Published var launchAtLogin = false { didSet { persist(launchAtLogin, "launchAtLogin"); applyLoginItem() } }
 
     @Published var toggleHotkey: Hotkey? = Hotkey.toggleDefault {
@@ -188,7 +188,7 @@ final class AppState: ObservableObject {
         let policy = DictationRetention(rawValue: UserDefaults.standard.string(forKey: "dictationRetention") ?? "off") ?? .off
         dictations = DictationLibrary(store: sessionStore ?? (systemIntegration ? .standard(retention: policy) : nil), persistSettings: systemIntegration)
         if systemIntegration { load() }
-        else { showOverlay = false }
+        else { overlayMode = .hidden }
 
         suppressPersist = false
         self.audioDevices.onInterruption = { [weak self] reason in self?.audioInterrupted(reason) }
@@ -201,7 +201,7 @@ final class AppState: ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _, _, _ in
                 guard let self else { return }
-                if self.isHUDVisible && self.showOverlay {
+                if self.isHUDVisible && self.overlayMode != .hidden {
                     HUDPanel.shared.show()
                 } else {
                     HUDPanel.shared.hide()
@@ -209,10 +209,10 @@ final class AppState: ObservableObject {
             }
             .store(in: &cancellables)
 
-        $showOverlay
+        $overlayMode
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] visible in
-                if !visible { HUDPanel.shared.hide() }
+            .sink { [weak self] mode in
+                if mode == .hidden { HUDPanel.shared.hide() }
                 else if self?.isHUDVisible == true { HUDPanel.shared.show() }
             }
             .store(in: &cancellables)
@@ -316,6 +316,8 @@ final class AppState: ObservableObject {
         let streamConfig = DeepgramStream.Config(apiKey: deepgramKey, model: deepgramModel, language: selectedLanguage,
             baseURL: UserDefaults.standard.string(forKey: "deepgramBaseURL"))
         log("recording started (provider: \(provider.rawValue))")
+        let overlay = overlayMode
+        if systemIntegration { HUDPanel.shared.beginSession(mode: overlay) }
         phase = .recording
         if systemIntegration { HotkeyManager.shared.setCancelEnabled(true) }
         recordingStartedAt = Date()
@@ -329,7 +331,13 @@ final class AppState: ObservableObject {
             // (Electron recovery); it must never delay the microphone, or the
             // first words are lost. Insertion waits for it via this task.
             let capture = captureInsertionTarget
-            let targetCapture = Task { @MainActor in await capture() }
+            let targetCapture = Task { @MainActor in
+                let destination = await capture()
+                if self.systemIntegration, overlay == .nearText, self.sessionID == id {
+                    await self.placeOverlay(near: destination, session: id)
+                }
+                return destination
+            }
             do {
                 let micGranted = await requestMicrophone()
                 guard !Task.isCancelled, sessionID == id else { return }
@@ -749,6 +757,18 @@ final class AppState: ObservableObject {
         }
     }
 
+    /// Reads the caret/field rects once; the overlay never follows the pointer.
+    private func placeOverlay(near destination: InsertionDestination, session id: UUID) async {
+        var anchor = OverlayAnchor.screen(near: nil)
+        if case .target(let target) = destination {
+            let rects = await target.overlayRects()
+            let screens = NSScreen.screens.map { OverlayScreen(frame: $0.frame, visibleFrame: $0.visibleFrame) }
+            anchor = OverlayPlacement.anchor(caretAX: rects.caret, fieldAX: rects.field, screens: screens)
+        }
+        guard sessionID == id else { return }
+        HUDPanel.shared.setAnchor(anchor)
+    }
+
     var isHUDVisible: Bool {
         phase != .idle || hudResult != .none
     }
@@ -786,7 +806,8 @@ final class AppState: ObservableObject {
         }
         if d.object(forKey: "restoreClipboard") != nil { restoreClipboard = d.bool(forKey: "restoreClipboard") }
         verifyInsertedText = d.bool(forKey: "verifyInsertedText")
-        if d.object(forKey: "showOverlay") != nil { showOverlay = d.bool(forKey: "showOverlay") }
+        overlayMode = OverlayMode.migrated(stored: d.string(forKey: "overlayMode"),
+                                           legacyShowOverlay: d.object(forKey: "showOverlay") == nil ? nil : d.bool(forKey: "showOverlay"))
         if d.object(forKey: "launchAtLogin") != nil { launchAtLogin = d.bool(forKey: "launchAtLogin") }
         if let value = d.string(forKey: "localModelID") { localModelID = value }
         if let value = d.string(forKey: "openAIBaseURL") { openAIBaseURL = value }

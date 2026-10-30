@@ -1,15 +1,20 @@
 import AppKit
 import SwiftUI
 
-/// Floating recording pill shown near the caret while dictating:
-/// mic state, waveform level, timer and live interim text (Deepgram).
+/// Floating dictation overlay. Its position is chosen once per dictation —
+/// caret, then focused field, then the bottom of the screen — and never
+/// follows the pointer. Size changes keep the top-left corner in place.
 @MainActor
 final class HUDPanel {
     static let shared = HUDPanel()
 
     private let panel: NSPanel
-    private var monitor: Any?
     private var isShown = false
+    private var revealed = false
+    private var awaitingAnchor = false
+    private var anchor: OverlayAnchor = .screen(near: nil)
+    private var topLeft: CGPoint?
+    private var revealWork: DispatchWorkItem?
 
     private init() {
         panel = NSPanel(
@@ -31,61 +36,113 @@ final class HUDPanel {
         let host = NSHostingView(rootView: HUDView())
         host.frame = NSRect(x: 0, y: 0, width: 380, height: 72)
         panel.contentView = host
+    }
 
-        monitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDown]) { [weak self] _ in
-            self?.reposition()
-        }
+    static var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+
+    /// A new dictation: forget the last position. Near-text mode waits briefly
+    /// for the target so a fast capture shows the overlay at the caret at once.
+    func beginSession(mode: OverlayMode) {
+        anchor = .screen(near: nil)
+        topLeft = nil
+        awaitingAnchor = mode == .nearText
+        if revealed { place(animated: false) }
+    }
+
+    /// Called once per dictation when the target's rects are known.
+    func setAnchor(_ next: OverlayAnchor) {
+        guard awaitingAnchor else { return }
+        awaitingAnchor = false
+        anchor = next
+        trace("overlay anchor: \(next.name)")
+        if revealed { place(animated: !Self.reduceMotion) }
+        else if isShown { revealWork?.cancel(); reveal() }
     }
 
     func show() {
-        guard !isShown else {
-            reposition()
-            return
-        }
+        guard !isShown else { return }
         isShown = true
-        reposition()
-        panel.alphaValue = 0
-        panel.orderFrontRegardless()
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.18
-            panel.animator().alphaValue = 1
+        if awaitingAnchor {
+            let work = DispatchWorkItem { [weak self] in self?.reveal() }
+            revealWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + OverlayPlacement.directPlacementWindow, execute: work)
+        } else {
+            reveal()
         }
     }
 
     func hide() {
+        revealWork?.cancel(); revealWork = nil
         guard isShown else { return }
         isShown = false
+        guard revealed else { return }
+        revealed = false
         NSAnimationContext.runAnimationGroup({ context in
-            context.duration = 0.22
+            context.duration = Self.reduceMotion ? 0 : 0.2
             panel.animator().alphaValue = 0
         }, completionHandler: { [weak self] in
             guard let self else { return }
             DispatchQueue.main.async { [self] in
                 guard !self.isShown else { return }
                 self.panel.orderOut(nil)
+                self.topLeft = nil
+                self.anchor = .screen(near: nil)
             }
         })
     }
 
-    /// Follows the mouse caret — the overlay sits right above where the text lands.
-    private func reposition() {
-        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) })
-            ?? NSScreen.main else { return }
-
-        let mouse = NSEvent.mouseLocation
-        let size = panel.frame.size
-        let margin: CGFloat = 24
-
-        var x = mouse.x - size.width / 2
-        x = max(screen.visibleFrame.minX + margin, min(x, screen.visibleFrame.maxX - size.width - margin))
-
-        // Prefer above the caret; flip below when close to the menu bar.
-        var y = mouse.y + 64
-        if y + size.height > screen.visibleFrame.maxY - margin {
-            y = mouse.y - size.height - 40
+    /// Keeps the top-left corner and moves only the bottom and right edges.
+    func resize(to size: CGSize) {
+        guard size.width > 0, size.height > 0, panel.frame.size != size else { return }
+        let corner = topLeft ?? CGPoint(x: panel.frame.minX, y: panel.frame.maxY)
+        var frame = NSRect(x: corner.x, y: corner.y - size.height, width: size.width, height: size.height)
+        if let screen = screenFor(frame) {
+            frame.origin.x = OverlayPlacement.clampX(frame.minX, width: size.width, in: screen.visibleFrame)
         }
+        panel.contentView?.frame = NSRect(origin: .zero, size: size)
+        guard revealed, !Self.reduceMotion else { panel.setFrame(frame, display: true); return }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.2
+            panel.animator().setFrame(frame, display: true)
+        }
+    }
 
-        panel.setFrameOrigin(NSPoint(x: x, y: y))
+    private func reveal() {
+        revealWork = nil
+        guard isShown, !revealed else { return }
+        awaitingAnchor = false
+        revealed = true
+        place(animated: false)
+        panel.alphaValue = 0
+        panel.orderFrontRegardless()
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = Self.reduceMotion ? 0 : 0.15
+            panel.animator().alphaValue = 1
+        }
+    }
+
+    private func place(animated: Bool) {
+        let screens = NSScreen.screens.map { OverlayScreen(frame: $0.frame, visibleFrame: $0.visibleFrame) }
+        let pointer = NSEvent.mouseLocation
+        let fallback = NSScreen.screens.first { $0.frame.contains(pointer) }
+            .map { OverlayScreen(frame: $0.frame, visibleFrame: $0.visibleFrame) }
+        let size = panel.frame.size
+        let corner = OverlayPlacement.topLeft(for: anchor, size: size, screens: screens, fallback: fallback)
+        topLeft = corner
+        let origin = NSPoint(x: corner.x, y: corner.y - size.height)
+        guard animated else { panel.setFrameOrigin(origin); return }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.15
+            panel.animator().setFrameOrigin(origin)
+        }
+    }
+
+    private func screenFor(_ frame: NSRect) -> NSScreen? {
+        NSScreen.screens.first { $0.frame.contains(NSPoint(x: frame.midX, y: frame.midY)) } ?? NSScreen.screens.first { $0.frame.intersects(frame) }
+    }
+
+    private func trace(_ message: String) {
+        if ProcessInfo.processInfo.environment["VH_INSERTION_TRACE"] == "1" { log(message) }
     }
 }
 
