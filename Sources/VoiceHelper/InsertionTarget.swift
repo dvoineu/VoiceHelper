@@ -47,6 +47,14 @@ enum InsertionOutcome: Equatable, Sendable {
     var typingProgress: TypingProgress? {
         if case .typingInterrupted(let progress, _) = self { return progress }; return nil
     }
+    /// Only a delivered-or-attempted paste counts as success. Everything that needs
+    /// the user to copy the text is a failure, whatever its wording.
+    var isFailure: Bool {
+        switch self {
+        case .inserted, .attemptedUnverified: return false
+        case .requiresManualCopy, .failed, .typingInterrupted: return true
+        }
+    }
     var message: String {
         switch self {
         case .inserted: return String(localized: "Text inserted")
