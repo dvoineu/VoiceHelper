@@ -74,27 +74,43 @@ final class AppState: ObservableObject {
 
     // MARK: Published state
 
-    @Published var phase: Phase = .idle
-    @Published var level: Float = 0
+    @Published var phase: Phase = .idle { didSet { if phase != oldValue { phaseChangedAt = Date() }; syncCancelHotkey() } }
+    private(set) var phaseChangedAt = Date()
+    /// Latest input level; the overlay draws from `levels`, so this is not published.
+    var level: Float = 0
+    let levels = LevelHistory()
     @Published var interimText: String = ""
     /// Result shown under the overlay after a dictation ends. One value replaces the
     /// old message-plus-flag pair, so a success can never carry an error style.
     enum HUDResult: Equatable {
         case none
-        case inserted
+        case inserted(words: Int, submitted: Bool = false)
         case notice(String)
         case failure(String)
 
         var isFailure: Bool { if case .failure = self { return true }; return false }
-    }
-    @Published var hudResult: HUDResult = .none
-    var hudMessage: String {
-        switch hudResult {
-        case .none: return ""
-        case .inserted: return String(localized: "Text inserted")
-        case .notice(let message), .failure(let message): return message
+        /// Results that wait for the user keep Esc registered so it can close them.
+        var dismissibleByEscape: Bool { isFailure }
+        var message: String {
+            switch self {
+            case .none: return ""
+            case .inserted(let words, let submitted):
+                return submitted ? String(localized: "Inserted and sent") : String(localized: "Inserted · \(words) words")
+            case .notice(let message), .failure(let message): return message
+            }
+        }
+        /// How long the result stays; nil keeps it until it is dismissed.
+        var displayDuration: TimeInterval? {
+            switch self {
+            case .none: return nil
+            case .inserted: return 0.9
+            case .notice: return 2.5
+            case .failure: return 6
+            }
         }
     }
+    @Published var hudResult: HUDResult = .none { didSet { syncCancelHotkey() } }
+    var hudMessage: String { hudResult.message }
     var hudIsError: Bool { hudResult.isFailure }
     @Published var recordingStartedAt = Date()
 
@@ -209,6 +225,16 @@ final class AppState: ObservableObject {
             }
             .store(in: &cancellables)
 
+        Publishers.CombineLatest($phase, $hudResult)
+            .map { phase, result in Self.announcement(phase: phase, result: result) }
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] text in
+                guard let self, self.overlayMode != .hidden else { return }
+                HUDPanel.shared.announce(text)
+            }
+            .store(in: &cancellables)
+
         $overlayMode
             .receive(on: DispatchQueue.main)
             .sink { [weak self] mode in
@@ -319,9 +345,9 @@ final class AppState: ObservableObject {
         let overlay = overlayMode
         if systemIntegration { HUDPanel.shared.beginSession(mode: overlay) }
         phase = .recording
-        if systemIntegration { HotkeyManager.shared.setCancelEnabled(true) }
         recordingStartedAt = Date()
         level = 0
+        levels.reset()
         interimText = ""
         hudResult = .none
 
@@ -363,6 +389,7 @@ final class AppState: ObservableObject {
                     Task { @MainActor in
                         guard let self, self.sessionID == id else { return }
                         self.level = value
+                        self.levels.push(value)
                     }
                 }
                 recorder.onInterruption = { [weak self] reason in
@@ -419,7 +446,6 @@ final class AppState: ObservableObject {
     func finishDictation() {
         guard phase == .recording, let id = sessionID else { return }
         phase = .transcribing
-        if systemIntegration { HotkeyManager.shared.setCancelEnabled(true) }
         let pendingStart = startWork
         // Settings changes apply to the next recording, never to an in-flight job.
         let config = activeConfig ?? transcriptionConfig
@@ -466,7 +492,6 @@ final class AppState: ObservableObject {
             savedSessionID = nil
             activeConfig = nil
             phase = .idle
-            if systemIntegration { HotkeyManager.shared.setCancelEnabled(false) }
         }
     }
 
@@ -497,7 +522,6 @@ final class AppState: ObservableObject {
             recorder.onInterruption = nil
             deepgram?.abort()
             deepgram = nil
-            if systemIntegration { HotkeyManager.shared.setCancelEnabled(false) }
             interimText = ""
             level = 0
             phase = .idle
@@ -505,7 +529,27 @@ final class AppState: ObservableObject {
                 ? String(localized: "Dictation cancelled. Some text may already have been inserted.")
                 : String(localized: "Dictation cancelled")))
         case .idle:
-            break
+            if hudResult.dismissibleByEscape { dismissHUD() }
+        }
+    }
+
+    func dismissHUD() {
+        hudWork?.cancel()
+        hudResult = .none
+    }
+
+    /// Esc is a global hotkey only while there is something to cancel or close.
+    private func syncCancelHotkey() {
+        guard systemIntegration, !isShuttingDown else { return }
+        HotkeyManager.shared.setCancelEnabled(phase != .idle || hudResult.dismissibleByEscape)
+    }
+
+    nonisolated static func announcement(phase: Phase, result: HUDResult) -> String {
+        if result != .none { return result.message }
+        switch phase {
+        case .recording: return String(localized: "Recording")
+        case .transcribing: return String(localized: "Recognizing")
+        case .inserting, .idle: return ""
         }
     }
 
@@ -593,7 +637,7 @@ final class AppState: ObservableObject {
             if insertionLease === execution { insertionLease = nil; typingProgress = nil }
             // An unconfirmed paste is not a warning: the overlay says it is inserted,
             // and the unconfirmed status stays in Dictations history.
-            show(outcome.isFailure ? .failure(outcome.message) : .inserted)
+            show(outcome.isFailure ? .failure(outcome.message) : .inserted(words: Self.wordCount(text)))
         } else { transient(String(localized: "Text ready in Dictations")) }
         await dictations.finish(saved, insertionRequested: false, lease: lease)
         try checkSession(operation)
@@ -613,7 +657,6 @@ final class AppState: ObservableObject {
         recoveryLease = lease
         sessionID = operation; savedSessionID = record.id; activeConfig = config
         phase = .transcribing; hudWork?.cancel(); hudResult = .none
-        if systemIntegration { HotkeyManager.shared.setCancelEnabled(true) }
         finishWork = Task { [self] in
             do {
                 try checkSession(operation)
@@ -631,7 +674,6 @@ final class AppState: ObservableObject {
             guard sessionID == operation else { return }
             sessionID = nil; savedSessionID = nil; activeConfig = nil; phase = .idle
             recoveryLease = nil
-            if systemIntegration { HotkeyManager.shared.setCancelEnabled(false) }
         }
     }
 
@@ -735,7 +777,6 @@ final class AppState: ObservableObject {
         deepgram = nil
         recorder.cancel()
         recorder.onInterruption = nil
-        if systemIntegration { HotkeyManager.shared.setCancelEnabled(false) }
         level = 0
         interimText = ""
         phase = .idle
@@ -746,15 +787,30 @@ final class AppState: ObservableObject {
         show(isError ? .failure(message) : .notice(message))
     }
 
-    /// Shows a result for a fixed time. Failures stay longer so they can be read.
+    /// Shows a result for its display time. Failures stay longer so they can be read.
     private func show(_ result: HUDResult) {
         hudWork?.cancel()
         hudResult = result
+        guard let duration = result.displayDuration else { return }
         hudWork = Task {
-            do { try await Task.sleep(nanoseconds: result.isFailure ? 4_500_000_000 : 2_500_000_000) }
+            do { try await Task.sleep(nanoseconds: UInt64(duration * 1_000_000_000)) }
             catch { return }
             if self.hudResult == result { self.hudResult = .none }
         }
+    }
+
+    nonisolated static func wordCount(_ text: String) -> Int { text.split(whereSeparator: { $0.isWhitespace }).count }
+
+    /// "Local Whisper · small" for the overlay's slow-recognition hint.
+    var activeEngineLabel: String {
+        let config = activeConfig ?? transcriptionConfig
+        let model: String
+        switch config.provider {
+        case .local: model = config.modelID
+        case .openai: model = config.openAI.model
+        case .deepgram: model = config.deepgram.model
+        }
+        return "\(config.provider.shortLabel) · \(model)"
     }
 
     /// Reads the caret/field rects once; the overlay never follows the pointer.
@@ -843,7 +899,7 @@ final class AppState: ObservableObject {
         guard !suppressPersist, systemIntegration else { return }
         let errors = HotkeyManager.shared.register(toggle: toggleHotkey, pushToTalk: pushToTalkHotkey)
         shortcutError = errors.isEmpty ? nil : errors.joined(separator: "\n")
-        if phase != .idle { HotkeyManager.shared.setCancelEnabled(true) }
+        syncCancelHotkey()
     }
 
     private func applyLoginItem() {

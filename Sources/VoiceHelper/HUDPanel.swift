@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 /// Floating dictation overlay. Its position is chosen once per dictation —
@@ -33,12 +34,13 @@ final class HUDPanel {
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
 
-        let host = NSHostingView(rootView: HUDView())
+        panel.becomesKeyOnlyIfNeeded = true
+        let host = HUDHostingView(rootView: HUDView())
         host.frame = NSRect(x: 0, y: 0, width: 380, height: 72)
         panel.contentView = host
     }
 
-    static var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    nonisolated static var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
     /// A new dictation: forget the last position. Near-text mode waits briefly
     /// for the target so a fast capture shows the overlay at the caret at once.
@@ -100,6 +102,7 @@ final class HUDPanel {
             frame.origin.x = OverlayPlacement.clampX(frame.minX, width: size.width, in: screen.visibleFrame)
         }
         panel.contentView?.frame = NSRect(origin: .zero, size: size)
+        defer { panel.invalidateShadow() }
         guard revealed, !Self.reduceMotion else { panel.setFrame(frame, display: true); return }
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.2
@@ -141,121 +144,248 @@ final class HUDPanel {
         NSScreen.screens.first { $0.frame.contains(NSPoint(x: frame.midX, y: frame.midY)) } ?? NSScreen.screens.first { $0.frame.intersects(frame) }
     }
 
+    /// VoiceOver hears state changes without the overlay taking focus.
+    func announce(_ text: String) {
+        guard !text.isEmpty else { return }
+        NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
+                             userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+    }
+
     private func trace(_ message: String) {
         if ProcessInfo.processInfo.environment["VH_INSERTION_TRACE"] == "1" { log(message) }
     }
 }
 
+/// Clicks reach the overlay's buttons without activating VoiceHelper, so the
+/// target app keeps focus. Hover is tracked here because a non-key panel gets
+/// no SwiftUI hover events.
+final class HUDHostingView<Content: View>: NSHostingView<Content> {
+    private var hoverArea: NSTrackingArea?
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let hoverArea { removeTrackingArea(hoverArea) }
+        let area = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
+        addTrackingArea(area); hoverArea = area
+    }
+    override func mouseEntered(with event: NSEvent) { super.mouseEntered(with: event); HUDInteraction.shared.hovering = true }
+    override func mouseExited(with event: NSEvent) { super.mouseExited(with: event); HUDInteraction.shared.hovering = false }
+}
+
+@MainActor
+final class HUDInteraction: ObservableObject {
+    static let shared = HUDInteraction()
+    @Published var hovering = false
+}
+
+private struct HUDSizeKey: PreferenceKey {
+    static var defaultValue: CGSize = .zero
+    static func reduce(value: inout CGSize, nextValue: () -> CGSize) { value = nextValue() }
+}
+
+private struct HUDBackground: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.material = .popover
+        view.blendingMode = .behindWindow
+        view.state = .active
+        return view
+    }
+    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
+}
+
+/// Compact capsule while recording or working; a 360 pt card for live text,
+/// errors and actions. Only the recording dot and errors are red.
 struct HUDView: View {
     @ObservedObject private var state = AppState.shared
+    @ObservedObject private var levels = AppState.shared.levels
+    @ObservedObject private var interaction = HUDInteraction.shared
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    static let cardWidth: CGFloat = 360
 
     var body: some View {
-        HStack(spacing: 12) {
-            icon
-                .frame(width: 28, height: 28)
+        content
+            .padding(.horizontal, isCard ? 14 : 12)
+            .padding(.vertical, isCard ? 12 : 0)
+            .frame(height: isCard ? nil : 32)
+            .frame(width: isCard ? Self.cardWidth : nil)
+            .fixedSize()
+            .background(
+                HUDBackground()
+                    .clipShape(RoundedRectangle(cornerRadius: isCard ? 14 : 16, style: .continuous))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: isCard ? 14 : 16, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(contrast == .increased ? 0.45 : 0.1), lineWidth: 1)
+            )
+            .background(GeometryReader { Color.clear.preference(key: HUDSizeKey.self, value: $0.size) })
+            .onPreferenceChange(HUDSizeKey.self) { size in Task { @MainActor in HUDPanel.shared.resize(to: size) } }
+            .accessibilityElement(children: .contain)
+    }
 
-            VStack(alignment: .leading, spacing: 3) {
-                HStack {
-                    Text(headline)
-                        .font(.system(size: 13, weight: .semibold))
-                        .lineLimit(1)
-                    Spacer(minLength: 8)
-                    if state.phase == .recording {
-                        Text(timerText)
-                            .font(.system(size: 12, weight: .medium, design: .monospaced))
-                            .foregroundColor(.secondary)
+    private var isCard: Bool {
+        if case .failure = state.hudResult { return true }
+        return state.phase == .recording && !state.interimText.isEmpty
+    }
+
+    @ViewBuilder private var content: some View {
+        switch state.hudResult {
+        case .failure(let message):
+            failureCard(message)
+        case .inserted:
+            capsule { Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundColor(.green) } label: {
+                Text(state.hudMessage)
+            }
+        case .notice(let message):
+            capsule { Image(systemName: "info.circle").foregroundColor(.secondary) } label: { Text(message).lineLimit(1) }
+        case .none:
+            switch state.phase {
+            case .recording:
+                if state.interimText.isEmpty { recordingRow } else { liveTextCard }
+            case .transcribing:
+                capsule { ThinkingDots() } label: {
+                    TimelineView(.periodic(from: state.phaseChangedAt, by: 1)) { context in
+                        HStack(spacing: 6) {
+                            Text("Recognizing…")
+                            if context.date.timeIntervalSince(state.phaseChangedAt) >= 3 {
+                                Text(state.activeEngineLabel).foregroundColor(.secondary).lineLimit(1)
+                            }
+                            KeyHint("esc")
+                        }
                     }
                 }
-                Text(detail)
-                    .font(.system(size: 11))
-                    .foregroundColor(state.hudIsError ? Color.red.opacity(0.9) : Color.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-            }
-
-            if state.phase == .recording {
-                waveform
-                    .frame(width: 56, height: 26)
+            case .inserting:
+                capsule { ProgressView().controlSize(.small) } label: { Text("Inserting text…") }
+            case .idle:
+                EmptyView()
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .frame(width: 380, height: 72)
-        .background(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(.ultraThinMaterial)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
-                )
-        )
     }
 
-    private var headline: String {
-        if !state.hudMessage.isEmpty { return state.hudIsError ? "Dictation failed" : "Done" }
-        switch state.phase {
-        case .recording: return "Listening…"
-        case .transcribing: return "Transcribing…"
-        case .inserting: return String(localized: "Inserting text…")
-        case .idle: return "VoiceHelper"
+    private func capsule<Icon: View, Label: View>(@ViewBuilder icon: () -> Icon, @ViewBuilder label: () -> Label) -> some View {
+        HStack(spacing: 8) {
+            icon().frame(width: 16)
+            label().font(.system(size: 12, weight: .medium))
         }
     }
 
-    private var detail: String {
-        if !state.hudMessage.isEmpty { return state.hudMessage }
-        if state.phase == .recording {
-            return state.interimText.isEmpty ? (state.phase == .recording ? "Speak now — Esc to cancel" : "") : state.interimText
-        }
-        if state.phase == .transcribing || state.phase == .inserting { return String(localized: "Esc to cancel") }
-        return ""
-    }
-
-    private var icon: some View {
-        ZStack {
-            Circle()
-                .fill(tint.opacity(0.15))
-            Image(systemName: iconName)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundColor(tint)
-        }
-    }
-
-    private var tint: Color {
-        if state.hudIsError { return .red }
-        switch state.phase {
-        case .recording: return .red
-        case .transcribing, .inserting: return .orange
-        case .idle: return state.hudMessage.isEmpty ? .secondary : .green
-        }
-    }
-
-    private var iconName: String {
-        if !state.hudMessage.isEmpty { return state.hudIsError ? "exclamationmark" : "checkmark" }
-        switch state.phase {
-        case .recording: return "mic.fill"
-        case .transcribing: return "waveform.and.magnifyingglass"
-        case .inserting: return "text.cursor"
-        case .idle: return "mic"
-        }
-    }
-
-    private var timerText: String {
-        let elapsed = max(0, Date().timeIntervalSince(state.recordingStartedAt))
-        let minutes = Int(elapsed) / 60
-        let seconds = Int(elapsed) % 60
-        return String(format: "%d:%02d", minutes, seconds)
-    }
-
-    private var waveform: some View {
-        let level = CGFloat(min(1, max(0, state.level)))
-        return HStack(spacing: 2.5) {
-            ForEach(0..<10, id: \.self) { index in
-                let weight = 0.35 + 0.65 * CGFloat(sin(Double(index) * 1.7 + 0.6) * 0.5 + 0.5)
-                Capsule()
-                    .fill(Color.red.opacity(0.85))
-                    .frame(width: 3, height: 4 + 18 * level * weight + 2 * (1 - level))
-                    .animation(.easeOut(duration: 0.12), value: level)
+    private var recordingRow: some View {
+        HStack(spacing: 8) {
+            RecordingDot()
+            Waveform(values: levels.values).frame(width: 64, height: 18)
+            TimelineView(.periodic(from: state.recordingStartedAt, by: 1)) { context in
+                Text(Self.timer(since: state.recordingStartedAt, now: context.date))
+                    .font(.system(size: 12, weight: .medium, design: .monospaced))
+                    .foregroundColor(.secondary)
+            }
+            if interaction.hovering {
+                HUDButton(systemImage: "stop.fill", label: String(localized: "Stop")) { state.finishDictation() }
+                HUDButton(systemImage: "xmark", label: String(localized: "Cancel")) { state.cancelDictation() }
             }
         }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(Text("Recording"))
+    }
+
+    private var liveTextCard: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            recordingRow
+            Text(state.interimText)
+                .font(.system(size: 12))
+                .lineLimit(2)
+                .truncationMode(.head)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .mask(LinearGradient(colors: [.black.opacity(0.35), .black], startPoint: .top, endPoint: .center))
+        }
+    }
+
+    private func failureCard(_ message: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "exclamationmark.circle.fill").foregroundColor(.red)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(message).font(.system(size: 12, weight: .semibold)).lineLimit(3)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("Press esc to close").font(.system(size: 11)).foregroundColor(.secondary)
+            }
+            Spacer(minLength: 0)
+            HUDButton(systemImage: "xmark", label: String(localized: "Close")) { state.dismissHUD() }
+        }
+    }
+
+    nonisolated static func timer(since start: Date, now: Date) -> String {
+        let elapsed = max(0, Int(now.timeIntervalSince(start)))
+        return String(format: "%d:%02d", elapsed / 60, elapsed % 60)
+    }
+}
+
+private struct KeyHint: View {
+    let key: String
+    init(_ key: String) { self.key = key }
+    var body: some View {
+        Text(key)
+            .font(.system(size: 10, weight: .medium, design: .monospaced))
+            .foregroundColor(.secondary)
+            .padding(.horizontal, 4).padding(.vertical, 1)
+            .background(RoundedRectangle(cornerRadius: 4).stroke(Color.secondary.opacity(0.4)))
+    }
+}
+
+struct HUDButton: View {
+    let systemImage: String
+    let label: String
+    var prominent = false
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: systemImage).font(.system(size: 10, weight: .bold))
+                .frame(width: 18, height: 18)
+        }
+        .buttonStyle(.borderless)
+        .help(label)
+        .accessibilityLabel(Text(label))
+    }
+}
+
+private struct RecordingDot: View {
+    @State private var pulse = false
+    var body: some View {
+        Circle().fill(Color.red).frame(width: 8, height: 8)
+            .opacity(pulse ? 0.45 : 1)
+            .onAppear {
+                guard !HUDPanel.reduceMotion else { return }
+                withAnimation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true)) { pulse = true }
+            }
+            .accessibilityHidden(true)
+    }
+}
+
+/// Bars from the real level history, newest on the right.
+private struct Waveform: View {
+    let values: [Float]
+    var body: some View {
+        HStack(alignment: .center, spacing: 1.5) {
+            ForEach(Array(values.enumerated()), id: \.offset) { _, value in
+                Capsule().fill(Color.primary.opacity(0.75))
+                    .frame(width: 1.5, height: 2 + 16 * CGFloat(value))
+            }
+        }
+        .animation(HUDPanel.reduceMotion ? nil : .linear(duration: 0.05), value: values)
+        .accessibilityHidden(true)
+    }
+}
+
+private struct ThinkingDots: View {
+    @State private var phase = 0
+    private let timer = Timer.publish(every: 0.35, on: .main, in: .common).autoconnect()
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(0..<3, id: \.self) { index in
+                Circle().fill(Color.secondary).frame(width: 4, height: 4)
+                    .opacity(HUDPanel.reduceMotion || index == phase ? 1 : 0.35)
+            }
+        }
+        .onReceive(timer) { _ in phase = (phase + 1) % 3 }
+        .accessibilityHidden(true)
     }
 }
