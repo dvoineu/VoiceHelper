@@ -38,6 +38,13 @@ struct Hotkey: Equatable, Codable {
     }
 
     static let toggleDefault = Hotkey(keyCode: 49, modifiers: UInt32(optionKey)) // ⌥Space
+    static let pasteLastDefault = Hotkey(keyCode: 9, modifiers: UInt32(optionKey | shiftKey)) // ⌥⇧V
+
+    /// First launch with Paste Last Dictation: on when ⌥⇧V is not already one of
+    /// the user's own shortcuts, otherwise off until they choose one.
+    static func migratedPasteLast(toggle: Hotkey?, pushToTalk: Hotkey?) -> Hotkey? {
+        [toggle, pushToTalk].contains(pasteLastDefault) ? nil : pasteLastDefault
+    }
 
     private static func keyName(for code: UInt32) -> String {
         let names: [UInt32: String] = [
@@ -69,10 +76,12 @@ final class HotkeyManager {
     var onToggleReleased: (() -> Void)?
     var onPTTPressed: (() -> Void)?
     var onPTTReleased: (() -> Void)?
+    var onPasteLastPressed: (() -> Void)?
 
     private var toggleRef: EventHotKeyRef?
     private var pttRef: EventHotKeyRef?
     private var escRef: EventHotKeyRef?
+    private var pasteLastRef: EventHotKeyRef?
     private var handlerRef: EventHandlerRef?
 
     var onEscPressed: (() -> Void)?
@@ -80,6 +89,7 @@ final class HotkeyManager {
     private let toggleID = EventHotKeyID(signature: OSType(0x56480001), id: 1) // "VH\0\1"
     private let pttID = EventHotKeyID(signature: OSType(0x56480001), id: 2)
     private let escID = EventHotKeyID(signature: OSType(0x56480001), id: 3)
+    private let pasteLastID = EventHotKeyID(signature: OSType(0x56480001), id: 4)
 
     typealias RegisterKey = (Hotkey, EventHotKeyID, UnsafeMutablePointer<EventHotKeyRef?>) -> OSStatus
     private let registerKey: RegisterKey
@@ -127,6 +137,8 @@ final class HotkeyManager {
                     DispatchQueue.main.async { manager.onPTTReleased?() }
                 case (3, UInt32(kEventHotKeyPressed)):
                     DispatchQueue.main.async { manager.onEscPressed?() }
+                case (4, UInt32(kEventHotKeyPressed)):
+                    DispatchQueue.main.async { manager.onPasteLastPressed?() }
                 default:
                     break
                 }
@@ -140,9 +152,18 @@ final class HotkeyManager {
     }
 
     @discardableResult
-    func register(toggle: Hotkey?, pushToTalk: Hotkey?) -> [String] {
+    func register(toggle: Hotkey?, pushToTalk: Hotkey?, pasteLast: Hotkey? = nil) -> [String] {
         unregisterAll()
         var failures: [String] = []
+        var pushToTalk = pushToTalk, pasteLast = pasteLast
+        if let key = pushToTalk, key == toggle {
+            failures.append(String(localized: "\(key.display) is already used to start dictation. Choose a different push-to-talk shortcut."))
+            pushToTalk = nil
+        }
+        if let key = pasteLast, key == toggle || key == pushToTalk {
+            failures.append(String(localized: "\(key.display) is already used for dictation. Choose a different shortcut for Paste Last Dictation."))
+            pasteLast = nil
+        }
         if let toggle {
             let status = registerKey(toggle, toggleID, &toggleRef)
             if status != noErr { failures.append("Could not register \(toggle.display). Choose a different shortcut (error \(status)).") }
@@ -153,6 +174,11 @@ final class HotkeyManager {
             if status != noErr { failures.append("Could not register \(pushToTalk.display). Choose a different shortcut (error \(status)).") }
             log("push-to-talk '\(pushToTalk.display)' registered: \(status == noErr ? "ok" : "failed (\(status))")")
         }
+        if let pasteLast {
+            let status = registerKey(pasteLast, pasteLastID, &pasteLastRef)
+            if status != noErr { failures.append("Could not register \(pasteLast.display). Choose a different shortcut (error \(status)).") }
+            log("paste-last '\(pasteLast.display)' registered: \(status == noErr ? "ok" : "failed (\(status))")")
+        }
         return failures
     }
 
@@ -160,6 +186,8 @@ final class HotkeyManager {
         if let toggleRef { UnregisterEventHotKey(toggleRef) }
         if let pttRef { UnregisterEventHotKey(pttRef) }
         if let escRef { UnregisterEventHotKey(escRef) }
+        if let pasteLastRef { UnregisterEventHotKey(pasteLastRef) }
+        pasteLastRef = nil
         toggleRef = nil
         pttRef = nil
         escRef = nil

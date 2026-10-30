@@ -91,6 +91,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         menu.addItem(withTitle: "Language", action: nil, keyEquivalent: "").submenu = languages
         menu.addItem(.separator())
+        let latest = state.dictations.latest
+        let pasteLast = menu.addItem(withTitle: String(localized: "Paste Last Dictation"), action: #selector(pasteLast), keyEquivalent: "")
+        pasteLast.target = self; pasteLast.isEnabled = latest != nil && state.phase == .idle
+        let copyLast = menu.addItem(withTitle: String(localized: "Copy Last Dictation"), action: #selector(copyLast), keyEquivalent: "")
+        copyLast.target = self; copyLast.isEnabled = latest != nil
         menu.addItem(withTitle: String(localized: "Dictations…"), action: #selector(openDictations), keyEquivalent: "").target = self
         if TextInjector.hasPendingClipboard {
             menu.addItem(withTitle: String(localized: "Restore Previous Clipboard"), action: #selector(restoreClipboard), keyEquivalent: "").target = self
@@ -126,6 +131,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func selectLanguage(_ item: NSMenuItem) {
         if let code = item.representedObject as? String { state.languageCode = code }
     }
+    @objc private func pasteLast() { state.pasteLastDictation() }
+    @objc private func copyLast() { state.copyLastDictation() }
     @objc private func openSettings() { showSettingsWindow() }
     @objc private func openDictations() { state.settingsTab = .dictations; showSettingsWindow() }
     @objc private func restoreClipboard() {

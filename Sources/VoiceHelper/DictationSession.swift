@@ -66,6 +66,18 @@ struct SavedDictation: Codable, Identifiable, Equatable, Sendable {
     var insertionCode: String?
     var insertionReason: InsertionReason?
     var typingProgress: TypingProgress?
+    /// The app that was frontmost when the dictation started (name and bundle
+    /// ID only, never document content).
+    var targetApp: TargetApp?
+    /// How many times the text was pasted again with Paste Last Dictation.
+    var repeatPastes = 0
+    /// Non-empty final text, or the raw transcript when processing failed.
+    var bestText: String? {
+        for candidate in [text, rawText] {
+            if let candidate, !candidate.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return candidate }
+        }
+        return nil
+    }
     var insertionOutcome: InsertionOutcome? {
         switch insertionCode {
         case "inserted": return .inserted
@@ -98,6 +110,7 @@ struct SavedDictation: Codable, Identifiable, Equatable, Sendable {
     }
     enum CodingKeys: String, CodingKey {
         case schemaVersion, id, createdAt, updatedAt, config, status, rawText, text, audioBytes, attempts, isPartial, failureCode, insertionCode, insertionReason, typingProgress
+        case targetApp, repeatPastes
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -118,7 +131,14 @@ struct SavedDictation: Codable, Identifiable, Equatable, Sendable {
         insertionCode = try c.decodeIfPresent(String.self, forKey: .insertionCode)
         insertionReason = try c.decodeIfPresent(String.self, forKey: .insertionReason).flatMap(InsertionReason.init(rawValue:))
         typingProgress = try? c.decodeIfPresent(TypingProgress.self, forKey: .typingProgress)
+        targetApp = try? c.decodeIfPresent(TargetApp.self, forKey: .targetApp)
+        repeatPastes = (try? c.decodeIfPresent(Int.self, forKey: .repeatPastes)) ?? 0
     }
+}
+
+struct TargetApp: Codable, Equatable, Sendable {
+    var name: String?
+    var bundleID: String?
 }
 
 enum SessionStoreError: Error, LocalizedError {

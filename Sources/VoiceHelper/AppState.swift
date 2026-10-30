@@ -132,6 +132,18 @@ final class AppState: ObservableObject {
     @Published var pushToTalkHotkey: Hotkey? = nil {
         didSet { persistHotkey(pushToTalkHotkey, "pttHotkey"); reregisterHotkeys() }
     }
+    @Published var pasteLastHotkey: Hotkey? = Hotkey.pasteLastDefault {
+        didSet {
+            persistHotkey(pasteLastHotkey, "pasteLastHotkey")
+            if !suppressPersist, systemIntegration { UserDefaults.standard.set(true, forKey: "pasteLastHotkey.configured") }
+            pasteLastHotkeyNeedsChoice = false
+            reregisterHotkeys()
+        }
+    }
+    /// ⌥⇧V was taken by another VoiceHelper shortcut when the feature arrived.
+    @Published private(set) var pasteLastHotkeyNeedsChoice = false
+    /// Name and bundle ID of the app that was frontmost when dictation started.
+    private var targetApp: TargetApp?
 
     @Published var localModelID: String = "base" { didSet { persist(localModelID, "localModelID") } }
 
@@ -249,6 +261,7 @@ final class AppState: ObservableObject {
         hotkeys.onPTTPressed = { [weak self] in self?.handlePTTPressed() }
         hotkeys.onPTTReleased = { [weak self] in self?.handlePTTReleased() }
         hotkeys.onEscPressed = { [weak self] in self?.cancelDictation() }
+        hotkeys.onPasteLastPressed = { [weak self] in self?.pasteLastDictation() }
         reregisterHotkeys()
     }
 
@@ -344,6 +357,7 @@ final class AppState: ObservableObject {
         log("recording started (provider: \(provider.rawValue))")
         let overlay = overlayMode
         if systemIntegration { HUDPanel.shared.beginSession(mode: overlay) }
+        targetApp = systemIntegration ? Self.frontmostApp() : nil
         phase = .recording
         recordingStartedAt = Date()
         level = 0
@@ -384,6 +398,7 @@ final class AppState: ObservableObject {
                 if manageAudioInput { recorder.inputDeviceID = try audioDevices.beginUse().id }
                 try await dictations.begin(id, config: savedConfig(for: activeConfig ?? transcriptionConfig))
                 guard !Task.isCancelled, sessionID == id else { dictations.discardRecording(id); return }
+                if let targetApp { await dictations.setTargetApp(id, app: targetApp) }
 
                 recorder.onLevel = { [weak self] value in
                     Task { @MainActor in
@@ -608,39 +623,97 @@ final class AppState: ObservableObject {
             transient(SpeechRecognition.reviewMessage, isError: true)
         } else if insert {
             phase = .inserting
-            let execution = SessionLease()
-            insertionLease = execution
-            typingProgress = method == .type ? .init(sentUTF16: 0, totalUTF16: text.utf16.count) : nil
             try await dictations.recordInsertion(saved, outcome: .attemptedUnverified, lease: lease)
             try checkSession(operation)
-            let consent = SessionLease()
-            verificationLease = consent
-            let currentlyAllowed = verify && verifyInsertedText
-            if !currentlyAllowed { consent.cancel() }
-            let outcome: InsertionOutcome
-            if let insertText { outcome = try await insertText(text, method, restore, target, currentlyAllowed) }
-            else {
-                outcome = try await TextInjector.insert(text, method: method, restoreClipboard: restore,
-                    target: target, verify: currentlyAllowed, verificationLease: consent, client: insertionClient,
-                    executionLease: execution, onTypingProgress: { [weak self] progress in
-                        guard let self, self.sessionID == operation, self.insertionLease === execution else { return }
-                        self.typingProgress = progress
-                    })
-            }
-            if verificationLease === consent { verificationLease = nil }
-            try checkSession(operation)
-            if TextInjector.clipboardRestorationFailed {
-                dictations.warning = String(localized: "The previous clipboard could not be restored. Check the destination and use Restore Previous Clipboard in Dictations.")
-            }
+            let outcome = try await deliver(text, method: method, restore: restore, target: target, verify: verify, operation: operation)
             try await dictations.recordInsertion(saved, outcome: outcome, lease: lease)
             try checkSession(operation)
-            if insertionLease === execution { insertionLease = nil; typingProgress = nil }
             // An unconfirmed paste is not a warning: the overlay says it is inserted,
             // and the unconfirmed status stays in Dictations history.
             show(outcome.isFailure ? .failure(outcome.message) : .inserted(words: Self.wordCount(text)))
         } else { transient(String(localized: "Text ready in Dictations")) }
         await dictations.finish(saved, insertionRequested: false, lease: lease)
         try checkSession(operation)
+    }
+
+    /// One insertion attempt with the session's leases; shared by dictation and
+    /// Paste Last Dictation.
+    private func deliver(_ text: String, method: TextInjector.Method, restore: Bool, target: InsertionDestination,
+                         verify: Bool, operation: UUID) async throws -> InsertionOutcome {
+        let execution = SessionLease()
+        insertionLease = execution
+        typingProgress = method == .type ? .init(sentUTF16: 0, totalUTF16: text.utf16.count) : nil
+        let consent = SessionLease()
+        verificationLease = consent
+        let currentlyAllowed = verify && verifyInsertedText
+        if !currentlyAllowed { consent.cancel() }
+        let outcome: InsertionOutcome
+        if let insertText { outcome = try await insertText(text, method, restore, target, currentlyAllowed) }
+        else {
+            outcome = try await TextInjector.insert(text, method: method, restoreClipboard: restore,
+                target: target, verify: currentlyAllowed, verificationLease: consent, client: insertionClient,
+                executionLease: execution, onTypingProgress: { [weak self] progress in
+                    guard let self, self.sessionID == operation, self.insertionLease === execution else { return }
+                    self.typingProgress = progress
+                })
+        }
+        if verificationLease === consent { verificationLease = nil }
+        try checkSession(operation)
+        if TextInjector.clipboardRestorationFailed {
+            dictations.warning = String(localized: "The previous clipboard could not be restored. Check the destination and use Restore Previous Clipboard in Dictations.")
+        }
+        if insertionLease === execution { insertionLease = nil; typingProgress = nil }
+        return outcome
+    }
+
+    // MARK: - Paste Last Dictation
+
+    /// ⌥⇧V: pastes the newest dictation with text into whatever field has focus
+    /// now. The original target is deliberately not checked again.
+    func pasteLastDictation() {
+        guard phase == .idle, !isShuttingDown else { transient(String(localized: "Wait for the dictation to finish")); return }
+        guard let record = dictations.latest else { transient(String(localized: "No dictation to paste")); return }
+        paste(record)
+    }
+
+    /// Pastes a saved dictation into the currently focused field.
+    func paste(_ record: SavedDictation) {
+        guard phase == .idle, !isShuttingDown else { transient(String(localized: "Wait for the dictation to finish")); return }
+        guard let text = record.bestText else { transient(String(localized: "No dictation to paste")); return }
+        let operation = UUID()
+        let method = insertMethod, restore = restoreClipboard, verify = verifyInsertedText
+        sessionID = operation; savedSessionID = nil
+        hudWork?.cancel(); hudResult = .none
+        if systemIntegration { HUDPanel.shared.beginSession(mode: overlayMode == .hidden ? .hidden : .bottom) }
+        phase = .inserting
+        finishWork = Task { [self] in
+            do {
+                let target = await captureInsertionTarget()
+                try checkSession(operation)
+                let outcome = try await deliver(text, method: method, restore: restore, target: target, verify: verify, operation: operation)
+                await dictations.recordRepeatPaste(record.id, outcome: outcome)
+                try checkSession(operation)
+                show(outcome.isFailure ? .failure(outcome.message) : .inserted(words: Self.wordCount(text)))
+            } catch is CancellationError {
+                guard sessionID == operation else { return }
+                cancelDictation(); return
+            } catch {
+                guard sessionID == operation else { return }
+                transient(error.localizedDescription, isError: true)
+            }
+            guard sessionID == operation else { return }
+            sessionID = nil; phase = .idle
+        }
+    }
+
+    func copyLastDictation() {
+        guard let record = dictations.latest else { transient(String(localized: "No dictation to copy")); return }
+        Task { await dictations.copyText(record) }
+    }
+
+    private static func frontmostApp() -> TargetApp? {
+        guard let app = NSWorkspace.shared.frontmostApplication else { return nil }
+        return TargetApp(name: app.localizedName, bundleID: app.bundleIdentifier)
     }
 
     /// The view confirms cloud transmission before calling this explicit action.
@@ -882,6 +955,14 @@ final class AppState: ObservableObject {
                 modifiers: UInt32(d.integer(forKey: "pttHotkey.mods"))
             )
         }
+        if d.bool(forKey: "pasteLastHotkey.configured") {
+            pasteLastHotkey = d.object(forKey: "pasteLastHotkey.code") == nil ? nil : Hotkey(
+                keyCode: UInt32(d.integer(forKey: "pasteLastHotkey.code")),
+                modifiers: UInt32(d.integer(forKey: "pasteLastHotkey.mods")))
+        } else {
+            pasteLastHotkey = Hotkey.migratedPasteLast(toggle: toggleHotkey, pushToTalk: pushToTalkHotkey)
+            pasteLastHotkeyNeedsChoice = pasteLastHotkey == nil
+        }
 
         openAIKey = KeychainStore.get("openai_api_key")
         deepgramKey = KeychainStore.get("deepgram_api_key")
@@ -897,7 +978,7 @@ final class AppState: ObservableObject {
 
     private func reregisterHotkeys() {
         guard !suppressPersist, systemIntegration else { return }
-        let errors = HotkeyManager.shared.register(toggle: toggleHotkey, pushToTalk: pushToTalkHotkey)
+        let errors = HotkeyManager.shared.register(toggle: toggleHotkey, pushToTalk: pushToTalkHotkey, pasteLast: pasteLastHotkey)
         shortcutError = errors.isEmpty ? nil : errors.joined(separator: "\n")
         syncCancelHotkey()
     }

@@ -271,6 +271,16 @@ private struct ShortcutsTab: View {
                     hotkey: $state.pushToTalkHotkey,
                     allowClear: true
                 )
+                HotkeyRow(
+                    title: "Paste last dictation",
+                    subtitle: "Pastes your latest dictation where the cursor is now",
+                    hotkey: $state.pasteLastHotkey,
+                    allowClear: true
+                )
+                if state.pasteLastHotkeyNeedsChoice {
+                    Text("⌥⇧V is already used by another VoiceHelper shortcut. Choose a shortcut for Paste last dictation.")
+                        .font(.caption).foregroundColor(.orange)
+                }
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Cancel dictation")

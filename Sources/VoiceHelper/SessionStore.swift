@@ -198,6 +198,27 @@ final class SessionStore: @unchecked Sendable {
         }
     }
 
+    func setTargetApp(_ id: UUID, app: TargetApp) async {
+        _ = try? await perform { [self] in
+            guard rows[id] != nil else { return }
+            rows[id]?.targetApp = app; _ = persistOrFallback(id)
+        }
+    }
+
+    /// A later paste of saved text. A success replaces an earlier refusal; a
+    /// failed repeat never hides that the text was once inserted.
+    func recordRepeatPaste(_ id: UUID, outcome: InsertionOutcome) async {
+        _ = try? await perform { [self] in
+            guard var row = rows[id], !active.contains(id) else { return }
+            row.repeatPastes += 1
+            if !outcome.isFailure {
+                row.insertionCode = outcome.code; row.insertionReason = nil; row.typingProgress = nil
+                if row.status == .ready { row.status = .insertionRequested }
+            }
+            row.updatedAt = now(); rows[id] = row; _ = persistOrFallback(id)
+        }
+    }
+
     func release(_ id: UUID, insertionRequested: Bool = false, lease: SessionLease? = nil) async {
         _ = try? await perform { [self] in
             try lease?.check()
