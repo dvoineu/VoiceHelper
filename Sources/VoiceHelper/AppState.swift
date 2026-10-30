@@ -77,8 +77,25 @@ final class AppState: ObservableObject {
     @Published var phase: Phase = .idle
     @Published var level: Float = 0
     @Published var interimText: String = ""
-    @Published var hudMessage: String = ""
-    @Published var hudIsError = false
+    /// Result shown under the overlay after a dictation ends. One value replaces the
+    /// old message-plus-flag pair, so a success can never carry an error style.
+    enum HUDResult: Equatable {
+        case none
+        case inserted
+        case notice(String)
+        case failure(String)
+
+        var isFailure: Bool { if case .failure = self { return true }; return false }
+    }
+    @Published var hudResult: HUDResult = .none
+    var hudMessage: String {
+        switch hudResult {
+        case .none: return ""
+        case .inserted: return String(localized: "Text inserted")
+        case .notice(let message), .failure(let message): return message
+        }
+    }
+    var hudIsError: Bool { hudResult.isFailure }
     @Published var recordingStartedAt = Date()
 
     // MARK: Settings (persisted)
@@ -180,7 +197,7 @@ final class AppState: ObservableObject {
         guard systemIntegration else { return }
 
         // Keep the floating overlay in sync with dictation state.
-        Publishers.CombineLatest3($phase, $hudMessage, $interimText)
+        Publishers.CombineLatest3($phase, $hudResult, $interimText)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _, _, _ in
                 guard let self else { return }
@@ -304,8 +321,7 @@ final class AppState: ObservableObject {
         recordingStartedAt = Date()
         level = 0
         interimText = ""
-        hudMessage = ""
-        hudIsError = false
+        hudResult = .none
 
         startWork = Task { [self] in
             log("start task begin")
@@ -564,8 +580,7 @@ final class AppState: ObservableObject {
             if insertionLease === execution { insertionLease = nil; typingProgress = nil }
             // An unconfirmed paste is not a warning: the overlay says it is inserted,
             // and the unconfirmed status stays in Dictations history.
-            let hudMessage = outcome == .attemptedUnverified ? String(localized: "Text inserted") : outcome.message
-            transient(hudMessage, isError: outcome.isFailure)
+            show(outcome.isFailure ? .failure(outcome.message) : .inserted)
         } else { transient(String(localized: "Text ready in Dictations")) }
         await dictations.finish(saved, insertionRequested: false, lease: lease)
         try checkSession(operation)
@@ -584,7 +599,7 @@ final class AppState: ObservableObject {
         let lease = SessionLease()
         recoveryLease = lease
         sessionID = operation; savedSessionID = record.id; activeConfig = config
-        phase = .transcribing; hudWork?.cancel(); hudMessage = ""; hudIsError = false
+        phase = .transcribing; hudWork?.cancel(); hudResult = .none
         if systemIntegration { HotkeyManager.shared.setCancelEnabled(true) }
         finishWork = Task { [self] in
             do {
@@ -715,21 +730,22 @@ final class AppState: ObservableObject {
     }
 
     private func transient(_ message: String, isError: Bool = false) {
+        show(isError ? .failure(message) : .notice(message))
+    }
+
+    /// Shows a result for a fixed time. Failures stay longer so they can be read.
+    private func show(_ result: HUDResult) {
         hudWork?.cancel()
-        hudMessage = message
-        hudIsError = isError
+        hudResult = result
         hudWork = Task {
-            do { try await Task.sleep(nanoseconds: isError ? 4_500_000_000 : 2_500_000_000) }
+            do { try await Task.sleep(nanoseconds: result.isFailure ? 4_500_000_000 : 2_500_000_000) }
             catch { return }
-            if self.hudMessage == message {
-                self.hudMessage = ""
-                self.hudIsError = false
-            }
+            if self.hudResult == result { self.hudResult = .none }
         }
     }
 
     var isHUDVisible: Bool {
-        phase != .idle || !hudMessage.isEmpty
+        phase != .idle || hudResult != .none
     }
 
     var languageName: String {
