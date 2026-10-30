@@ -19,6 +19,22 @@ final class TargetRecoveryTests: XCTestCase {
         XCTAssertEqual(TargetRecovery.decide(focused: 3, candidates: 1), .refuse)
     }
 
+    func testFocusedTextFieldIsDeliverableWithoutEditableSignals() {
+        // Terminal.app: AXTextArea in focus, no editable signals at all.
+        XCTAssertTrue(TargetRecovery.deliverable(role: "AXTextArea", enabled: true))
+        XCTAssertTrue(TargetRecovery.deliverable(role: "AXTextField", enabled: true))
+        XCTAssertFalse(TargetRecovery.deliverable(role: "AXTextArea", enabled: false))
+        XCTAssertFalse(TargetRecovery.deliverable(role: "AXGroup", enabled: true))
+        XCTAssertFalse(TargetRecovery.deliverable(role: nil, enabled: true))
+    }
+
+    func testInferenceNeedsExplicitEditableSignals() {
+        XCTAssertTrue(TargetRecovery.inferable(role: "AXTextArea", enabled: true, editable: true))
+        XCTAssertFalse(TargetRecovery.inferable(role: "AXTextArea", enabled: true, editable: false))
+        XCTAssertFalse(TargetRecovery.inferable(role: "AXGroup", enabled: true, editable: true))
+        XCTAssertFalse(TargetRecovery.inferable(role: "AXTextArea", enabled: false, editable: true))
+    }
+
     func testInferredFlagIsNotPartOfFieldIdentity() {
         let element = AXUIElementCreateApplication(11)
         let focused = InsertionTarget(pid: 11, bundleID: "dev.zcode.app", element: element, window: nil,

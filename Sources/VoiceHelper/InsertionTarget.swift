@@ -93,6 +93,19 @@ enum InsertionDestination: Sendable {
 /// inferred, and only the caller decides whether inference is allowed at all.
 enum TargetRecovery: Equatable {
     enum Decision: Equatable { case focusedTarget, onlyCandidate, refuse }
+    static let textRoles = [kAXTextFieldRole as String, kAXTextAreaRole as String, kAXComboBoxRole as String]
+
+    /// A focused text field can receive dictation even when the app omits
+    /// editable signals (Terminal.app reports none); the caret must be known.
+    static func deliverable(role: String?, enabled: Bool) -> Bool {
+        guard let role, textRoles.contains(role) else { return false }
+        return enabled
+    }
+    /// A field without focus may be inferred only when it is clearly editable.
+    static func inferable(role: String?, enabled: Bool, editable: Bool) -> Bool {
+        deliverable(role: role, enabled: enabled) && editable
+    }
+
     static func decide(focused: Int, candidates: Int) -> Decision {
         if focused == 1 { return .focusedTarget }
         if focused == 0 && candidates == 1 { return .onlyCandidate }
@@ -197,23 +210,24 @@ private final class AXInsertionProbe: @unchecked Sendable {
         if secure { return .manual(.secureField) }
         let writable = settable(element, kAXSelectedTextAttribute)
         let editable = (attribute(element, "AXEditable") as? Bool) == true || writable || settable(element, kAXValueAttribute)
-        let knownRole = [kAXTextFieldRole as String, kAXTextAreaRole as String, kAXComboBoxRole as String].contains(role ?? "")
-        guard knownRole else {
-            // Focus sits on a container (Chromium web areas). Recover another
-            // field only when the container is not an editing surface itself, so
-            // a focused editor with an unexposed caret is never retargeted.
-            return recoverFromTree(pid: pid, bundleID: bundleID, app: app, window: window, document: document,
-                                   allowInference: recovery && !editable, refusal: .notEditable)
+        let enabled = (attribute(element, kAXEnabledAttribute) as? Bool) != false
+        if TargetRecovery.textRoles.contains(role ?? "") {
+            // Focused text fields are deliverable even when the app omits
+            // editable signals (Terminal.app reports none).
+            guard TargetRecovery.deliverable(role: role, enabled: enabled) else { return .manual(.notEditable) }
+            return .target(.init(pid: pid, bundleID: bundleID, element: element,
+                                 window: window,
+                                 selection: selection(element), editable: true, secure: false, axWritable: writable,
+                                 fieldIdentifier: attribute(element, kAXIdentifierAttribute) as? String, documentContext: document))
         }
-        guard editable, (attribute(element, kAXEnabledAttribute) as? Bool) != false else { return .manual(.notEditable) }
-        return .target(.init(pid: pid, bundleID: bundleID, element: element,
-                             window: window,
-                             selection: selection(element), editable: true, secure: false, axWritable: writable,
-                             fieldIdentifier: attribute(element, kAXIdentifierAttribute) as? String, documentContext: document))
+        // Focus sits on a container (Chromium web areas). Recover another
+        // field only when the container is not an editing surface itself, so
+        // a focused editor with an unexposed caret is never retargeted.
+        return recoverFromTree(pid: pid, bundleID: bundleID, app: app, window: window, document: document,
+                               allowInference: recovery && !editable, refusal: .notEditable)
     }
     private struct RecoveredField {
         let element: AXUIElement
-        let focused: Bool
         let writable: Bool
         let selection: NSRange
     }
@@ -223,39 +237,53 @@ private final class AXInsertionProbe: @unchecked Sendable {
     private static func recoverFromTree(pid: pid_t, bundleID: String?, app: AXUIElement,
                                         window: AXUIElement?, document: String?,
                                         allowInference: Bool, refusal: InsertionReason) -> InsertionDestination {
-        let textRoles = [kAXTextFieldRole as String, kAXTextAreaRole as String, kAXComboBoxRole as String]
-        var fields: [RecoveredField] = []
-        var incomplete = false
-        var scanned = 0
-        func walk(_ element: AXUIElement, depth: Int) {
-            scanned += 1
-            guard scanned <= 20_000, depth <= 64 else { return }
-            if let role = attribute(element, kAXRoleAttribute) as? String, textRoles.contains(role),
-               (attribute(element, kAXSubroleAttribute) as? String) != (kAXSecureTextFieldSubrole as String) {
-                let writable = settable(element, kAXSelectedTextAttribute)
-                let editable = (attribute(element, "AXEditable") as? Bool) == true || writable || settable(element, kAXValueAttribute)
-                if editable, (attribute(element, kAXEnabledAttribute) as? Bool) != false, let range = selection(element) {
-                    fields.append(.init(element: element, focused: (attribute(element, kAXFocusedAttribute) as? Bool) == true,
-                                        writable: writable, selection: range))
+        func collect() -> (focusedFields: [RecoveredField], inferable: [RecoveredField], incomplete: Bool) {
+            var focusedFields: [RecoveredField] = [], inferable: [RecoveredField] = []
+            var incomplete = false, scanned = 0
+            func walk(_ element: AXUIElement, depth: Int) {
+                scanned += 1
+                guard scanned <= 20_000, depth <= 64 else { return }
+                if let role = attribute(element, kAXRoleAttribute) as? String,
+                   (attribute(element, kAXSubroleAttribute) as? String) != (kAXSecureTextFieldSubrole as String),
+                   let range = selection(element) {
+                    let writable = settable(element, kAXSelectedTextAttribute)
+                    let editable = (attribute(element, "AXEditable") as? Bool) == true || writable || settable(element, kAXValueAttribute)
+                    let enabled = (attribute(element, kAXEnabledAttribute) as? Bool) != false
+                    let node = RecoveredField(element: element, writable: writable, selection: range)
+                    if (attribute(element, kAXFocusedAttribute) as? Bool) == true,
+                       TargetRecovery.deliverable(role: role, enabled: enabled) {
+                        focusedFields.append(node)
+                    } else if TargetRecovery.inferable(role: role, enabled: enabled, editable: editable) {
+                        inferable.append(node)
+                    }
                 }
+                let (error, children) = children(element)
+                if error == .cannotComplete { incomplete = true }
+                for child in children { walk(child, depth: depth + 1) }
             }
-            let (error, children) = children(element)
-            if error == .cannotComplete { incomplete = true }
-            for child in children { walk(child, depth: depth + 1) }
+            walk(window ?? app, depth: 0)
+            return (focusedFields, inferable, incomplete)
         }
-        walk(window ?? app, depth: 0)
+        var (focusedFields, inferable, incomplete) = collect()
+        if focusedFields.isEmpty, inferable.isEmpty {
+            // VS Code-family editors keep their AX tree off until an
+            // accessibility client announces itself.
+            _ = AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+            usleep(500_000)
+            (focusedFields, inferable, incomplete) = collect()
+        }
         func makeTarget(_ node: RecoveredField, inferred: Bool, selection: NSRange? = nil) -> InsertionTarget {
             .init(pid: pid, bundleID: bundleID, element: node.element, window: window,
                   selection: selection ?? node.selection, editable: true, secure: false, axWritable: node.writable,
                   fieldIdentifier: attribute(node.element, kAXIdentifierAttribute) as? String,
                   documentContext: document, inferred: inferred)
         }
-        switch TargetRecovery.decide(focused: fields.filter { $0.focused }.count, candidates: fields.count) {
+        switch TargetRecovery.decide(focused: focusedFields.count, candidates: inferable.count) {
         case .focusedTarget:
-            guard let node = fields.first(where: { $0.focused }) else { return .manual(refusal) }
+            guard let node = focusedFields.first else { return .manual(refusal) }
             return .target(makeTarget(node, inferred: false))
         case .onlyCandidate:
-            guard allowInference, !incomplete, let node = fields.first else { return .manual(refusal) }
+            guard allowInference, !incomplete, let node = inferable.first else { return .manual(refusal) }
             let placed = establishCaretSync(element: node.element, fallback: node.selection)
             return .target(makeTarget(node, inferred: true, selection: placed))
         case .refuse:
