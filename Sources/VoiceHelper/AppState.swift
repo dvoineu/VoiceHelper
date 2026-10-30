@@ -84,18 +84,36 @@ final class AppState: ObservableObject {
         case inserted
         case notice(String)
         case failure(String)
+        /// An insertion the user can still save by hand. The overlay waits for
+        /// that action instead of clearing itself on a timer.
+        case needsAction(String)
 
-        var isFailure: Bool { if case .failure = self { return true }; return false }
+        var isFailure: Bool {
+            switch self {
+            case .failure, .needsAction: return true
+            case .none, .inserted, .notice: return false
+            }
+        }
+
+        /// Seconds until the overlay clears itself; `nil` waits for the user.
+        var autoDismissDelay: TimeInterval? {
+            switch self {
+            case .inserted, .notice: return 2.5
+            case .failure: return 4.5
+            case .none, .needsAction: return nil
+            }
+        }
     }
     @Published var hudResult: HUDResult = .none
     var hudMessage: String {
         switch hudResult {
         case .none: return ""
         case .inserted: return String(localized: "Text inserted")
-        case .notice(let message), .failure(let message): return message
+        case .notice(let message), .failure(let message), .needsAction(let message): return message
         }
     }
     var hudIsError: Bool { hudResult.isFailure }
+    var hudNeedsAction: Bool { if case .needsAction = hudResult { return true }; return false }
     @Published var recordingStartedAt = Date()
 
     // MARK: Settings (persisted)
@@ -584,8 +602,9 @@ final class AppState: ObservableObject {
             try checkSession(operation)
             if insertionLease === execution { insertionLease = nil; typingProgress = nil }
             // An unconfirmed paste is not a warning: the overlay says it is inserted,
-            // and the unconfirmed status stays in Dictations history.
-            show(outcome.isFailure ? .failure(outcome.message) : .inserted)
+            // and the unconfirmed status stays in Dictations history. A refusal keeps
+            // the capsule open with its short reason until the user acts on it.
+            show(outcome.isFailure ? .needsAction(outcome.shortMessage) : .inserted)
         } else { transient(String(localized: "Text ready in Dictations")) }
         await dictations.finish(saved, insertionRequested: false, lease: lease)
         try checkSession(operation)
@@ -738,12 +757,14 @@ final class AppState: ObservableObject {
         show(isError ? .failure(message) : .notice(message))
     }
 
-    /// Shows a result for a fixed time. Failures stay longer so they can be read.
+    /// Shows a result for a fixed time. Failures stay longer so they can be read,
+    /// and a result that offers an action stays until the user takes it.
     private func show(_ result: HUDResult) {
         hudWork?.cancel()
         hudResult = result
+        guard let delay = result.autoDismissDelay else { return }
         hudWork = Task {
-            do { try await Task.sleep(nanoseconds: result.isFailure ? 4_500_000_000 : 2_500_000_000) }
+            do { try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) }
             catch { return }
             if self.hudResult == result { self.hudResult = .none }
         }

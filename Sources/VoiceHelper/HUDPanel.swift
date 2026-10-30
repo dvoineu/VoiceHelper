@@ -111,7 +111,7 @@ struct HUDView: View {
                 }
                 Text(detail)
                     .font(.system(size: 11))
-                    .foregroundColor(state.hudIsError ? Color.red.opacity(0.9) : Color.secondary)
+                    .foregroundColor(detailColor)
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
@@ -135,6 +135,7 @@ struct HUDView: View {
     }
 
     private var headline: String {
+        if state.hudNeedsAction { return String(localized: "Insertion needs attention") }
         if !state.hudMessage.isEmpty { return state.hudIsError ? "Dictation failed" : "Done" }
         switch state.phase {
         case .recording: return "Listening…"
@@ -164,12 +165,20 @@ struct HUDView: View {
     }
 
     private var tint: Color {
+        // Amber marks an insertion the user can still save; red is reserved for
+        // recording and recognition errors.
+        if state.hudNeedsAction { return .orange }
         if state.hudIsError { return .red }
         switch state.phase {
         case .recording: return .red
         case .transcribing, .inserting: return .orange
         case .idle: return state.hudMessage.isEmpty ? .secondary : .green
         }
+    }
+
+    private var detailColor: Color {
+        if state.hudNeedsAction { return .orange.opacity(0.95) }
+        return state.hudIsError ? Color.red.opacity(0.9) : Color.secondary
     }
 
     private var iconName: String {
