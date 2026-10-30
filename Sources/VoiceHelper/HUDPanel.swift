@@ -339,8 +339,11 @@ struct HUDView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 8) {
                 Image(systemName: "exclamationmark.triangle.fill").foregroundColor(.orange)
-                Text(action.title).font(.system(size: 12, weight: .semibold))
-                    .fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(action.title).font(.system(size: 12, weight: .semibold))
+                    Text(action.detail).font(.system(size: 11)).foregroundColor(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 Spacer(minLength: 0)
                 HUDButton(systemImage: "xmark", label: String(localized: "Close")) { state.dismissHUD() }
             }

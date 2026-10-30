@@ -97,7 +97,9 @@ final class AppState: ObservableObject {
         var text: String
         var partial = false
 
-        var title: String { partial ? String(localized: "Partly inserted") : reason.overlayTitle }
+        var title: String { partial ? String(localized: "Partly inserted") : String(localized: "Not inserted") }
+        /// The one-line reason under the title.
+        var detail: String { reason.shortMessage }
         var warning: String? {
             partial ? String(localized: "Some text may already be in the field. Check it before pasting to avoid duplicates.") : nil
         }

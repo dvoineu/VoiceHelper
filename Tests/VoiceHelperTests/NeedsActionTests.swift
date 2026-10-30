@@ -7,7 +7,7 @@ final class NeedsActionTests: XCTestCase {
 
     @MainActor
     func testEveryReasonHasItsOwnShortTitle() {
-        let titles = reasons.map(\.overlayTitle)
+        let titles = reasons.map(\.shortMessage)
         XCTAssertEqual(Set(titles).count, reasons.count)
         for (reason, title) in zip(reasons, titles) {
             XCTAssertLessThan(title.count, 60, "\(reason)")
@@ -20,7 +20,8 @@ final class NeedsActionTests: XCTestCase {
         XCTAssertNil(AppState.NeedsAction(.inserted, text: "x"))
         XCTAssertNil(AppState.NeedsAction(.attemptedUnverified, text: "x"))
         let refusal = AppState.NeedsAction(.requiresManualCopy(.focusChanged), text: "hello")
-        XCTAssertEqual(refusal?.title, InsertionReason.focusChanged.overlayTitle)
+        XCTAssertEqual(refusal?.title, "Not inserted")
+        XCTAssertEqual(refusal?.detail, InsertionReason.focusChanged.shortMessage)
         XCTAssertNil(AppState.HUDResult.needsAction(refusal!).displayDuration)
         XCTAssertTrue(AppState.HUDResult.needsAction(refusal!).dismissibleByEscape)
         XCTAssertFalse(AppState.HUDResult.needsAction(refusal!).isFailure)
