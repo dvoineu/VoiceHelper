@@ -126,7 +126,8 @@ final class VoiceCommandsTests: XCTestCase {
             recognize: { _, _ in "Итоги. Новый абзац. Дальше." }, insertText: { _, _, _, _, _ in .inserted },
             sessionStore: store)
         await runDictation(state)
-        let record = try XCTUnwrap(try await store.list().first)
+        let records = try await store.list()
+        let record = try XCTUnwrap(records.first)
         XCTAssertEqual(record.rawText, "Итоги. Новый абзац. Дальше.")
         XCTAssertEqual(record.text, "Итоги.\n\nДальше.")
         state.shutdown()
