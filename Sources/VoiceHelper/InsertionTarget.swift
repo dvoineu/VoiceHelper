@@ -19,6 +19,21 @@ enum InsertionReason: String, Codable, Sendable {
         case .cancelled: return String(localized: "Insertion was cancelled. Check the destination before copying text from Dictations.")
         }
     }
+    /// One line for the overlay capsule, where `message` would be clipped.
+    var shortMessage: String {
+        switch self {
+        case .focusChanged: return String(localized: "The insertion point moved")
+        case .permissionDenied: return String(localized: "Accessibility access is unavailable")
+        case .secureField: return String(localized: "Secure fields are not supported")
+        case .notEditable: return String(localized: "The field is not editable")
+        case .unknownTarget: return String(localized: "The text field could not be identified")
+        case .eventCreation: return String(localized: "Keyboard events could not be created")
+        case .clipboardRead: return String(localized: "The clipboard could not be saved")
+        case .clipboardWrite: return String(localized: "The clipboard could not be updated")
+        case .previousPastePending: return String(localized: "A previous paste is still pending")
+        case .cancelled: return String(localized: "Insertion was cancelled")
+        }
+    }
 }
 
 /// Counts dispatched UTF-16 units, never confirmed characters in the destination.
@@ -62,6 +77,13 @@ enum InsertionOutcome: Equatable, Sendable {
         case .requiresManualCopy(let r), .failed(let r): return r.message
         case .typingInterrupted(_, let r):
             return String(localized: "Typing stopped. Delivery is not confirmed. Check the original app before copying the full result from Dictations to avoid duplicating text.") + " " + r.message
+        }
+    }
+    /// Overlay text: the actionable reason only, never the recovery instructions.
+    var shortMessage: String {
+        switch self {
+        case .inserted, .attemptedUnverified: return String(localized: "Text inserted")
+        case .requiresManualCopy(let r), .failed(let r), .typingInterrupted(_, let r): return r.shortMessage
         }
     }
 }
