@@ -19,6 +19,9 @@ final class SessionStore: @unchecked Sendable {
     private let maxBytes: Int
     private let maxAudioBytes: Int
     private let maxVolatileBytes: Int
+    /// Memory-only history keeps at most this many dictations; the oldest
+    /// finished ones are dropped first.
+    let memoryRecordLimit: Int
     private var recordingReservations: [UUID: Int] = [:]
     private var retention: DictationRetention
     private var key: SymmetricKey?
@@ -35,11 +38,13 @@ final class SessionStore: @unchecked Sendable {
          now: @escaping @Sendable () -> Date = { Date() },
          maxBytes: Int = 256 * 1024 * 1024, maxAudioBytes: Int = 64 * 1024 * 1024,
          maxVolatileBytes: Int = 64 * 1024 * 1024,
+         memoryRecordLimit: Int = 50,
          fault: @escaping @Sendable (SessionIOPoint, URL) throws -> Void = { _, _ in }) {
         self.directory = directory; initialRetention = retention; self.retention = retention
         self.keyProvider = keyProvider; self.now = now; self.maxBytes = maxBytes
         self.maxAudioBytes = maxAudioBytes; self.fault = fault
         self.maxVolatileBytes = maxVolatileBytes
+        self.memoryRecordLimit = max(1, memoryRecordLimit)
     }
 
     static func standard(retention: DictationRetention) -> SessionStore {
@@ -59,6 +64,7 @@ final class SessionStore: @unchecked Sendable {
             var storageFailure: Error?
             do { try load(); try expire() } catch { storageFailure = error }
             guard rows[id] == nil, !active.contains(id) else { throw SessionStoreError.busy }
+            if retention == .off { evictOldestInMemory(keeping: memoryRecordLimit - 1) }
             guard rows.count < 200 else { throw SessionStoreError.quota }
             // Reserve fallback RAM before AppState starts the microphone, even
             // with durable retention: disk/Keychain can fail during capture.
@@ -495,6 +501,15 @@ final class SessionStore: @unchecked Sendable {
         }
         rows[id] = nil; volatileAudio[id] = nil; buffers[id] = nil; active.remove(id); recordingReservations[id] = nil
         admission.withLock { _ = droppedAudio.remove(id) }
+    }
+
+    private func evictOldestInMemory(keeping limit: Int) {
+        let finished = rows.values.filter { !active.contains($0.id) }.sorted { $0.createdAt < $1.createdAt }
+        var excess = rows.count - limit
+        for row in finished where excess > 0 {
+            rows[row.id] = nil; volatileAudio[row.id] = nil; buffers[row.id] = nil
+            excess -= 1
+        }
     }
 
     private func retainVolatile(_ data: Data, id: UUID) throws {

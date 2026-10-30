@@ -100,6 +100,37 @@ struct SavedDictation: Codable, Identifiable, Equatable, Sendable {
         default: return status.title
         }
     }
+    enum HistoryStatus: Equatable, Sendable {
+        case inserted, notInserted, interrupted, failed, unconfirmed, inProgress, ready
+        var title: String {
+            switch self {
+            case .inserted: return String(localized: "Inserted")
+            case .notInserted: return String(localized: "Not inserted")
+            case .interrupted: return String(localized: "Interrupted")
+            case .failed: return String(localized: "Error")
+            case .unconfirmed: return String(localized: "Unconfirmed")
+            case .inProgress: return String(localized: "In progress")
+            case .ready: return String(localized: "Text ready")
+            }
+        }
+    }
+    /// One status per history row: the insertion result wins over the
+    /// recognition state, so a recovered-then-pasted dictation reads Inserted.
+    var historyStatus: HistoryStatus {
+        switch insertionOutcome {
+        case .inserted?: return .inserted
+        case .attemptedUnverified?: return .unconfirmed
+        case .requiresManualCopy?, .failed?: return .notInserted
+        case .typingInterrupted?: return .interrupted
+        case nil: break
+        }
+        switch status {
+        case .interrupted, .cancelled: return .interrupted
+        case .failed: return .failed
+        case .recording, .recorded, .recognizing: return .inProgress
+        case .ready, .insertionRequested: return .ready
+        }
+    }
     // Runtime flags are deliberately excluded from the on-disk schema.
     var isDurable = false
     var storageWarning: String?
