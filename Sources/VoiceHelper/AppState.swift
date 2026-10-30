@@ -693,7 +693,8 @@ final class AppState: ObservableObject {
         else {
             outcome = try await TextInjector.insert(text, method: method, restoreClipboard: restore,
                 target: target, verify: currentlyAllowed, verificationLease: consent, client: insertionClient,
-                executionLease: execution, relaxedTarget: insertionReliability.relaxedTarget, onTypingProgress: { [weak self] progress in
+                executionLease: execution, relaxedTarget: insertionReliability.relaxedTarget,
+                trust: systemIntegration ? TextInjector.pasteTrust : nil, onTypingProgress: { [weak self] progress in
                     guard let self, self.sessionID == operation, self.insertionLease === execution else { return }
                     self.typingProgress = progress
                 })
@@ -701,7 +702,7 @@ final class AppState: ObservableObject {
         if verificationLease === consent { verificationLease = nil }
         try checkSession(operation)
         if TextInjector.clipboardRestorationFailed {
-            dictations.warning = String(localized: "The previous clipboard could not be restored. Check the destination and use Restore Previous Clipboard in Dictations.")
+            dictations.warning = String(localized: "The previous clipboard could not be restored. Check the destination and use Restore Previous Clipboard in History.")
         }
         if insertionLease === execution { insertionLease = nil; typingProgress = nil }
         return outcome

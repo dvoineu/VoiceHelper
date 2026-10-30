@@ -9,6 +9,9 @@ enum TextInjector {
     static func leavePendingClipboardOnQuit() { restoration.discard() }
     static var hasPendingClipboard: Bool { restoration.hasPending }
     static var clipboardRestorationFailed: Bool { restoration.lastRestoreFailed }
+    /// Apps whose pastes have been confirmed often enough to restore the
+    /// clipboard on a timer after an unconfirmed paste.
+    static let pasteTrust = PasteTrustLedger(defaults: .standard)
     static func captureTarget() async -> InsertionDestination { await InsertionClient.system.capture() }
 
     enum Method: String, CaseIterable, Identifiable {
@@ -33,6 +36,8 @@ enum TextInjector {
                        clipboard: ClipboardRestoration? = nil,
                        executionLease: SessionLease? = nil,
                        relaxedTarget: Bool = false,
+                       trust: PasteTrustLedger? = nil,
+                       trustedRestoreDelay: TimeInterval = PasteTrust.restoreDelay,
                        onTypingProgress: ((TypingProgress) -> Void)? = nil) async throws -> InsertionOutcome {
         func checkExecution() throws { try Task.checkCancellation(); try executionLease?.check() }
         try checkExecution()
@@ -141,12 +146,23 @@ enum TextInjector {
                 try Task.checkCancellation()
                 if verified {
                     if pasteRequested {
-                        if restoreClipboard { owner.restorePending() } else { owner.discard() }
+                        trust?.record(original.bundleID, confirmed: true)
+                        if restoreClipboard {
+                            owner.restorePending()
+                            log("clipboard restored: confirmed paste")
+                        } else { owner.discard() }
                     }
                     return .inserted
                 }
                 try await Task.sleep(nanoseconds: 50_000_000)
             }
+            if pasteRequested { trust?.record(original.bundleID, confirmed: false) }
+        }
+        // An unconfirmed paste keeps the clipboard pending. Only apps with a
+        // clean confirmed history get a timed restore; others wait for the next
+        // paste, a user copy or quit.
+        if pasteRequested, restoreClipboard, trust?.isTrusted(original.bundleID) == true {
+            owner.scheduleRestore(after: trustedRestoreDelay)
         }
         return .attemptedUnverified
     }
@@ -263,9 +279,26 @@ final class ClipboardRestoration {
     private(set) var lastRestoreFailed = false
     private let write: (([NSPasteboardItem], NSPasteboard) -> Bool)?
     init(write: (([NSPasteboardItem], NSPasteboard) -> Bool)? = nil) { self.write = write }
+    private var timedRestore: Task<Void, Never>?
     var hasPending: Bool {
-        if let pending, pending.pasteboard.changeCount != pending.changeCount { self.pending = nil }
+        if let pending, pending.pasteboard.changeCount != pending.changeCount {
+            // Someone else wrote the clipboard (usually the user copying):
+            // never overwrite it with the old contents.
+            self.pending = nil
+            log("clipboard pending dropped: the clipboard changed")
+        }
         return pending != nil
+    }
+
+    /// Restores the held clipboard after `delay` if this paste still owns it.
+    func scheduleRestore(after delay: TimeInterval) {
+        guard let id = pending?.id else { return }
+        timedRestore?.cancel()
+        timedRestore = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(max(0, delay) * 1_000_000_000))
+            guard let self, !Task.isCancelled, self.pending?.id == id, self.hasPending else { return }
+            if self.restorePending() { log("clipboard restored: trusted app after delay") }
+        }
     }
 
     /// The clipboard from before an unconfirmed paste, while `pasteboard` still
@@ -299,7 +332,7 @@ final class ClipboardRestoration {
         }
     }
 
-    func discard() { pending = nil; lastRestoreFailed = false }
+    func discard() { pending = nil; lastRestoreFailed = false; timedRestore?.cancel() }
 }
 
 /// Copy is explicit, but a failed write must not erase the user's old formats.
@@ -334,4 +367,43 @@ enum ClipboardWriter {
         guard receipt.isCurrent(on: board) else { throw PasteboardSnapshot.ReadError() }
         return receipt
     }
+}
+
+/// Per-app paste history, by bundle ID only: an app is trusted after three
+/// confirmed pastes and no unconfirmed one.
+struct PasteTrust: Codable, Equatable, Sendable {
+    static let restoreDelay: TimeInterval = 1.5
+    static let requiredConfirmations = 3
+    struct Counts: Codable, Equatable, Sendable { var confirmed = 0; var unconfirmed = 0 }
+    private(set) var apps: [String: Counts] = [:]
+
+    mutating func record(_ bundleID: String?, confirmed: Bool) {
+        guard let bundleID, !bundleID.isEmpty else { return }
+        if confirmed { apps[bundleID, default: Counts()].confirmed += 1 }
+        else { apps[bundleID, default: Counts()].unconfirmed += 1 }
+    }
+
+    func isTrusted(_ bundleID: String?) -> Bool {
+        guard let bundleID, let counts = apps[bundleID] else { return false }
+        return counts.confirmed >= Self.requiredConfirmations && counts.unconfirmed == 0
+    }
+}
+
+@MainActor
+final class PasteTrustLedger {
+    private(set) var trust: PasteTrust
+    private let defaults: UserDefaults?
+    private static let key = "pasteTrust"
+
+    init(defaults: UserDefaults?) {
+        self.defaults = defaults
+        trust = defaults?.data(forKey: Self.key).flatMap { try? JSONDecoder().decode(PasteTrust.self, from: $0) } ?? PasteTrust()
+    }
+
+    func record(_ bundleID: String?, confirmed: Bool) {
+        trust.record(bundleID, confirmed: confirmed)
+        if let data = try? JSONEncoder().encode(trust) { defaults?.set(data, forKey: Self.key) }
+    }
+
+    func isTrusted(_ bundleID: String?) -> Bool { trust.isTrusted(bundleID) }
 }

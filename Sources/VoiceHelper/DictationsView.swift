@@ -75,6 +75,13 @@ struct DictationsTab: View {
                 .textFieldStyle(.roundedBorder)
                 .frame(maxWidth: 260)
             Spacer()
+            if TextInjector.hasPendingClipboard {
+                Button("Restore Previous Clipboard") {
+                    if TextInjector.restorePendingClipboard() { library.notice = String(localized: "Previous clipboard restored") }
+                    else { library.error = String(localized: "The previous clipboard could not be restored. Check clipboard access and try again.") }
+                }
+                .help("Puts back what was on the clipboard before the last unconfirmed paste.")
+            }
             Picker("Keep", selection: Binding(get: { library.retention }, set: { pendingRetention = $0 })) {
                 ForEach(DictationRetention.allCases) { Text($0.title).tag($0) }
             }
@@ -172,12 +179,6 @@ struct DictationsTab: View {
                     .font(.caption).foregroundColor(.secondary)
             }
             if !record.isDurable { Text("Kept in memory until VoiceHelper quits.").font(.caption).foregroundColor(.secondary) }
-            if TextInjector.hasPendingClipboard {
-                Button("Restore Previous Clipboard") {
-                    if TextInjector.restorePendingClipboard() { library.notice = nil }
-                    else { library.error = String(localized: "The previous clipboard could not be restored. Check clipboard access and try again.") }
-                }
-            }
         }
     }
 
