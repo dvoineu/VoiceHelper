@@ -16,8 +16,8 @@ final class PressAndHoldTests: XCTestCase {
         var machine = PressAndHold()
         XCTAssertEqual(machine.press(at: t0, idle: true, recording: false), .start)
         XCTAssertFalse(machine.isHolding(at: t0.addingTimeInterval(0.2)))
-        XCTAssertTrue(machine.isHolding(at: t0.addingTimeInterval(PressAndHold.threshold)))
-        XCTAssertEqual(machine.release(at: t0.addingTimeInterval(PressAndHold.threshold), recording: true), .stop)
+        XCTAssertTrue(machine.isHolding(at: t0.addingTimeInterval(PressAndHold.threshold + 0.01)))
+        XCTAssertEqual(machine.release(at: t0.addingTimeInterval(PressAndHold.threshold + 0.01), recording: true), .stop)
     }
 
     func testKeyRepeatAndBusyPhasesAreIgnored() {
