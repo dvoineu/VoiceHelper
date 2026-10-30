@@ -66,7 +66,10 @@ open build/VoiceHelper.app
 | Permissions | статус и выдача разрешений микрофона и Accessibility |
 
 Локальные модели лежат в `~/Library/Application Support/VoiceHelper/Models/`
-(можно скопировать туда готовый `ggml-*.bin` вручную). Логи работы — в `~/Library/Logs/VoiceHelper.log`.
+(можно скопировать туда готовый `ggml-*.bin` вручную). Логи работы — в `~/Library/Logs/VoiceHelper.log`:
+каждая строка начинается с локального времени и PID процесса (`2026-10-30 16:52:56.123 [VoiceHelper 4242] …`),
+при 5 МБ файл переносится в `VoiceHelper.1.log` (хранится одна предыдущая копия). `swift test` в этот файл
+не пишет; переменная `VH_LOG_FILE` задаёт другой файл (пустое значение — только stderr).
 
 ### Микрофон и прерывание записи
 
