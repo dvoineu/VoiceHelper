@@ -71,6 +71,14 @@ struct InsertionTarget: @unchecked Sendable {
     let axWritable: Bool
     var fieldIdentifier: String? = nil
     var documentContext: String? = nil
+    /// True when the field was recovered without AX focus and the client placed
+    /// the caret itself. Never part of identity comparisons: the same field may
+    /// arrive focused on one capture and inferred on another.
+    var inferred: Bool = false
+    /// False when the app reports no editable signals (Terminal.app): its AX
+    /// selection follows program output, not the input cursor, so a moved
+    /// selection is no evidence that the insertion point changed.
+    var caretTracked: Bool = true
 
     func sameField(_ other: Self) -> Bool {
         pid == other.pid && bundleID == other.bundleID && fieldIdentifier == other.fieldIdentifier
@@ -84,9 +92,38 @@ enum InsertionDestination: Sendable {
     case target(InsertionTarget), manual(InsertionReason)
 }
 
+/// Pure target-choice rules for recovery walks; the probe supplies the counts.
+/// A focused field always wins; without focus only a single candidate may be
+/// inferred, and only the caller decides whether inference is allowed at all.
+enum TargetRecovery: Equatable {
+    enum Decision: Equatable { case focusedTarget, onlyCandidate, refuse }
+    static let textRoles = [kAXTextFieldRole as String, kAXTextAreaRole as String, kAXComboBoxRole as String]
+
+    /// A focused text field can receive dictation even when the app omits
+    /// editable signals (Terminal.app reports none); the caret must be known.
+    static func deliverable(role: String?, enabled: Bool) -> Bool {
+        guard let role, textRoles.contains(role) else { return false }
+        return enabled
+    }
+    /// A field without focus may be inferred only when it is clearly editable.
+    static func inferable(role: String?, enabled: Bool, editable: Bool) -> Bool {
+        deliverable(role: role, enabled: enabled) && editable
+    }
+
+    static func decide(focused: Int, candidates: Int) -> Decision {
+        if focused == 1 { return .focusedTarget }
+        if focused == 0 && candidates == 1 { return .onlyCandidate }
+        return .refuse
+    }
+}
+
 @MainActor
 struct InsertionClient {
+    /// Initial targeting: may recover a field the app's focus reporting hides.
     var capture: () async -> InsertionDestination
+    /// Strict re-validation during delivery: resolves only the focused field and
+    /// never recovers, infers or clicks a target. Nil falls back to `capture`.
+    var recapture: (() async -> InsertionDestination)? = nil
     var replace: (InsertionTarget, String, SessionLease) async -> Bool
     var verify: (InsertionTarget, String, SessionLease) async -> Bool
     var preparePaste: (pid_t) throws -> (() -> Void)
@@ -95,14 +132,9 @@ struct InsertionClient {
     var writeClipboard: (String, NSPasteboard, PasteboardSnapshot) throws -> ClipboardReplacement = { try ClipboardWriter.copy($0, to: $1, snapshot: $2) }
 
     static var system: Self {
-        .init(capture: {
-            guard Permissions.accessibilityTrusted else { return .manual(.permissionDenied) }
-            guard !IsSecureEventInputEnabled() else { return .manual(.secureField) }
-            guard let app = NSWorkspace.shared.frontmostApplication else { return .manual(.unknownTarget) }
-            let result = await AXInsertionProbe.shared.capture(pid: app.processIdentifier, bundleID: app.bundleIdentifier)
-            guard NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier else { return .manual(.focusChanged) }
-            return result
-        }, replace: { target, text, lease in await AXInsertionProbe.shared.replace(target, text: text, lease: lease) },
+        .init(capture: { await frontmostDestination(recovering: true) },
+              recapture: { await frontmostDestination(recovering: false) },
+              replace: { target, text, lease in await AXInsertionProbe.shared.replace(target, text: text, lease: lease) },
               verify: { target, text, lease in await AXInsertionProbe.shared.verify(target, text: text, lease: lease) },
               preparePaste: { pid in
             guard let source = CGEventSource(stateID: .hidSystemState),
@@ -119,6 +151,18 @@ struct InsertionClient {
             down.postToPid(pid); up.postToPid(pid)
         })
     }
+
+    private static func frontmostDestination(recovering: Bool) async -> InsertionDestination {
+        guard Permissions.accessibilityTrusted else { return .manual(.permissionDenied) }
+        guard !IsSecureEventInputEnabled() else { return .manual(.secureField) }
+        guard let app = NSWorkspace.shared.frontmostApplication else { return .manual(.unknownTarget) }
+        let probe = AXInsertionProbe.shared
+        let result = recovering
+            ? await probe.recover(pid: app.processIdentifier, bundleID: app.bundleIdentifier)
+            : await probe.capture(pid: app.processIdentifier, bundleID: app.bundleIdentifier)
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier else { return .manual(.focusChanged) }
+        return result
+    }
 }
 
 private final class AXInsertionProbe: @unchecked Sendable {
@@ -128,9 +172,23 @@ private final class AXInsertionProbe: @unchecked Sendable {
         await withCheckedContinuation { c in queue.async { c.resume(returning: body()) } }
     }
     func capture(pid: pid_t, bundleID: String?) async -> InsertionDestination {
-        await run { Self.captureSync(pid: pid, bundleID: bundleID) }
+        await run { Self.captureSync(pid: pid, bundleID: bundleID, recovery: false) }
     }
-    private static func captureSync(pid: pid_t, bundleID: String?) -> InsertionDestination {
+    /// Initial targeting: may recover a field the app's focus reporting hides and
+    /// place the caret into it once. Strict re-validation never does either.
+    func recover(pid: pid_t, bundleID: String?) async -> InsertionDestination {
+        await run {
+            let result = Self.captureSync(pid: pid, bundleID: bundleID, recovery: true)
+            guard case .target(let target) = result, target.inferred else { return result }
+            let selection = Self.establishCaretSync(element: target.element, fallback: target.selection)
+            return .target(.init(pid: target.pid, bundleID: target.bundleID, element: target.element,
+                                 window: target.window, selection: selection, editable: target.editable,
+                                 secure: target.secure, axWritable: target.axWritable,
+                                 fieldIdentifier: target.fieldIdentifier, documentContext: target.documentContext,
+                                 inferred: true, caretTracked: target.caretTracked))
+        }
+    }
+    private static func captureSync(pid: pid_t, bundleID: String?, recovery: Bool) -> InsertionDestination {
         guard AXIsProcessTrusted() else { return .manual(.permissionDenied) }
         guard !IsSecureEventInputEnabled() else { return .manual(.secureField) }
         let system = AXUIElementCreateSystemWide()
@@ -140,7 +198,14 @@ private final class AXInsertionProbe: @unchecked Sendable {
         guard AXUIElementGetPid(front, &frontPID) == .success, frontPID == pid else { return .manual(.focusChanged) }
         let app = AXUIElementCreateApplication(pid)
         _ = AXUIElementSetMessagingTimeout(app, 0.05)
-        guard let element = elementAttribute(app, kAXFocusedUIElementAttribute) else { return .manual(.unknownTarget) }
+        let window = elementAttribute(app, kAXFocusedWindowAttribute)
+        let document = window.flatMap { attribute($0, kAXDocumentAttribute) as? String }
+        guard let element = elementAttribute(app, kAXFocusedUIElementAttribute) else {
+            // Chromium-family apps often report no focused element while their
+            // tree still marks the real text field as focused.
+            return recoverFromTree(pid: pid, bundleID: bundleID, app: app, window: window, document: document,
+                                   allowInference: false, enableAccessibility: recovery, refusal: .unknownTarget)
+        }
         _ = AXUIElementSetMessagingTimeout(element, 0.05)
         var actualPID: pid_t = 0
         guard AXUIElementGetPid(element, &actualPID) == .success, actualPID == pid else { return .manual(.unknownTarget) }
@@ -149,19 +214,149 @@ private final class AXInsertionProbe: @unchecked Sendable {
         if secure { return .manual(.secureField) }
         let writable = settable(element, kAXSelectedTextAttribute)
         let editable = (attribute(element, "AXEditable") as? Bool) == true || writable || settable(element, kAXValueAttribute)
-        let knownRole = [kAXTextFieldRole as String, kAXTextAreaRole as String, kAXComboBoxRole as String].contains(role ?? "")
-        guard knownRole, editable, (attribute(element, kAXEnabledAttribute) as? Bool) != false else { return .manual(.notEditable) }
-        let window = elementAttribute(app, kAXFocusedWindowAttribute)
-        let document = window.flatMap { attribute($0, kAXDocumentAttribute) as? String }
-        return .target(.init(pid: pid, bundleID: bundleID, element: element,
-                             window: window,
-                             selection: selection(element), editable: true, secure: false, axWritable: writable,
-                             fieldIdentifier: attribute(element, kAXIdentifierAttribute) as? String, documentContext: document))
+        let enabled = (attribute(element, kAXEnabledAttribute) as? Bool) != false
+        if TargetRecovery.textRoles.contains(role ?? "") {
+            // Focused text fields are deliverable even when the app omits
+            // editable signals (Terminal.app reports none).
+            guard TargetRecovery.deliverable(role: role, enabled: enabled) else { return .manual(.notEditable) }
+            return .target(.init(pid: pid, bundleID: bundleID, element: element,
+                                 window: window,
+                                 selection: selection(element), editable: true, secure: false, axWritable: writable,
+                                 fieldIdentifier: attribute(element, kAXIdentifierAttribute) as? String, documentContext: document,
+                                 caretTracked: editable))
+        }
+        // Focus sits on a container (Chromium web areas). Recover another
+        // field only when the container is not an editing surface itself, so
+        // a focused editor with an unexposed caret is never retargeted.
+        return recoverFromTree(pid: pid, bundleID: bundleID, app: app, window: window, document: document,
+                               allowInference: recovery && !editable, enableAccessibility: recovery, refusal: .notEditable)
+    }
+    private struct RecoveredField {
+        let element: AXUIElement
+        let writable: Bool
+        let selection: NSRange
+    }
+    /// Walks the focused window for text fields the focus attribute hides.
+    /// A focused field always wins; a single candidate is used only when the
+    /// caller allows inference and the tree was read completely.
+    private static func recoverFromTree(pid: pid_t, bundleID: String?, app: AXUIElement,
+                                        window: AXUIElement?, document: String?,
+                                        allowInference: Bool, enableAccessibility: Bool,
+                                        refusal: InsertionReason) -> InsertionDestination {
+        func collect() -> (focusedFields: [RecoveredField], inferable: [RecoveredField], incomplete: Bool) {
+            var focusedFields: [RecoveredField] = [], inferable: [RecoveredField] = []
+            var incomplete = false, scanned = 0
+            func walk(_ element: AXUIElement, depth: Int) {
+                scanned += 1
+                guard scanned <= 20_000, depth <= 64 else { return }
+                if let role = attribute(element, kAXRoleAttribute) as? String,
+                   (attribute(element, kAXSubroleAttribute) as? String) != (kAXSecureTextFieldSubrole as String),
+                   let range = selection(element) {
+                    let writable = settable(element, kAXSelectedTextAttribute)
+                    let editable = (attribute(element, "AXEditable") as? Bool) == true || writable || settable(element, kAXValueAttribute)
+                    let enabled = (attribute(element, kAXEnabledAttribute) as? Bool) != false
+                    let node = RecoveredField(element: element, writable: writable, selection: range)
+                    if (attribute(element, kAXFocusedAttribute) as? Bool) == true,
+                       TargetRecovery.deliverable(role: role, enabled: enabled) {
+                        focusedFields.append(node)
+                    } else if TargetRecovery.inferable(role: role, enabled: enabled, editable: editable) {
+                        inferable.append(node)
+                    }
+                }
+                let (error, children) = children(element)
+                if error == .cannotComplete { incomplete = true }
+                for child in children { walk(child, depth: depth + 1) }
+            }
+            walk(window ?? app, depth: 0)
+            return (focusedFields, inferable, incomplete)
+        }
+        var (focusedFields, inferable, incomplete) = collect()
+        if enableAccessibility, focusedFields.isEmpty, inferable.isEmpty {
+            // VS Code-family editors keep their AX tree off until an
+            // accessibility client announces itself. Only the initial capture
+            // pays for this: strict re-validation runs before every typed chunk.
+            _ = AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+            usleep(500_000)
+            (focusedFields, inferable, incomplete) = collect()
+        }
+        func makeTarget(_ node: RecoveredField, inferred: Bool, selection: NSRange? = nil) -> InsertionTarget {
+            .init(pid: pid, bundleID: bundleID, element: node.element, window: window,
+                  selection: selection ?? node.selection, editable: true, secure: false, axWritable: node.writable,
+                  fieldIdentifier: attribute(node.element, kAXIdentifierAttribute) as? String,
+                  documentContext: document, inferred: inferred)
+        }
+        switch TargetRecovery.decide(focused: focusedFields.count, candidates: inferable.count) {
+        case .focusedTarget:
+            guard let node = focusedFields.first else { return .manual(refusal) }
+            return .target(makeTarget(node, inferred: false))
+        case .onlyCandidate:
+            guard allowInference, !incomplete, let node = inferable.first else { return .manual(refusal) }
+            let placed = establishCaretSync(element: node.element, fallback: node.selection)
+            return .target(makeTarget(node, inferred: true, selection: placed))
+        case .refuse:
+            return .manual(refusal)
+        }
+    }
+    /// Places the caret at the end of a recovered field so caret-following
+    /// delivery (paste, keystrokes) lands in it, and returns the fresh selection
+    /// for later strict re-validation.
+    private static func establishCaretSync(element: AXUIElement, fallback: NSRange?) -> NSRange? {
+        guard let position = attribute(element, kAXPositionAttribute), CFGetTypeID(position) == AXValueGetTypeID(),
+              let size = attribute(element, kAXSizeAttribute), CFGetTypeID(size) == AXValueGetTypeID() else { return fallback }
+        var point = CGPoint.zero, extent = CGSize.zero
+        AXValueGetValue(position as! AXValue, .cgPoint, &point)
+        AXValueGetValue(size as! AXValue, .cgSize, &extent)
+        guard extent.width > 1, extent.height > 1, let source = CGEventSource(stateID: .hidSystemState) else { return fallback }
+        let center = CGPoint(x: point.x + extent.width / 2, y: point.y + extent.height / 2)
+        CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: center, mouseButton: .left)?.post(tap: .cghidEventTap)
+        usleep(60_000)
+        CGEvent(mouseEventSource: source, mouseType: .leftMouseDown, mouseCursorPosition: center, mouseButton: .left)?.post(tap: .cghidEventTap)
+        usleep(50_000)
+        CGEvent(mouseEventSource: source, mouseType: .leftMouseUp, mouseCursorPosition: center, mouseButton: .left)?.post(tap: .cghidEventTap)
+        // The click is processed asynchronously by the target app: a caret set
+        // too early is reverted when the click finally lands. Wait for focus,
+        // then keep placing the caret until it survives a full round trip.
+        for _ in 0..<10 {
+            usleep(50_000)
+            if (attribute(element, kAXFocusedAttribute) as? Bool) == true { break }
+        }
+        if let length = attribute(element, "AXNumberOfCharacters") as? Int, length >= 0 {
+            for _ in 0..<4 {
+                var end = CFRange(location: length, length: 0)
+                guard let value = AXValueCreate(.cfRange, &end),
+                      AXUIElementSetAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, value) == .success else { break }
+                usleep(150_000)
+                if let current = selection(element), current.location == length, current.length == 0 { return current }
+            }
+        }
+        // Cmd+Down is the fallback move to the end of the text. It is posted to
+        // the HID tap because pid-targeted arrow keys are ignored by web
+        // editors, and repeated only while the caret keeps advancing.
+        var previous: NSRange?
+        for _ in 0..<3 {
+            guard let down = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_DownArrow), keyDown: true),
+                  let up = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_DownArrow), keyDown: false) else { break }
+            down.flags = .maskCommand; up.flags = .maskCommand
+            down.post(tap: .cghidEventTap)
+            usleep(50_000)
+            up.post(tap: .cghidEventTap)
+            usleep(120_000)
+            let current = selection(element)
+            if let current, let previous, current == previous { break }
+            previous = current
+        }
+        return selection(element) ?? fallback
+    }
+    private static func children(_ element: AXUIElement) -> (AXError, [AXUIElement]) {
+        var value: CFTypeRef?
+        let error = AXUIElementCopyAttributeValue(element, kAXChildrenAttribute as CFString, &value)
+        guard error == .success, let list = value as? [AXUIElement] else { return (error, []) }
+        return (.success, list)
     }
     func replace(_ target: InsertionTarget, text: String, lease: SessionLease) async -> Bool {
         await run {
             guard (try? lease.check()) != nil else { return false }
-            guard case .target(let current) = Self.captureSync(pid: target.pid, bundleID: target.bundleID), target.matches(current) else {
+            guard case .target(let current) = Self.captureSync(pid: target.pid, bundleID: target.bundleID, recovery: false), target.matches(current) else {
                 if ProcessInfo.processInfo.environment["VH_INSERTION_TRACE"] == "1" { log("insertion AX: target changed before setter") }
                 return false
             }
@@ -179,7 +374,7 @@ private final class AXInsertionProbe: @unchecked Sendable {
             guard (try? lease.check()) != nil else { return false }
             guard let before = target.selection, before.location >= 0, before.location <= Int.max - text.utf16.count, text.utf16.count <= 32768,
                   AXIsProcessTrusted(), !IsSecureEventInputEnabled(),
-                  case .target(let current) = Self.captureSync(pid: target.pid, bundleID: target.bundleID), target.sameField(current),
+                  case .target(let current) = Self.captureSync(pid: target.pid, bundleID: target.bundleID, recovery: false), target.sameField(current),
                   let after = Self.selection(target.element), after.length == 0,
                   after.location == before.location + text.utf16.count else { return false }
             var range = CFRange(location: before.location, length: text.utf16.count)

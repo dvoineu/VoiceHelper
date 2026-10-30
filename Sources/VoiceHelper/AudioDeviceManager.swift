@@ -92,8 +92,10 @@ final class AudioDeviceManager: ObservableObject {
             guard let current = next.inputs.first(where: { $0.uid == previous.uid && $0.id == previous.id }) else {
                 onInterruption?(.deviceUnavailable); return
             }
-            if selectedUID.isEmpty, next.defaultID != previous.id { onInterruption?(.inputChanged) }
-            else if current.sampleRate != previous.sampleRate || current.channels != previous.channels {
+            // Capture stays bound to the device it started on, so a new system
+            // default (a virtual audio device or headset taking over) applies
+            // to the next dictation instead of discarding this one.
+            if current.sampleRate != previous.sampleRate || current.channels != previous.channels {
                 if ProcessInfo.processInfo.environment["VH_AUDIO_TRACE"] == "1" {
                     log("audio input configuration: \(previous.sampleRate)/\(previous.channels) -> \(current.sampleRate)/\(current.channels)")
                 }

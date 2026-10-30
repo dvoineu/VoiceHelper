@@ -182,12 +182,14 @@ final class AudioLifecycleTests: XCTestCase {
     }
 
     @MainActor
-    func testDefaultInputChangeInterruptsOnlyFollowingSelection() throws {
+    func testDefaultInputChangeKeepsRecordingOnBoundDevice() throws {
         var snapshot = AudioInputSnapshot(inputs: [Self.input(), Self.input(id: 13, uid: "usb")], defaultID: 12)
         let manager = AudioDeviceManager(monitor: false, persistSelection: false, inventory: { snapshot })
         var events: [AudioInterruption] = []; manager.onInterruption = { events.append($0) }
         XCTAssertEqual(try manager.beginUse().id, 12)
-        snapshot.defaultID = 13; manager.refresh(); XCTAssertEqual(events, [.inputChanged])
+        snapshot.defaultID = 13; manager.refresh(); XCTAssertTrue(events.isEmpty)
+        XCTAssertEqual(manager.activeInput?.id, 12)
+        manager.endUse(); XCTAssertEqual(try manager.beginUse().id, 13, "The next dictation follows the new default")
         manager.endUse(); manager.selectedUID = "built-in"; _ = try manager.beginUse(); events.removeAll()
         snapshot.defaultID = 12; manager.refresh(); XCTAssertTrue(events.isEmpty)
         snapshot.inputs = [Self.input(id: 13, uid: "usb")]; manager.refresh()

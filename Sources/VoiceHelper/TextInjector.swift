@@ -55,12 +55,14 @@ enum TextInjector {
         func refusal() async throws -> InsertionReason? {
             for attempt in 0..<20 {
             try checkExecution()
-            let current = await client.capture()
+            let current = await (client.recapture ?? client.capture)()
             try checkExecution()
             if case .manual(let reason) = current { return reason }
             guard case .target(let next) = current, original.sameField(next) else { return .focusChanged }
             if next.secure { return .secureField }
             if !next.editable { return .notEditable }
+            // Terminal-like fields: the AX selection follows program output.
+            if !original.caretTracked { pendingCaret = nil; return nil }
             if next.selection == expectedSelection { pendingCaret = nil; return nil }
             if pendingCaret != nil, next.selection == pendingCaret, attempt < 19 {
                 try await Task.sleep(nanoseconds: 10_000_000); continue
@@ -104,7 +106,11 @@ enum TextInjector {
                 return sent > 0 ? stopped(reason) : .requiresManualCopy(reason)
             } catch { return sent > 0 ? stopped(.eventCreation) : .failed(.eventCreation) }
         } else {
-            guard !owner.hasPending else { return .requiresManualCopy(.previousPastePending) }
+            // An earlier unconfirmed paste still owns the clipboard: chain onto it
+            // and keep the user's original clipboard for the eventual restore,
+            // instead of refusing every dictation after an unverified paste.
+            let chained = owner.pendingOriginal(on: pasteboard)
+            guard chained != nil || !owner.hasPending else { return .requiresManualCopy(.previousPastePending) }
             let post: () -> Void
             do { post = try client.preparePaste(original.pid) } catch { return .failed(.eventCreation) }
             let snapshot: PasteboardSnapshot
@@ -112,12 +118,12 @@ enum TextInjector {
             if let reason = try await refusal() { return .requiresManualCopy(reason) }
             let replacement: ClipboardReplacement
             do { replacement = try client.writeClipboard(text, pasteboard, snapshot) } catch { return .failed(.clipboardWrite) }
-            owner.hold(replacement.previous, pasteboard: pasteboard, changeCount: replacement.changeCount)
+            owner.hold(chained ?? replacement.previous, pasteboard: pasteboard, changeCount: replacement.changeCount)
             guard replacement.isCurrent(on: pasteboard) else { owner.discard(); return .failed(.clipboardWrite) }
             pasteRequested = true
             post()
         }
-        if verify {
+        if verify, original.caretTracked {
             // Poll only the expected inserted range; no additional write/retry.
             for _ in 0..<10 {
                 try Task.checkCancellation()
@@ -254,6 +260,13 @@ final class ClipboardRestoration {
     var hasPending: Bool {
         if let pending, pending.pasteboard.changeCount != pending.changeCount { self.pending = nil }
         return pending != nil
+    }
+
+    /// The clipboard from before an unconfirmed paste, while `pasteboard` still
+    /// holds exactly what that paste wrote.
+    func pendingOriginal(on pasteboard: NSPasteboard) -> PasteboardSnapshot? {
+        guard hasPending, let pending, pending.pasteboard.name == pasteboard.name else { return nil }
+        return pending.snapshot
     }
 
     func hold(_ snapshot: PasteboardSnapshot, pasteboard: NSPasteboard, changeCount: Int) {
