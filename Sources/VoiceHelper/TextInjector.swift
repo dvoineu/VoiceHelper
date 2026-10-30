@@ -18,9 +18,9 @@ enum TextInjector {
         var id: String { rawValue }
         var label: String {
             switch self {
-            case .accessibility: return String(localized: "Insert using Accessibility")
-            case .paste: return String(localized: "Paste at cursor (⌘V)")
-            case .type: return String(localized: "Type as keystrokes")
+            case .accessibility: return String(localized: "Accessibility")
+            case .paste: return String(localized: "Paste via clipboard (⌘V)")
+            case .type: return String(localized: "Type characters")
             }
         }
     }
@@ -32,6 +32,7 @@ enum TextInjector {
                        client: InsertionClient? = nil, pasteboard: NSPasteboard = .general,
                        clipboard: ClipboardRestoration? = nil,
                        executionLease: SessionLease? = nil,
+                       relaxedTarget: Bool = false,
                        onTypingProgress: ((TypingProgress) -> Void)? = nil) async throws -> InsertionOutcome {
         func checkExecution() throws { try Task.checkCancellation(); try executionLease?.check() }
         try checkExecution()
@@ -58,6 +59,11 @@ enum TextInjector {
             let current = await (client.recapture ?? client.capture)()
             try checkExecution()
             if case .manual(let reason) = current { return reason }
+            // Fast reliability: the same app in front with an editable,
+            // non-secure focused field is enough.
+            if relaxedTarget, case .target(let next) = current, next.pid == original.pid, !next.secure, next.editable {
+                pendingCaret = nil; return nil
+            }
             guard case .target(let next) = current, original.sameField(next) else { return .focusChanged }
             if next.secure { return .secureField }
             if !next.editable { return .notEditable }

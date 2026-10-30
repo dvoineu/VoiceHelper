@@ -62,7 +62,10 @@ final class AppState: ObservableObject {
     @Published private(set) var microphoneTestMessage = ""
     private var microphoneTestID: UUID?
     private var microphoneTestWork: Task<Void, Never>?
-    enum SettingsTab: Hashable { case general, recognition, dictations, shortcuts, permissions }
+    enum SettingsTab: String, CaseIterable, Hashable, Identifiable {
+        case general, recognition, insertion, history, shortcuts
+        var id: String { rawValue }
+    }
     @Published var settingsTab: SettingsTab = .general
 
     enum Phase: Equatable {
@@ -150,6 +153,16 @@ final class AppState: ObservableObject {
         didSet { persist(verifyInsertedText, "verifyInsertedText"); if !verifyInsertedText { verificationLease?.cancel() } }
     }
     @Published var overlayMode: OverlayMode = .nearText { didSet { persist(overlayMode.rawValue, "overlayMode") } }
+    /// Replaces the separate "Verify inserted text" switch: Strict verifies,
+    /// Balanced is the previous default, Fast skips the target re-check while
+    /// the same app stays in front.
+    @Published var insertionReliability: InsertionReliability = .balanced {
+        didSet {
+            persist(insertionReliability.rawValue, "insertionReliability")
+            if verifyInsertedText != insertionReliability.verifies { verifyInsertedText = insertionReliability.verifies }
+        }
+    }
+    @Published var playSounds = false { didSet { persist(playSounds, "playSounds") } }
     @Published var launchAtLogin = false { didSet { persist(launchAtLogin, "launchAtLogin"); applyLoginItem() } }
 
     @Published var toggleHotkey: Hotkey? = Hotkey.toggleDefault {
@@ -384,6 +397,7 @@ final class AppState: ObservableObject {
         let overlay = overlayMode
         if systemIntegration { HUDPanel.shared.beginSession(mode: overlay) }
         targetApp = systemIntegration ? Self.frontmostApp() : nil
+        if systemIntegration, playSounds { NSSound(named: "Tink")?.play() }
         phase = .recording
         recordingStartedAt = Date()
         level = 0
@@ -486,6 +500,7 @@ final class AppState: ObservableObject {
 
     func finishDictation() {
         guard phase == .recording, let id = sessionID else { return }
+        if systemIntegration, playSounds { NSSound(named: "Pop")?.play() }
         phase = .transcribing
         let pendingStart = startWork
         // Settings changes apply to the next recording, never to an in-flight job.
@@ -678,7 +693,7 @@ final class AppState: ObservableObject {
         else {
             outcome = try await TextInjector.insert(text, method: method, restoreClipboard: restore,
                 target: target, verify: currentlyAllowed, verificationLease: consent, client: insertionClient,
-                executionLease: execution, onTypingProgress: { [weak self] progress in
+                executionLease: execution, relaxedTarget: insertionReliability.relaxedTarget, onTypingProgress: { [weak self] progress in
                     guard let self, self.sessionID == operation, self.insertionLease === execution else { return }
                     self.typingProgress = progress
                 })
@@ -1005,6 +1020,8 @@ final class AppState: ObservableObject {
         }
         if d.object(forKey: "restoreClipboard") != nil { restoreClipboard = d.bool(forKey: "restoreClipboard") }
         verifyInsertedText = d.bool(forKey: "verifyInsertedText")
+        insertionReliability = InsertionReliability.migrated(stored: d.string(forKey: "insertionReliability"), legacyVerify: verifyInsertedText)
+        playSounds = d.bool(forKey: "playSounds")
         overlayMode = OverlayMode.migrated(stored: d.string(forKey: "overlayMode"),
                                            legacyShowOverlay: d.object(forKey: "showOverlay") == nil ? nil : d.bool(forKey: "showOverlay"))
         if d.object(forKey: "launchAtLogin") != nil { launchAtLogin = d.bool(forKey: "launchAtLogin") }

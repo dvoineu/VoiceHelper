@@ -131,3 +131,32 @@ enum OverlayPlacement {
         return high < low ? low : min(max(x, low), high)
     }
 }
+
+/// How carefully dictated text is delivered.
+enum InsertionReliability: String, CaseIterable, Identifiable, Sendable {
+    case fast, balanced, strict
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .fast: return String(localized: "Fast")
+        case .balanced: return String(localized: "Balanced")
+        case .strict: return String(localized: "Strict")
+        }
+    }
+    var summary: String {
+        switch self {
+        case .fast: return String(localized: "Inserts right away while the same app stays in front.")
+        case .balanced: return String(localized: "Checks that the cursor has not moved before inserting.")
+        case .strict: return String(localized: "Also confirms the inserted text afterwards. Slower.")
+        }
+    }
+    /// Read back the inserted range ("Verify inserted text").
+    var verifies: Bool { self == .strict }
+    /// Skip the field/caret re-check when the original app is still in front.
+    var relaxedTarget: Bool { self == .fast }
+
+    static func migrated(stored: String?, legacyVerify: Bool) -> InsertionReliability {
+        if let stored, let value = InsertionReliability(rawValue: stored) { return value }
+        return legacyVerify ? .strict : .balanced
+    }
+}

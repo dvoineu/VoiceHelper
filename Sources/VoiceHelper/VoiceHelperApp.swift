@@ -189,8 +189,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// One actionable line for the first thing that stops dictation from working.
     private var setupProblem: (title: String, section: AppState.SettingsTab)? {
-        if Permissions.microphoneDenied { return (String(localized: "Microphone access needed — Fix…"), .permissions) }
-        if !Permissions.accessibilityTrusted { return (String(localized: "Accessibility access needed — Fix…"), .permissions) }
+        if Permissions.microphoneDenied { return (String(localized: "Microphone access needed — Fix…"), .general) }
+        if !Permissions.accessibilityTrusted { return (String(localized: "Accessibility access needed — Fix…"), .general) }
         if state.shortcutError != nil { return (String(localized: "Shortcut problem — Fix…"), .shortcuts) }
         return nil
     }
@@ -235,7 +235,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func pasteLast() { state.pasteLastDictation() }
     @objc private func copyLast() { state.copyLastDictation() }
     @objc private func openSettings() { showSettingsWindow() }
-    @objc private func openDictations() { state.settingsTab = .dictations; showSettingsWindow() }
+    @objc private func openDictations() { state.settingsTab = .history; showSettingsWindow() }
     @objc private func quit() { NSApp.terminate(nil) }
 
     private var settingsWindow: NSWindow?
@@ -249,7 +249,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let host = NSHostingController(rootView: SettingsView(state: state))
             let window = NSWindow(contentViewController: host)
             window.title = "VoiceHelper Settings"
-            window.styleMask = [.titled, .closable, .miniaturizable]
+            window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
+            window.setContentSize(NSSize(width: 680, height: 520))
+            window.contentMinSize = NSSize(width: 680, height: 520)
             window.isReleasedWhenClosed = false
             window.center()
             settingsWindow = window
