@@ -96,7 +96,7 @@ struct DictationsTab: View {
             Spacer()
             Image(systemName: "text.bubble").font(.system(size: 28)).foregroundColor(.secondary)
             Text(emptyMessage).multilineTextAlignment(.center).foregroundColor(.secondary)
-            Button("Start Dictation") { state.handleTogglePressed() }.disabled(state.phase != .idle)
+            Button("Start Dictation") { state.toggleDictation() }.disabled(state.phase != .idle)
             Spacer()
         }
         .frame(maxWidth: .infinity)

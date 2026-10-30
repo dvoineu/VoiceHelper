@@ -427,17 +427,22 @@ private struct ShortcutsTab: View {
         Form {
             Section {
                 HotkeyRow(
-                    title: "Toggle recording",
-                    subtitle: "Press once to start, press again to stop",
+                    title: "Dictation",
+                    subtitle: state.hotkeyMode.summary,
                     hotkey: $state.toggleHotkey,
                     allowClear: false
                 )
-                HotkeyRow(
-                    title: "Push to talk",
-                    subtitle: "Hold to record, release to transcribe",
-                    hotkey: $state.pushToTalkHotkey,
-                    allowClear: true
-                )
+                Picker("Dictation key", selection: $state.hotkeyMode) {
+                    ForEach(HotkeyMode.allCases) { Text($0.title).tag($0) }
+                }
+                if state.hotkeyMode == .separateKeys {
+                    HotkeyRow(
+                        title: "Push to talk",
+                        subtitle: "Hold to record, release to insert",
+                        hotkey: $state.pushToTalkHotkey,
+                        allowClear: true
+                    )
+                }
                 HotkeyRow(
                     title: "Paste last dictation",
                     subtitle: "Pastes your latest dictation where the cursor is now",

@@ -228,3 +228,68 @@ final class HotkeyManager {
         }
     }
 }
+
+/// How the dictation shortcut behaves.
+enum HotkeyMode: String, CaseIterable, Identifiable, Sendable {
+    /// Tap to toggle, hold to talk — one key for both.
+    case pressAndHold
+    case toggleOnly
+    /// The previous behaviour: the shortcut toggles, a second key is push-to-talk.
+    case separateKeys
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .pressAndHold: return String(localized: "Tap or hold")
+        case .toggleOnly: return String(localized: "Tap to start and stop")
+        case .separateKeys: return String(localized: "Separate keys")
+        }
+    }
+    var summary: String {
+        switch self {
+        case .pressAndHold: return String(localized: "Tap to start and tap again to stop, or hold while speaking and release to insert.")
+        case .toggleOnly: return String(localized: "Press once to start, press again to stop.")
+        case .separateKeys: return String(localized: "The dictation shortcut toggles; a second shortcut works while held.")
+        }
+    }
+
+    /// People who already set up push-to-talk keep their two keys.
+    static func migrated(stored: String?, hasPushToTalk: Bool) -> HotkeyMode {
+        if let stored, let mode = HotkeyMode(rawValue: stored) { return mode }
+        return hasPushToTalk ? .separateKeys : .pressAndHold
+    }
+}
+
+/// One key, two gestures: recording starts on press so no words are lost;
+/// a release before `threshold` keeps recording (toggle), a later release
+/// stops it (push-to-talk). A press while recording stops.
+struct PressAndHold: Equatable {
+    static let threshold: TimeInterval = 0.3
+    enum Action: Equatable { case start, stop, none }
+
+    private(set) var pressedAt: Date?
+    private(set) var keyDown = false
+
+    mutating func press(at now: Date, idle: Bool, recording: Bool) -> Action {
+        guard !keyDown else { return .none } // key repeat
+        keyDown = true
+        if idle { pressedAt = now; return .start }
+        pressedAt = nil
+        return recording ? .stop : .none
+    }
+
+    mutating func release(at now: Date, recording: Bool) -> Action {
+        keyDown = false
+        guard let start = pressedAt else { return .none }
+        pressedAt = nil
+        guard recording else { return .none }
+        return now.timeIntervalSince(start) >= Self.threshold ? .stop : .none
+    }
+
+    /// Held long enough that releasing will stop and insert.
+    func isHolding(at now: Date) -> Bool {
+        guard keyDown, let pressedAt else { return false }
+        return now.timeIntervalSince(pressedAt) >= Self.threshold
+    }
+
+    mutating func reset() { pressedAt = nil; keyDown = false }
+}

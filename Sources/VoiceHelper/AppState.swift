@@ -179,6 +179,12 @@ final class AppState: ObservableObject {
     @Published var pushToTalkHotkey: Hotkey? = nil {
         didSet { persistHotkey(pushToTalkHotkey, "pttHotkey"); reregisterHotkeys() }
     }
+    @Published var hotkeyMode: HotkeyMode = .pressAndHold {
+        didSet { persist(hotkeyMode.rawValue, "hotkeyMode"); pressAndHold.reset(); reregisterHotkeys() }
+    }
+    private var pressAndHold = PressAndHold()
+    /// Short hint under the recording capsule ("Release to insert", "Press ⌥Space to stop").
+    @Published private(set) var recordingHint = ""
     @Published var pasteLastHotkey: Hotkey? = Hotkey.pasteLastDefault {
         didSet {
             persistHotkey(pasteLastHotkey, "pasteLastHotkey")
@@ -267,7 +273,7 @@ final class AppState: ObservableObject {
         let policy = DictationRetention(rawValue: UserDefaults.standard.string(forKey: "dictationRetention") ?? "off") ?? .off
         dictations = DictationLibrary(store: sessionStore ?? (systemIntegration ? .standard(retention: policy) : nil), persistSettings: systemIntegration)
         if systemIntegration { load() }
-        else { overlayMode = .hidden }
+        else { overlayMode = .hidden; hotkeyMode = .toggleOnly }
 
         suppressPersist = false
         self.audioDevices.onInterruption = { [weak self] reason in self?.audioInterrupted(reason) }
@@ -366,7 +372,24 @@ final class AppState: ObservableObject {
         microphoneTestMessage = String(localized: "Microphone test stopped. Audio discarded.")
     }
 
+    /// Menu and window buttons: a plain start/stop, independent of key gestures.
+    func toggleDictation() {
+        switch phase {
+        case .idle: startDictation()
+        case .recording: finishDictation()
+        case .transcribing, .inserting: break
+        }
+    }
+
     func handleTogglePressed() {
+        if hotkeyMode == .pressAndHold {
+            switch pressAndHold.press(at: Date(), idle: phase == .idle, recording: phase == .recording) {
+            case .start: startDictation()
+            case .stop: finishDictation(submit: submitRequested(stoppedWith: toggleHotkey))
+            case .none: break
+            }
+            return
+        }
         switch phase {
         case .idle:
             startDictation()
@@ -382,20 +405,38 @@ final class AppState: ObservableObject {
         submitWithModifier && SubmitKey.isHeld(modifierFlags(), stoppingWith: hotkey)
     }
 
+    /// 10 Hz while recording: the "↩ send" and hold/tap hints.
     private func startSubmitPolling(stopKey: Hotkey?) {
         submitPoll?.invalidate(); submitArmed = false
-        guard systemIntegration, submitWithModifier else { return }
+        recordingHint = computeRecordingHint(at: Date())
+        guard systemIntegration else { return }
         submitPoll = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                guard self.phase == .recording else { self.submitPoll?.invalidate(); self.submitPoll = nil; self.submitArmed = false; return }
-                let armed = SubmitKey.isHeld(self.modifierFlags(), stoppingWith: stopKey)
+                guard self.phase == .recording else {
+                    self.submitPoll?.invalidate(); self.submitPoll = nil; self.submitArmed = false; self.recordingHint = ""; return
+                }
+                let armed = self.submitWithModifier && SubmitKey.isHeld(self.modifierFlags(), stoppingWith: stopKey)
                 if armed != self.submitArmed { self.submitArmed = armed }
+                let hint = self.computeRecordingHint(at: Date())
+                if hint != self.recordingHint { self.recordingHint = hint }
             }
         }
     }
 
-    func handleToggleReleased() {}
+    private func computeRecordingHint(at now: Date) -> String {
+        if hotkeyMode == .pressAndHold, pressAndHold.isHolding(at: now) { return String(localized: "Release to insert") }
+        // The stop hint is shown only for the first seconds of a recording.
+        guard now.timeIntervalSince(recordingStartedAt) < 2.5, !pressAndHold.keyDown, let key = toggleHotkey else { return "" }
+        return String(localized: "Press \(key.display) to stop")
+    }
+
+    func handleToggleReleased() {
+        guard hotkeyMode == .pressAndHold else { return }
+        if pressAndHold.release(at: Date(), recording: phase == .recording) == .stop {
+            finishDictation(submit: submitRequested(stoppedWith: toggleHotkey))
+        }
+    }
 
     func handlePTTPressed() {
         if phase == .idle { startDictation() }
@@ -586,6 +627,7 @@ final class AppState: ObservableObject {
 
     func cancelDictation() {
         log("cancel requested (phase: \(phase))")
+        pressAndHold.reset()
         switch phase {
         case .recording, .transcribing, .inserting:
             let stoppedTyping = stoppedTypingOutcome()
@@ -957,6 +999,7 @@ final class AppState: ObservableObject {
     }
 
     private func fail(_ message: String, code: String = "recognition", interrupted: Bool = false) {
+        pressAndHold.reset()
         insertionLease?.cancel(); insertionLease = nil; typingProgress = nil
         verificationLease?.cancel(); verificationLease = nil
         recoveryLease?.cancel(); recoveryLease = nil
@@ -1085,6 +1128,7 @@ final class AppState: ObservableObject {
                 modifiers: UInt32(d.integer(forKey: "pttHotkey.mods"))
             )
         }
+        hotkeyMode = HotkeyMode.migrated(stored: d.string(forKey: "hotkeyMode"), hasPushToTalk: pushToTalkHotkey != nil)
         if d.bool(forKey: "pasteLastHotkey.configured") {
             pasteLastHotkey = d.object(forKey: "pasteLastHotkey.code") == nil ? nil : Hotkey(
                 keyCode: UInt32(d.integer(forKey: "pasteLastHotkey.code")),
@@ -1108,7 +1152,9 @@ final class AppState: ObservableObject {
 
     private func reregisterHotkeys() {
         guard !suppressPersist, systemIntegration else { return }
-        let errors = HotkeyManager.shared.register(toggle: toggleHotkey, pushToTalk: pushToTalkHotkey, pasteLast: pasteLastHotkey)
+        let errors = HotkeyManager.shared.register(toggle: toggleHotkey,
+                                                   pushToTalk: hotkeyMode == .separateKeys ? pushToTalkHotkey : nil,
+                                                   pasteLast: pasteLastHotkey)
         shortcutError = errors.isEmpty ? nil : errors.joined(separator: "\n")
         syncCancelHotkey()
     }

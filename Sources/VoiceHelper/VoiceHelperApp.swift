@@ -214,7 +214,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return root
     }
 
-    @objc private func toggleDictation() { state.handleTogglePressed() }
+    @objc private func toggleDictation() { state.toggleDictation() }
     @objc private func cancelDictation() { state.cancelDictation() }
     @objc private func selectProvider(_ item: NSMenuItem) {
         if let raw = item.representedObject as? String, let provider = STTProvider(rawValue: raw) { state.provider = provider }

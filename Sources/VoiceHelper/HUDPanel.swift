@@ -286,6 +286,9 @@ struct HUDView: View {
                     .font(.system(size: 12, weight: .medium, design: .monospaced))
                     .foregroundColor(.secondary)
             }
+            if !state.recordingHint.isEmpty, !interaction.hovering {
+                Text(state.recordingHint).font(.system(size: 11)).foregroundColor(.secondary).lineLimit(1)
+            }
             if state.submitArmed {
                 Text("↩ send").font(.system(size: 11, weight: .medium)).foregroundColor(.secondary)
             }
