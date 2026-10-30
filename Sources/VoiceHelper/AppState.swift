@@ -562,7 +562,10 @@ final class AppState: ObservableObject {
             try await dictations.recordInsertion(saved, outcome: outcome, lease: lease)
             try checkSession(operation)
             if insertionLease === execution { insertionLease = nil; typingProgress = nil }
-            transient(outcome.message)
+            // An unconfirmed paste is not a warning: the overlay says it is inserted,
+            // and the unconfirmed status stays in Dictations history.
+            let hudMessage = outcome == .attemptedUnverified ? String(localized: "Text inserted") : outcome.message
+            transient(hudMessage, isError: outcome.isFailure)
         } else { transient(String(localized: "Text ready in Dictations")) }
         await dictations.finish(saved, insertionRequested: false, lease: lease)
         try checkSession(operation)
