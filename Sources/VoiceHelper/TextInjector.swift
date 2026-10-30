@@ -55,7 +55,7 @@ enum TextInjector {
         func refusal() async throws -> InsertionReason? {
             for attempt in 0..<20 {
             try checkExecution()
-            let current = await client.capture()
+            let current = await (client.recapture ?? client.capture)()
             try checkExecution()
             if case .manual(let reason) = current { return reason }
             guard case .target(let next) = current, original.sameField(next) else { return .focusChanged }
