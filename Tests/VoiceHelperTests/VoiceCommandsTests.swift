@@ -65,9 +65,15 @@ final class VoiceCommandsTests: XCTestCase {
         check("", "")
     }
 
+    @MainActor
     func testCommandListIsShownInSettings() {
         XCTAssertEqual(VoiceCommands.all.count, 3)
-        XCTAssertTrue(VoiceCommands.all.allSatisfy { !$0.phrases.isEmpty && !$0.title.isEmpty })
+        XCTAssertTrue(VoiceCommands.all.allSatisfy { !$0.phrases.isEmpty && !$0.title.isEmpty && !$0.resultSymbol.isEmpty })
+        let first = VoiceCommands.all[0]
+        XCTAssertEqual(first.phrases(for: "ru"), ["новая строка"])
+        XCTAssertEqual(first.phrases(for: "en"), ["new line"])
+        XCTAssertEqual(first.phrases(for: "auto"), ["новая строка", "new line"])
+        XCTAssertTrue(TextInjector.Method.allCases.allSatisfy { !$0.caption.isEmpty })
     }
 
     @MainActor

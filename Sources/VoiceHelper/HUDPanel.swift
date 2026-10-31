@@ -200,6 +200,8 @@ struct HUDView: View {
     @ObservedObject private var state = AppState.shared
     @ObservedObject private var levels = AppState.shared.levels
     @ObservedObject private var interaction = HUDInteraction.shared
+    /// Keeps the download card's progress live while a dictation waits for the model.
+    @ObservedObject private var models = ModelStore.shared
     @Environment(\.colorSchemeContrast) private var contrast
 
     static let cardWidth: CGFloat = 360
@@ -226,7 +228,7 @@ struct HUDView: View {
 
     private var isCard: Bool {
         switch state.hudResult {
-        case .failure, .needsAction: return true
+        case .failure, .needsAction, .problem: return true
         default: break
         }
         return state.phase == .recording && !state.interimText.isEmpty
@@ -238,10 +240,16 @@ struct HUDView: View {
             failureCard(message)
         case .needsAction(let action):
             actionCard(action)
-        case .copied:
-            capsule { Image(systemName: "doc.on.doc").foregroundColor(.secondary) } label: { Text("Copied") }
+        case .problem(let problem):
+            problemCard(problem)
+        case .copied(let noField):
+            capsule {
+                Image(systemName: "doc.on.doc").foregroundStyle(Tone.accent.color)
+            } label: {
+                Text(noField ? String(localized: "Copied · ⌘V to paste") : String(localized: "Copied"))
+            }
         case .inserted:
-            capsule { Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundColor(.green) } label: {
+            capsule { Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundStyle(Tone.success.color) } label: {
                 Text(state.hudMessage)
             }
         case .notice(let message):
@@ -258,7 +266,7 @@ struct HUDView: View {
                             if context.date.timeIntervalSince(state.phaseChangedAt) >= 3 {
                                 Text(state.activeEngineLabel).foregroundColor(.secondary).lineLimit(1)
                             }
-                            KeyHint("esc")
+                            KeyCap("esc")
                         }
                     }
                 }
@@ -287,7 +295,17 @@ struct HUDView: View {
                     .foregroundColor(.secondary)
             }
             if !state.recordingHint.isEmpty, !interaction.hovering {
-                Text(state.recordingHint).font(.system(size: 11)).foregroundColor(.secondary).lineLimit(1)
+                if state.recordingHintShowsKeyCap, let key = state.toggleHotkey {
+                    HStack(spacing: 4) {
+                        KeyCap(key.keyCapDisplay)
+                        Text(String(localized: "to stop"))
+                            .font(.system(size: 11))
+                            .foregroundColor(.secondary)
+                            .lineLimit(1)
+                    }
+                } else {
+                    Text(state.recordingHint).font(.system(size: 11)).foregroundColor(.secondary).lineLimit(1)
+                }
             }
             if let remaining = state.autoStopProgress {
                 // Shrinks during the last 0.7 s before an auto-stop; speech resets it.
@@ -301,7 +319,7 @@ struct HUDView: View {
                 Text("↩ send").font(.system(size: 11, weight: .medium)).foregroundColor(.secondary)
             }
             if interaction.hovering {
-                HUDButton(systemImage: "stop.fill", label: String(localized: "Stop")) { state.finishDictation() }
+                HUDButton(systemImage: "stop.fill", label: String(localized: "Stop and insert")) { state.finishDictation() }
                 HUDButton(systemImage: "xmark", label: String(localized: "Cancel")) { state.cancelDictation() }
             }
         }
@@ -323,7 +341,7 @@ struct HUDView: View {
 
     private func failureCard(_ message: String) -> some View {
         HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "exclamationmark.circle.fill").foregroundColor(.red)
+            Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Tone.failure.color)
             VStack(alignment: .leading, spacing: 3) {
                 Text(message).font(.system(size: 12, weight: .semibold)).lineLimit(3)
                     .fixedSize(horizontal: false, vertical: true)
@@ -338,10 +356,10 @@ struct HUDView: View {
     private func actionCard(_ action: AppState.NeedsAction) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 8) {
-                Image(systemName: "exclamationmark.triangle.fill").foregroundColor(.orange)
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Tone.attention.color)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(action.title).font(.system(size: 12, weight: .semibold))
-                    Text(action.detail).font(.system(size: 11)).foregroundColor(.orange)
+                    Text(action.detail).font(.system(size: 11)).foregroundStyle(Tone.attention.color)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
@@ -354,7 +372,7 @@ struct HUDView: View {
                 .truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let warning = action.warning {
-                Text(warning).font(.system(size: 11)).foregroundColor(.orange)
+                Text(warning).font(.system(size: 11)).foregroundStyle(Tone.attention.color)
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack(spacing: 8) {
@@ -373,6 +391,85 @@ struct HUDView: View {
         .accessibilityElement(children: .contain)
     }
 
+    private func problemCard(_ problem: AppState.Problem) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: problem.symbol)
+                    .foregroundStyle(problem.tone.color)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(problemTitle(problem))
+                        .font(.system(size: 12, weight: .semibold))
+                    Text(problem.detail)
+                        .font(.system(size: 11))
+                        .foregroundColor(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                HUDButton(systemImage: "xmark", label: String(localized: "Close")) { state.dismissHUD() }
+            }
+
+            switch problem.kind {
+            case .noSpeech:
+                HStack(spacing: 8) {
+                    Button(String(localized: "Check Microphone")) {
+                        state.openSettings(tab: .microphone)
+                    }
+                    .keyboardShortcut(.defaultAction)
+                    Menu(String(localized: "Change Microphone")) {
+                        Button(AppDelegate.autoMicrophoneTitle(state.audioDevices)) {
+                            state.audioDevices.selectedUID = ""
+                            state.dismissHUD()
+                        }
+                        ForEach(state.audioDevices.snapshot.orderedForPicker) { input in
+                            Button(input.displayName) {
+                                state.audioDevices.selectedUID = input.uid
+                                state.dismissHUD()
+                            }
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+                .controlSize(.small)
+            case .microphoneDenied:
+                HStack(spacing: 8) {
+                    Button(String(localized: "Open Settings")) {
+                        Permissions.openSystemSettings(.microphone)
+                        state.dismissHUD()
+                    }
+                    .keyboardShortcut(.defaultAction)
+                    Spacer(minLength: 0)
+                }
+                .controlSize(.small)
+            case .modelDownloading(let progress, let model):
+                ProgressView(value: liveProgress(model: model, fallback: progress))
+                    .controlSize(.small)
+            case .modelMissing(let model):
+                HStack(spacing: 8) {
+                    Button(String(localized: "Download \(model)")) {
+                        state.downloadMissingModelFromHUD(model)
+                    }
+                    .keyboardShortcut(.defaultAction)
+                    Button(String(localized: "Use Cloud")) {
+                        state.openSettings(tab: .recognition)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .controlSize(.small)
+            }
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    private func liveProgress(model: String, fallback: Double) -> Double {
+        return state.downloadingProgress(for: model) ?? fallback
+    }
+
+    private func problemTitle(_ problem: AppState.Problem) -> String {
+        guard case .modelDownloading(let progress, let model) = problem.kind else { return problem.title }
+        let percent = Int((liveProgress(model: model, fallback: progress) * 100).rounded())
+        return "\(problem.title) · \(percent)%"
+    }
+
     private var pasteHereTitle: String {
         let base = String(localized: "Paste Here")
         guard let key = state.pasteLastHotkey else { return base }
@@ -385,18 +482,6 @@ struct HUDView: View {
     }
 }
 
-private struct KeyHint: View {
-    let key: String
-    init(_ key: String) { self.key = key }
-    var body: some View {
-        Text(key)
-            .font(.system(size: 10, weight: .medium, design: .monospaced))
-            .foregroundColor(.secondary)
-            .padding(.horizontal, 4).padding(.vertical, 1)
-            .background(RoundedRectangle(cornerRadius: 4).stroke(Color.secondary.opacity(0.4)))
-    }
-}
-
 struct HUDButton: View {
     let systemImage: String
     let label: String
@@ -405,7 +490,7 @@ struct HUDButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: systemImage).font(.system(size: 10, weight: .bold))
-                .frame(width: 18, height: 18)
+                .frame(width: 22, height: 22)
         }
         .buttonStyle(.borderless)
         .help(label)
@@ -416,7 +501,7 @@ struct HUDButton: View {
 private struct RecordingDot: View {
     @State private var pulse = false
     var body: some View {
-        Circle().fill(Color.red).frame(width: 8, height: 8)
+        Circle().fill(Tone.recording.color).frame(width: 8, height: 8)
             .opacity(pulse ? 0.45 : 1)
             .onAppear {
                 guard !HUDPanel.reduceMotion else { return }

@@ -26,8 +26,36 @@ final class SettingsMigrationTests: XCTestCase {
 
     @MainActor
     func testSettingsSectionsReplaceTheOldTabs() {
-        XCTAssertEqual(AppState.SettingsTab.allCases, [.general, .recognition, .insertion, .history, .shortcuts])
-        XCTAssertEqual(Set(AppState.SettingsTab.visible.map(\.title)).count, AppState.SettingsTab.allCases.count)
+        XCTAssertEqual(AppState.SettingsTab.allCases, [
+            .general, .microphone, .recognition, .insertion, .apps, .dictionary, .history, .shortcuts
+        ])
+        XCTAssertEqual(AppState.SettingsTab.visible, [
+            .general, .microphone, .recognition, .insertion, .history, .shortcuts
+        ])
+        XCTAssertEqual(Set(AppState.SettingsTab.allCases.map(\.title)).count, AppState.SettingsTab.allCases.count)
+        XCTAssertEqual(AppState.SettingsTab.migrated(stored: "recognition"), .recognition)
+        XCTAssertEqual(AppState.SettingsTab.migrated(stored: "microphone"), .microphone)
+        XCTAssertEqual(AppState.SettingsTab.migrated(stored: "apps"), .general)
+        XCTAssertEqual(AppState.SettingsTab.migrated(stored: "dictionary"), .general)
+        XCTAssertEqual(AppState.SettingsTab.migrated(stored: "unknown"), .general)
+        XCTAssertEqual(AppState.SettingsTab.migrated(stored: nil), .general)
+    }
+
+    func testInterfaceLanguageUpdatesAndClearsAppleLanguages() {
+        let suiteName = "vh-lang-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        XCTAssertEqual(InterfaceLanguage.current(defaults: defaults), .system)
+        InterfaceLanguage.apply(.ru, defaults: defaults)
+        XCTAssertEqual(defaults.stringArray(forKey: "AppleLanguages"), ["ru"])
+        XCTAssertEqual(InterfaceLanguage.current(defaults: defaults), .ru)
+        InterfaceLanguage.apply(.en, defaults: defaults)
+        XCTAssertEqual(defaults.stringArray(forKey: "AppleLanguages"), ["en"])
+        XCTAssertEqual(InterfaceLanguage.current(defaults: defaults), .en)
+        InterfaceLanguage.apply(.system, defaults: defaults)
+        XCTAssertNil(defaults.string(forKey: "interfaceLanguage"))
+        XCTAssertEqual(InterfaceLanguage.current(defaults: defaults), .system)
     }
 
     @MainActor

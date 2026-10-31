@@ -45,6 +45,11 @@ struct AudioInputSnapshot: Equatable, Sendable {
     var inputs: [AudioInputDevice] = []
     var defaultID: AudioDeviceID = 0
 
+    /// Physical microphones first, virtual and aggregate devices at the end.
+    var orderedForPicker: [AudioInputDevice] {
+        inputs.filter { !$0.isVirtual } + inputs.filter(\.isVirtual)
+    }
+
     /// Auto: the system default when it is a real microphone; otherwise the
     /// last physical microphone used, the built-in one, or any physical one.
     func automaticInput(lastPhysicalUID: String?) -> (input: AudioInputDevice?, substituted: Bool) {

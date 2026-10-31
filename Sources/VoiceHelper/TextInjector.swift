@@ -26,6 +26,16 @@ enum TextInjector {
             case .type: return String(localized: "Type characters")
             }
         }
+        var caption: String {
+            switch self {
+            case .paste:
+                return String(localized: "Fastest. Works in most apps.")
+            case .type:
+                return String(localized: "Types letter by letter. For terminals, VNC, and virtual machines.")
+            case .accessibility:
+                return String(localized: "Writes directly into the field without touching the clipboard. Not supported in all apps.")
+            }
+        }
     }
 
     @discardableResult
