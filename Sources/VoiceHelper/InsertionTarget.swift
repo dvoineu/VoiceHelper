@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import Carbon
+import IOKit
 
 enum InsertionReason: String, Codable, Sendable {
     case focusChanged, permissionDenied, secureField, notEditable, unknownTarget
@@ -200,6 +201,30 @@ enum TargetRecovery: Equatable {
         return result
     }
 
+    /// Who holds macOS Secure Event Input. The flag is system-wide: a password
+    /// field in a browser, a password manager or Terminal's Secure Keyboard
+    /// Entry turns it on for every app, and Chromium/Electron apps sometimes
+    /// leave it on after a password prompt closes.
+    enum SecureInputOwner: Equatable { case off, otherApp, targetApp, unknown }
+
+    static func secureInputOwner(enabled: Bool, ownerPID: pid_t?, targetPID: pid_t) -> SecureInputOwner {
+        guard enabled else { return .off }
+        guard let ownerPID, ownerPID > 0 else { return .unknown }
+        return ownerPID == targetPID ? .targetApp : .otherApp
+    }
+
+    /// Another app's secure input says nothing about the target field, whose
+    /// own AX subrole is still checked. When the target app holds it, only a
+    /// field the app itself reports as focused (and not secure) is used: no
+    /// inference and no click into a guessed field. An unknown owner refuses.
+    static func secureInputPolicy(_ owner: SecureInputOwner) -> (refuse: Bool, allowInference: Bool) {
+        switch owner {
+        case .off, .otherApp: return (false, true)
+        case .targetApp: return (false, false)
+        case .unknown: return (true, false)
+        }
+    }
+
     static func decide(focused: Int, candidates: Int) -> Decision {
         if focused == 1 { return .focusedTarget }
         if focused == 0 && candidates == 1 { return .onlyCandidate }
@@ -244,7 +269,6 @@ struct InsertionClient {
 
     private static func frontmostDestination(recovering: Bool) async -> InsertionDestination {
         guard Permissions.accessibilityTrusted else { return .manual(.permissionDenied) }
-        guard !IsSecureEventInputEnabled() else { return .manual(.secureField) }
         guard let app = NSWorkspace.shared.frontmostApplication else { return .manual(.unknownTarget) }
         let probe = AXInsertionProbe.shared
         let result = recovering
@@ -280,7 +304,10 @@ private final class AXInsertionProbe: @unchecked Sendable {
     }
     private static func captureSync(pid: pid_t, bundleID: String?, recovery: Bool) -> InsertionDestination {
         guard AXIsProcessTrusted() else { return .manual(.permissionDenied) }
-        guard !IsSecureEventInputEnabled() else { return .manual(.secureField) }
+        let secureInput = SecureInput.owner(targetPID: pid)
+        let securePolicy = TargetRecovery.secureInputPolicy(secureInput)
+        if secureInput != .off { SecureInput.report(secureInput, recovery: recovery) }
+        if securePolicy.refuse { return .manual(.secureField) }
         let system = AXUIElementCreateSystemWide()
         _ = AXUIElementSetMessagingTimeout(system, 0.05)
         let app = AXUIElementCreateApplication(pid)
@@ -300,7 +327,8 @@ private final class AXInsertionProbe: @unchecked Sendable {
             // tree still marks the real text field as focused or exposes a
             // single editable field inside AXWebArea.
             return recoverFromTree(pid: pid, bundleID: bundleID, app: app, window: window, document: document,
-                                   recovery: recovery, hasFocusedElement: false, containerEditable: false, refusal: .unknownTarget)
+                                   recovery: recovery, hasFocusedElement: false, containerEditable: false,
+                                   inferenceAllowed: securePolicy.allowInference, refusal: .unknownTarget)
         }
         _ = AXUIElementSetMessagingTimeout(element, 0.05)
         var actualPID: pid_t = 0
@@ -325,7 +353,8 @@ private final class AXInsertionProbe: @unchecked Sendable {
         // field only when the container is not an editing surface itself, so
         // a focused editor with an unexposed caret is never retargeted.
         return recoverFromTree(pid: pid, bundleID: bundleID, app: app, window: window, document: document,
-                               recovery: recovery, hasFocusedElement: true, containerEditable: editable, refusal: .notEditable)
+                               recovery: recovery, hasFocusedElement: true, containerEditable: editable,
+                               inferenceAllowed: securePolicy.allowInference, refusal: .notEditable)
     }
     private struct RecoveredField {
         let element: AXUIElement
@@ -338,7 +367,7 @@ private final class AXInsertionProbe: @unchecked Sendable {
     private static func recoverFromTree(pid: pid_t, bundleID: String?, app: AXUIElement,
                                         window: AXUIElement?, document: String?,
                                         recovery: Bool, hasFocusedElement: Bool, containerEditable: Bool,
-                                        refusal: InsertionReason) -> InsertionDestination {
+                                        inferenceAllowed: Bool, refusal: InsertionReason) -> InsertionDestination {
         func collect() -> (focusedFields: [RecoveredField], inferable: [RecoveredField], hasWebArea: Bool, incomplete: Bool) {
             var focusedFields: [RecoveredField] = [], inferable: [RecoveredField] = []
             var hasWebArea = false, incomplete = false, scanned = 0
@@ -379,7 +408,7 @@ private final class AXInsertionProbe: @unchecked Sendable {
             activate: { _ = AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue) },
             wait: { usleep(TargetRecovery.accessibilityActivationIntervalMicroseconds) }
         )
-        let allowInference = TargetRecovery.canInfer(
+        let allowInference = inferenceAllowed && TargetRecovery.canInfer(
             recovery: recovery,
             hasFocusedElement: hasFocusedElement,
             containerEditable: containerEditable,
@@ -511,7 +540,7 @@ private final class AXInsertionProbe: @unchecked Sendable {
         await run {
             guard (try? lease.check()) != nil else { return false }
             guard let before = target.selection, before.location >= 0, before.location <= Int.max - text.utf16.count, text.utf16.count <= 32768,
-                  AXIsProcessTrusted(), !IsSecureEventInputEnabled(),
+                  AXIsProcessTrusted(), !TargetRecovery.secureInputPolicy(SecureInput.owner(targetPID: target.pid)).refuse,
                   case .target(let current) = Self.captureSync(pid: target.pid, bundleID: target.bundleID, recovery: false), target.sameField(current),
                   let after = Self.selection(target.element), after.length == 0,
                   after.location == before.location + text.utf16.count else { return false }
@@ -544,5 +573,36 @@ private final class AXInsertionProbe: @unchecked Sendable {
         guard AXValueGetValue(raw as! AXValue, .cfRange, &range), range.location >= 0, range.length >= 0,
               range.location != NSNotFound, range.length != NSNotFound, range.length <= Int.max - range.location else { return nil }
         return NSRange(location: range.location, length: range.length)
+    }
+}
+
+/// Reads which process holds Secure Event Input from the console user's
+/// IORegistry entry (`kCGSSessionSecureInputPID`), the same source `ioreg`
+/// shows. Returns nil when the flag is on but the owner cannot be read.
+enum SecureInput {
+    static func owner(targetPID: pid_t) -> TargetRecovery.SecureInputOwner {
+        let enabled = IsSecureEventInputEnabled()
+        return TargetRecovery.secureInputOwner(enabled: enabled, ownerPID: enabled ? ownerPID() : nil, targetPID: targetPID)
+    }
+
+    static func ownerPID() -> pid_t? {
+        let root = IORegistryGetRootEntry(0)
+        guard root != 0 else { return nil }
+        defer { IOObjectRelease(root) }
+        guard let raw = IORegistryEntryCreateCFProperty(root, "IOConsoleUsers" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue(),
+              let users = raw as? [[String: Any]] else { return nil }
+        for user in users {
+            if let pid = (user["kCGSSessionSecureInputPID"] as? NSNumber)?.int32Value, pid > 0 { return pid }
+        }
+        return nil
+    }
+
+    /// Logged once per initial capture so an intermittent refusal can be
+    /// traced to the app that holds secure input. No field content is logged.
+    static func report(_ owner: TargetRecovery.SecureInputOwner, recovery: Bool) {
+        guard recovery else { return }
+        let pid = ownerPID()
+        let name = pid.flatMap { NSRunningApplication(processIdentifier: $0)?.localizedName } ?? "unknown"
+        log("secure input is on: owner \(name) (pid \(pid.map(String.init) ?? "?")), \(owner)")
     }
 }
