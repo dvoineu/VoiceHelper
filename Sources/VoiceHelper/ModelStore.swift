@@ -238,11 +238,12 @@ private final class DownloadObserver: NSObject, URLSessionDownloadDelegate, @unc
         do {
             guard let response = downloadTask.response as? HTTPURLResponse,
                   (200..<300).contains(response.statusCode) else {
-                throw DownloadError("Model download failed (HTTP \( (downloadTask.response as? HTTPURLResponse)?.statusCode ?? 0 )). Please try again.")
+                let code = (downloadTask.response as? HTTPURLResponse)?.statusCode ?? 0
+                throw DownloadError(String(localized: "Model download failed (HTTP \(code)). Please try again."))
             }
             let attributes = try FileManager.default.attributesOfItem(atPath: location.path)
             guard (attributes[.size] as? NSNumber)?.int64Value == model.expectedBytes else {
-                throw DownloadError("The model download is incomplete. Please download it again.")
+                throw DownloadError(String(localized: "The model download is incomplete. Please download it again."))
             }
             let handle = try FileHandle(forReadingFrom: location)
             defer { try? handle.close() }
@@ -250,7 +251,7 @@ private final class DownloadObserver: NSObject, URLSessionDownloadDelegate, @unc
             while let data = try handle.read(upToCount: 1_048_576), !data.isEmpty { hash.update(data: data) }
             let actual = hash.finalize().map { String(format: "%02x", $0) }.joined()
             guard actual == model.sha256 else {
-                throw DownloadError("The downloaded model failed verification. Please download it again.")
+                throw DownloadError(String(localized: "The downloaded model failed verification. Please download it again."))
             }
             let keep = FileManager.default.temporaryDirectory.appendingPathComponent("voicehelper-\(UUID().uuidString).bin")
             try FileManager.default.moveItem(at: location, to: keep)

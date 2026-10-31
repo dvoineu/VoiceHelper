@@ -21,8 +21,8 @@ enum KeychainStore {
     struct StorageError: LocalizedError {
         let status: OSStatus
         var errorDescription: String? {
-            let detail = SecCopyErrorMessageString(status, nil) as String? ?? "Error \(status)"
-            return "Could not save the API key to Keychain. \(detail)"
+            let detail = SecCopyErrorMessageString(status, nil) as String? ?? String(localized: "Error \(status)")
+            return String(localized: "Could not save the API key to Keychain. \(detail)")
         }
     }
 

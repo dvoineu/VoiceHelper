@@ -15,23 +15,23 @@ enum TranscriptionError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .missingAPIKey(let provider):
-            return "No API key for \(provider). Add it in Settings → Recognition."
+            return String(localized: "No API key for \(provider). Add it in Settings → Recognition.")
         case .invalidURL:
-            return "The API base URL is not valid."
+            return String(localized: "The API base URL is not valid.")
         case .http(let code, let body):
-            return "API error \(code): \(body)"
+            return String(localized: "API error \(code): \(body)")
         case .network(let message):
-            return "Network error: \(message)"
+            return String(localized: "Network error: \(message)")
         case .decoding:
-            return "Could not read the transcription response."
+            return String(localized: "Could not read the transcription response.")
         case .modelMissing(let name):
-            return "Model \(name) is not downloaded yet. Open Settings → Recognition to download it."
+            return String(localized: "Model \(name) is not downloaded yet. Open Settings → Recognition to download it.")
         case .modelLoad(let message):
-            return "Could not load the local model: \(message)"
+            return String(localized: "Could not load the local model: \(message)")
         case .inferenceFailed(let code):
-            return "Local transcription failed (code \(code))."
+            return String(localized: "Local transcription failed (code \(code)).")
         case .emptyAudio:
-            return "The recording is empty."
+            return String(localized: "The recording is empty.")
         }
     }
 }

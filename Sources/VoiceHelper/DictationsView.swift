@@ -160,29 +160,29 @@ struct DictationsTab: View {
         .sheet(isPresented: $showingRetentionSheet) {
             retentionSheet
         }
-        .confirmationDialog("Change saved dictations?", isPresented: Binding(get: { pendingRetention != nil }, set: { if !$0 { pendingRetention = nil } })) {
-            Button(pendingRetention == .off ? "Delete Saved Dictations and Turn Off" : "Change Saving", role: pendingRetention == .off ? .destructive : nil) {
+        .confirmationDialog(String(localized: "Change saved dictations?"), isPresented: Binding(get: { pendingRetention != nil }, set: { if !$0 { pendingRetention = nil } })) {
+            Button(pendingRetention == .off ? String(localized: "Delete Saved Dictations and Turn Off") : String(localized: "Change Saving"), role: pendingRetention == .off ? .destructive : nil) {
                 if let value = pendingRetention { Task { await library.changeRetention(value) } }
                 pendingRetention = nil
             }
         } message: {
             Text(pendingRetention == .off
-                 ? "This permanently deletes saved audio and text, including results kept in memory. Future dictations stay in memory until you quit."
-                 : "Existing dictations older than the selected limit will be permanently deleted. Audio is kept for at most 24 hours. Saving new dictations uses an encryption key in Keychain.")
+                 ? String(localized: "This permanently deletes saved audio and text, including results kept in memory. Future dictations stay in memory until you quit.")
+                 : String(localized: "Existing dictations older than the selected limit will be permanently deleted. Audio is kept for at most 24 hours. Saving new dictations uses an encryption key in Keychain."))
         }
-        .confirmationDialog("Delete dictation?", isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } })) {
-            Button("Delete Dictation", role: .destructive) {
+        .confirmationDialog(String(localized: "Delete dictation?"), isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } })) {
+            Button(String(localized: "Delete Dictation"), role: .destructive) {
                 if let record = pendingDelete { Task { await library.delete(record.id) } }
                 pendingDelete = nil
             }
-        } message: { Text("This permanently deletes this dictation's saved audio and text.") }
-        .confirmationDialog("Recognize this dictation again?", isPresented: Binding(get: { pendingRetry != nil }, set: { if !$0 { pendingRetry = nil } })) {
-            Button("Recognize Again") {
+        } message: { Text(String(localized: "This permanently deletes this dictation's saved audio and text.")) }
+        .confirmationDialog(String(localized: "Recognize this dictation again?"), isPresented: Binding(get: { pendingRetry != nil }, set: { if !$0 { pendingRetry = nil } })) {
+            Button(String(localized: "Recognize Again")) {
                 if let record = pendingRetry { state.retryDictation(record) }
                 pendingRetry = nil
             }
         } message: {
-            Text("Saved audio will be sent to the original provider and endpoint using your current API key. Provider charges may apply. The result will appear here for copying.")
+            Text(String(localized: "Saved audio will be sent to the original provider and endpoint using your current API key. Provider charges may apply. The result will appear here for copying."))
         }
     }
 

@@ -28,7 +28,7 @@ private final class WebSocketOpening: NSObject, URLSessionWebSocketDelegate, @un
         if let error { resolve(.failure(error)) }
     }
     func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didCloseWith closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?) {
-        resolve(.failure(TranscriptionError.network("The connection closed before transcription was ready.")))
+        resolve(.failure(TranscriptionError.network(String(localized: "The connection closed before transcription was ready."))))
     }
 }
 
@@ -145,7 +145,7 @@ final class DeepgramStream: @unchecked Sendable {
             guard !didConnect else { return false }
             didConnect = true
             return true
-        }) else { throw TranscriptionError.network("The stream has already been opened.") }
+        }) else { throw TranscriptionError.network(String(localized: "The stream has already been opened.")) }
         let streamRequest = request
         queue.async { [self] in
             guard state == .new else { return }
@@ -211,7 +211,7 @@ final class DeepgramStream: @unchecked Sendable {
                         return
                     }
                     guard state == .open else {
-                        continuation.resume(throwing: TranscriptionError.network("The stream is not ready to finish."))
+                        continuation.resume(throwing: TranscriptionError.network(String(localized: "The stream is not ready to finish.")))
                         return
                     }
                     state = .finishing
@@ -291,7 +291,7 @@ final class DeepgramStream: @unchecked Sendable {
         case "Metadata":
             if state == .finishing { close(error: nil) }
         case "Error":
-            close(error: TranscriptionError.network(object["description"] as? String ?? "Deepgram stream error"))
+            close(error: TranscriptionError.network(object["description"] as? String ?? String(localized: "Deepgram stream error")))
         default: break
         }
     }

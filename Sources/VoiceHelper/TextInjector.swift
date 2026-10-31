@@ -222,7 +222,7 @@ enum TextInjector {
 @MainActor
 struct PasteboardSnapshot {
     struct ReadError: LocalizedError {
-        var errorDescription: String? { "Could not read the clipboard. Copy its contents again and retry dictation." }
+        var errorDescription: String? { String(localized: "Could not read the clipboard. Copy its contents again and retry dictation.") }
     }
     let items: [[NSPasteboard.PasteboardType: Data]]
     let changeCount: Int

@@ -262,7 +262,7 @@ final class HotkeyManager {
             let status = registerKey(toggle, toggleID, &toggleRef)
             if status != noErr {
                 detected[.toggle] = ShortcutConflict(action: .toggle, kind: .system(knownOwner: toggle.knownSystemOwner), keyDisplay: toggle.display)
-                failures.append("Could not register \(toggle.display). Choose a different shortcut (error \(status)).")
+                failures.append(String(localized: "Could not register \(toggle.display). Choose a different shortcut (error \(status))."))
             }
             log("hotkey '\(toggle.display)' registered: \(status == noErr ? "ok" : "failed (\(status))")")
         }
@@ -270,7 +270,7 @@ final class HotkeyManager {
             let status = registerKey(pushToTalk, pttID, &pttRef)
             if status != noErr {
                 detected[.pushToTalk] = ShortcutConflict(action: .pushToTalk, kind: .system(knownOwner: pushToTalk.knownSystemOwner), keyDisplay: pushToTalk.display)
-                failures.append("Could not register \(pushToTalk.display). Choose a different shortcut (error \(status)).")
+                failures.append(String(localized: "Could not register \(pushToTalk.display). Choose a different shortcut (error \(status))."))
             }
             log("push-to-talk '\(pushToTalk.display)' registered: \(status == noErr ? "ok" : "failed (\(status))")")
         }
@@ -278,7 +278,7 @@ final class HotkeyManager {
             let status = registerKey(pasteLast, pasteLastID, &pasteLastRef)
             if status != noErr {
                 detected[.pasteLast] = ShortcutConflict(action: .pasteLast, kind: .system(knownOwner: pasteLast.knownSystemOwner), keyDisplay: pasteLast.display)
-                failures.append("Could not register \(pasteLast.display). Choose a different shortcut (error \(status)).")
+                failures.append(String(localized: "Could not register \(pasteLast.display). Choose a different shortcut (error \(status))."))
             }
             log("paste-last '\(pasteLast.display)' registered: \(status == noErr ? "ok" : "failed (\(status))")")
         }

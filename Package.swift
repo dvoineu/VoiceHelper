@@ -42,6 +42,7 @@ for lib in libs {
 
 let package = Package(
     name: "VoiceHelper",
+    defaultLocalization: "en",
     platforms: [.macOS(.v13)],
     targets: [
         .target(
@@ -57,7 +58,11 @@ let package = Package(
             name: "VoiceHelper",
             dependencies: ["CWhisper"],
             path: "Sources/VoiceHelper",
-            resources: [.copy("Resources/SpeechDetection")],
+            resources: [
+                .copy("Resources/SpeechDetection"),
+                .process("Resources/Localizable.xcstrings"),
+                .process("Resources/InfoPlist.xcstrings"),
+            ],
             swiftSettings: [
                 // whisper.h includes <ggml.h>, which lives in the vendored tree.
                 .unsafeFlags(["-Xcc", "-I\(ggmlIncludeDir)"]),
