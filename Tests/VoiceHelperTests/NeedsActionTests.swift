@@ -124,4 +124,38 @@ final class NeedsActionTests: XCTestCase {
         XCTAssertEqual(state.hudResult, .inserted(words: 2))
         state.shutdown()
     }
+
+    @MainActor
+    func testQueuedDictationIsNotInsertedIntoANewRecording() async {
+        var inserted: [String] = []
+        let state = AppState(
+            recorder: EpicRecorder(),
+            requestMicrophone: { true },
+            systemIntegration: false,
+            recognize: { _, _ in "queued result" },
+            insertText: { text, _, _, _, _ in inserted.append(text); return .inserted },
+            sessionStore: temporaryStore()
+        )
+        state.overlayMode = .nearText
+        state.provider = .local
+        state.localModelID = "small"
+        state.simulatedDownloadingModel = (id: "small", progress: 0.42)
+
+        await runDictation(state)
+        state.startDictation()
+        await state.waitForStartup()
+        XCTAssertEqual(state.phase, .recording)
+
+        state.handleModelDownloadEnded(modelID: "small", completed: true)
+        XCTAssertEqual(state.phase, .recording)
+        XCTAssertEqual(inserted, [])
+        state.shutdown()
+    }
+
+    func testProblemTonesFollowReferenceDesign() {
+        XCTAssertEqual(AppState.Problem(kind: .noSpeech(microphone: "Mic", quiet: false)).tone, .attention)
+        XCTAssertEqual(AppState.Problem(kind: .microphoneDenied).tone, .attention)
+        XCTAssertEqual(AppState.Problem(kind: .modelMissing(model: "small")).tone, .attention)
+        XCTAssertEqual(AppState.Problem(kind: .modelDownloading(progress: 0.5, model: "small")).tone, .accent)
+    }
 }

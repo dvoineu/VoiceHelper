@@ -12,14 +12,17 @@ enum Tone: Equatable, Sendable {
     case failure     // key rejected, shortcut conflict    #D1242F
     case neutral
 
-    var color: Color {
+    var color: Color { Color(nsColor: nsColor) }
+
+    /// The same colour for AppKit surfaces such as the status menu.
+    var nsColor: NSColor {
         switch self {
-        case .accent: return .accentColor
-        case .recording: return Color(nsColor: .systemRed)
-        case .attention: return Color(nsColor: .systemOrange)
-        case .success: return Color(nsColor: .systemGreen)
-        case .failure: return Color(nsColor: .systemRed)
-        case .neutral: return .secondary
+        case .accent: return .controlAccentColor
+        case .recording: return .systemRed
+        case .attention: return .systemOrange
+        case .success: return .systemGreen
+        case .failure: return .systemRed
+        case .neutral: return .secondaryLabelColor
         }
     }
 

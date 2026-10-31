@@ -200,6 +200,8 @@ struct HUDView: View {
     @ObservedObject private var state = AppState.shared
     @ObservedObject private var levels = AppState.shared.levels
     @ObservedObject private var interaction = HUDInteraction.shared
+    /// Keeps the download card's progress live while a dictation waits for the model.
+    @ObservedObject private var models = ModelStore.shared
     @Environment(\.colorSchemeContrast) private var contrast
 
     static let cardWidth: CGFloat = 360
@@ -392,10 +394,10 @@ struct HUDView: View {
     private func problemCard(_ problem: AppState.Problem) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 8) {
-                Image(systemName: "exclamationmark.triangle.fill")
+                Image(systemName: problem.symbol)
                     .foregroundStyle(problem.tone.color)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(problem.title)
+                    Text(problemTitle(problem))
                         .font(.system(size: 12, weight: .semibold))
                     Text(problem.detail)
                         .font(.system(size: 11))
@@ -438,8 +440,8 @@ struct HUDView: View {
                     Spacer(minLength: 0)
                 }
                 .controlSize(.small)
-            case .modelDownloading(let progress, _):
-                ProgressView(value: progress)
+            case .modelDownloading(let progress, let model):
+                ProgressView(value: liveProgress(model: model, fallback: progress))
                     .controlSize(.small)
             case .modelMissing(let model):
                 HStack(spacing: 8) {
@@ -456,6 +458,16 @@ struct HUDView: View {
             }
         }
         .accessibilityElement(children: .contain)
+    }
+
+    private func liveProgress(model: String, fallback: Double) -> Double {
+        return state.downloadingProgress(for: model) ?? fallback
+    }
+
+    private func problemTitle(_ problem: AppState.Problem) -> String {
+        guard case .modelDownloading(let progress, let model) = problem.kind else { return problem.title }
+        let percent = Int((liveProgress(model: model, fallback: progress) * 100).rounded())
+        return "\(problem.title) · \(percent)%"
     }
 
     private var pasteHereTitle: String {

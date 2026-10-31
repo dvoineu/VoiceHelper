@@ -76,6 +76,22 @@ final class SettingsKitTests: XCTestCase {
         XCTAssertEqual(enOrder, ["base", "large-v3-turbo", "medium", "small", "tiny"])
     }
 
+    func testProbeSendsKeyOnlyToCompleteAddresses() {
+        XCTAssertTrue(ProviderProbe.isProbeableBaseURL("https://api.openai.com/v1"))
+        XCTAssertTrue(ProviderProbe.isProbeableBaseURL(" https://api.groq.com/openai/v1/ "))
+        XCTAssertTrue(ProviderProbe.isProbeableBaseURL("http://localhost:8080/v1"))
+        XCTAssertTrue(ProviderProbe.isProbeableBaseURL("http://127.0.0.1:14683/v1"))
+        XCTAssertFalse(ProviderProbe.isProbeableBaseURL("https://api"))
+        XCTAssertFalse(ProviderProbe.isProbeableBaseURL("https://api."))
+        XCTAssertFalse(ProviderProbe.isProbeableBaseURL("https://"))
+        XCTAssertFalse(ProviderProbe.isProbeableBaseURL("http://api.example.com/v1"))
+        XCTAssertFalse(ProviderProbe.isProbeableBaseURL("ftp://api.example.com"))
+    }
+
+    func testEngineCardsFollowReferenceOrder() {
+        XCTAssertEqual(STTProvider.cardOrder, [.local, .openai, .deepgram])
+    }
+
     func testProviderProbeHandlesSuccessRejectedAndOffline() async {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [ProbeURLProtocol.self]

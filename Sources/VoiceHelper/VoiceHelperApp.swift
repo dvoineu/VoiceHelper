@@ -104,7 +104,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let fix = menu.addItem(withTitle: problem.title, action: #selector(fixSetup(_:)), keyEquivalent: "")
             fix.target = self
             fix.representedObject = problem.section
-            let config = NSImage.SymbolConfiguration(paletteColors: [.systemOrange])
+            let config = NSImage.SymbolConfiguration(paletteColors: [Tone.attention.nsColor])
             fix.image = NSImage(systemSymbolName: "exclamationmark.triangle.fill", accessibilityDescription: nil)?
                 .withSymbolConfiguration(config)
             menu.addItem(.separator())
