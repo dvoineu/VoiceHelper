@@ -1,5 +1,7 @@
+import AppKit
 import Carbon
 import Foundation
+import SwiftUI
 import XCTest
 @testable import VoiceHelper
 
@@ -178,5 +180,42 @@ final class SettingsKitTests: XCTestCase {
         let missing = ShortcutConflict(action: .toggle, kind: .missingModifier, keyDisplay: "")
         XCTAssertEqual(missing.tone, .attention)
         XCTAssertTrue(missing.message.contains("F-key"))
+    }
+
+    @MainActor
+    func testSettingsSplitViewStaysWithinWindowBoundsWhenSwitchingToHistory() async {
+        let state = AppState(
+            recorder: EpicRecorder(),
+            requestMicrophone: { true },
+            systemIntegration: false,
+            recognize: { _, _ in "Нашел UI баг, когда переходишь на историю, меню слева смещается." },
+            insertText: { _, _, _, _, _ in .requiresManualCopy(.notEditable) },
+            sessionStore: temporaryStore()
+        )
+        defer { state.shutdown() }
+
+        await runDictation(state)
+        await state.dictations.refresh()
+        state.dictations.warning = "Previous clipboard has not been restored yet."
+
+        let host = NSHostingController(rootView: SettingsView(state: state))
+        let window = NSWindow(contentViewController: host)
+        window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
+        window.setContentSize(NSSize(width: 720, height: 540))
+        window.contentMinSize = NSSize(width: 720, height: 540)
+        window.layoutIfNeeded()
+        defer { window.close() }
+
+        for tab in [AppState.SettingsTab.general, .recognition, .insertion, .history, .shortcuts] {
+            state.settingsTab = tab
+            try? await Task.sleep(nanoseconds: 50_000_000)
+            window.contentView?.layoutSubtreeIfNeeded()
+            guard let splitHost = window.contentView?.subviews.first else {
+                XCTFail("Expected hosted NavigationSplitView subview for \(tab.rawValue)")
+                continue
+            }
+            XCTAssertEqual(splitHost.frame.origin.y, 0, accuracy: 0.5, "Tab \(tab.rawValue) shifted split view vertically: \(splitHost.frame)")
+            XCTAssertEqual(splitHost.frame.height, 540, accuracy: 0.5, "Tab \(tab.rawValue) overflowed window height: \(splitHost.frame)")
+        }
     }
 }

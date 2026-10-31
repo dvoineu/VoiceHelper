@@ -33,6 +33,7 @@ struct SettingsView: View {
                         PermissionBanner(state: state, permissions: permissions)
                     }
                 }
+                .frame(minWidth: 480, maxWidth: .infinity, maxHeight: .infinity)
                 .navigationTitle(state.settingsTab.title)
         }
         .frame(minWidth: 720, minHeight: 540)
