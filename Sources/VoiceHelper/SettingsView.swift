@@ -329,34 +329,136 @@ private struct InsertionTab: View {
     var body: some View {
         Form {
             Section {
-                Picker("Insert text", selection: $state.insertMethod) {
+                Picker(String(localized: "Method"), selection: $state.insertMethod) {
                     ForEach(TextInjector.Method.allCases) { method in
                         Text(method.label).tag(method)
                     }
                 }
-                SettingCaption(String(localized: "Pasting is fastest and works in most apps."))
-                Picker("Reliability", selection: $state.insertionReliability) {
+                SettingCaption(state.insertMethod.caption)
+                Picker(String(localized: "Verification"), selection: $state.insertionReliability) {
                     ForEach(InsertionReliability.allCases) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented)
                 SettingCaption(state.insertionReliability.summary)
-                Toggle("\(SubmitKey.symbol(stoppingWith: state.toggleHotkey)) when stopping sends the message", isOn: $state.submitWithModifier)
-                SettingCaption(String(localized: "Hold it while you stop dictation to press Return after the text is inserted."))
-                Toggle("Voice commands", isOn: $state.voiceCommandsEnabled)
-                ForEach(VoiceCommands.all) { command in
-                    SettingCaption(command.phrases.map { "«\($0)»" }.joined(separator: ", ") + " — " + command.title)
+                Toggle(String(localized: "Restore my clipboard"), isOn: $state.restoreClipboard)
+                SettingCaption(String(localized: "Right after pasting"))
+            } header: {
+                Text(String(localized: "How to insert"))
+            } footer: {
+                if FeatureFlags.appProfiles {
+                    HStack(spacing: 4) {
+                        Text(String(localized: "Some apps need a different method — configure them in"))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Button(String(localized: "Apps")) { state.settingsTab = .apps }
+                            .buttonStyle(.link)
+                            .font(.caption)
+                    }
                 }
-                Toggle("Restore my clipboard", isOn: $state.restoreClipboard)
-                SettingCaption(String(localized: "Your previous clipboard comes back after pasting."))
             }
-            Section {
-                Picker("Dictation window", selection: $state.overlayMode) {
+
+            Section(String(localized: "Voice commands")) {
+                Toggle(String(localized: "Recognize commands at the end of a phrase"), isOn: $state.voiceCommandsEnabled)
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(VoiceCommands.all) { command in
+                        let visiblePhrases = command.phrases(for: state.languageCode)
+                        HStack(spacing: 6) {
+                            Text(visiblePhrases.map { "«\($0)»" }.joined(separator: ", "))
+                                .font(.caption.weight(.medium))
+                            Text("→")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Text(command.resultSymbol)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(Tone.accent.color)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(Capsule(style: .continuous).fill(Color(nsColor: .controlBackgroundColor)))
+                        .overlay(Capsule(style: .continuous).strokeBorder(Color.secondary.opacity(0.25), lineWidth: 1))
+                        .accessibilityLabel(Text("\(visiblePhrases.joined(separator: ", ")), \(command.title)"))
+                    }
+                }
+                .opacity(state.voiceCommandsEnabled ? 1 : 0.45)
+
+                Toggle(String(localized: "\(SubmitKey.symbol(stoppingWith: state.toggleHotkey)) when stopping sends"), isOn: $state.submitWithModifier)
+                SettingCaption(String(localized: "Hold while stopping dictation to press Return after insertion."))
+            }
+
+            Section(String(localized: "Dictation window")) {
+                Picker(String(localized: "Position"), selection: $state.overlayMode) {
                     ForEach(OverlayMode.allCases) { Text($0.label).tag($0) }
                 }
-                SettingCaption(String(localized: "Where the recording overlay appears."))
+                .pickerStyle(.segmented)
+                HStack(spacing: 12) {
+                    OverlayModeDiagram(mode: state.overlayMode)
+                    SettingCaption(overlayCaption)
+                }
             }
         }
         .formStyle(.grouped)
+    }
+
+    private var overlayCaption: String {
+        switch state.overlayMode {
+        case .nearText:
+            return String(localized: "Appears near the active text cursor.")
+        case .bottom:
+            return String(localized: "Appears centered near the bottom of the screen.")
+        case .hidden:
+            return String(localized: "No floating window; status stays in the menu bar.")
+        }
+    }
+}
+
+private struct OverlayModeDiagram: View {
+    let mode: OverlayMode
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(Color(nsColor: .controlBackgroundColor))
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(Color.secondary.opacity(0.3), lineWidth: 1)
+
+            VStack(spacing: 0) {
+                HStack {
+                    Spacer()
+                    Circle()
+                        .fill(mode == .hidden ? Tone.accent.color : Color.secondary.opacity(0.35))
+                        .frame(width: 5, height: 5)
+                        .padding(.trailing, 8)
+                }
+                .frame(height: 10)
+                .background(Color.secondary.opacity(0.1))
+                Spacer()
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+
+            HStack(spacing: 2) {
+                RoundedRectangle(cornerRadius: 1)
+                    .fill(Color.secondary.opacity(0.35))
+                    .frame(width: 28, height: 3)
+                Rectangle()
+                    .fill(Tone.accent.color)
+                    .frame(width: 1.5, height: 9)
+            }
+            .offset(x: -18, y: -4)
+
+            if mode == .nearText {
+                Capsule(style: .continuous)
+                    .fill(Tone.accent.color)
+                    .frame(width: 34, height: 9)
+                    .offset(x: -4, y: 9)
+            } else if mode == .bottom {
+                Capsule(style: .continuous)
+                    .fill(Tone.accent.color)
+                    .frame(width: 42, height: 9)
+                    .offset(x: 0, y: 20)
+            }
+        }
+        .frame(width: 160, height: 60)
+        .accessibilityHidden(true)
     }
 }
 

@@ -8,7 +8,21 @@ enum VoiceCommands {
     struct Command: Identifiable, Sendable {
         let phrases: [String]
         let title: String
+        let resultSymbol: String
         var id: String { phrases[0] }
+
+        func phrases(for languageCode: String) -> [String] {
+            switch languageCode {
+            case "en":
+                let ascii = phrases.filter { $0.allSatisfy(\.isASCII) }
+                return ascii.isEmpty ? phrases : ascii
+            case "auto":
+                return phrases
+            default:
+                let nonAscii = phrases.filter { !$0.allSatisfy(\.isASCII) }
+                return nonAscii.isEmpty ? phrases : nonAscii
+            }
+        }
     }
 
     static let newLine = ["новая строка", "new line"]
@@ -17,9 +31,11 @@ enum VoiceCommands {
     static let send = ["отправь", "отправить", "send it"]
 
     static var all: [Command] {
-        [.init(phrases: newLine, title: String(localized: "Line break")),
-         .init(phrases: newParagraph, title: String(localized: "New paragraph")),
-         .init(phrases: send, title: String(localized: "At the end: insert and press Return"))]
+        [
+            .init(phrases: newLine, title: String(localized: "Line break"), resultSymbol: "↵"),
+            .init(phrases: newParagraph, title: String(localized: "New paragraph"), resultSymbol: "↵↵"),
+            .init(phrases: send, title: String(localized: "At the end: insert and press Return"), resultSymbol: String(localized: "insert and ↩")),
+        ]
     }
 
     private static let delimiters: Set<Character> = [".", ",", "!", "?", ";", ":", "…", "\n"]
