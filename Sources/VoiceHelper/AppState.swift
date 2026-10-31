@@ -1233,6 +1233,14 @@ final class AppState: ObservableObject {
                 })
         }
         if verificationLease === consent { verificationLease = nil }
+        // Outcome and target app only, never the text: makes an intermittent
+        // refusal traceable after the fact.
+        let app: String
+        switch target {
+        case .target(let destination): app = destination.bundleID ?? "unknown"
+        case .manual: app = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "unknown"
+        }
+        log("insertion outcome: \(outcome.code); reason=\(outcome.reason?.rawValue ?? "none"); method=\(method.rawValue); app=\(app)")
         try checkSession(operation)
         if TextInjector.clipboardRestorationFailed {
             dictations.warning = String(localized: "The previous clipboard could not be restored. Check the destination and use Restore Previous Clipboard in History.")

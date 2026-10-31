@@ -214,13 +214,15 @@ enum TargetRecovery: Equatable {
     }
 
     /// Another app's secure input says nothing about the target field, whose
-    /// own AX subrole is still checked. When the target app holds it, only a
-    /// field the app itself reports as focused (and not secure) is used: no
-    /// inference and no click into a guessed field. An unknown owner refuses.
-    static func secureInputPolicy(_ owner: SecureInputOwner) -> (refuse: Bool, allowInference: Bool) {
+    /// own AX subrole is still checked. When the target app holds it, the AX
+    /// tree decides: Electron apps (Antigravity, VS Code, Claude) keep secure
+    /// input on with no password field in focus, so a field is refused only
+    /// when a focused `AXSecureTextField` is found, and inference additionally
+    /// needs a completely read tree. An unknown owner refuses.
+    static func secureInputPolicy(_ owner: SecureInputOwner) -> (refuse: Bool, requireCompleteTree: Bool) {
         switch owner {
-        case .off, .otherApp: return (false, true)
-        case .targetApp: return (false, false)
+        case .off, .otherApp: return (false, false)
+        case .targetApp: return (false, true)
         case .unknown: return (true, false)
         }
     }
@@ -328,7 +330,7 @@ private final class AXInsertionProbe: @unchecked Sendable {
             // single editable field inside AXWebArea.
             return recoverFromTree(pid: pid, bundleID: bundleID, app: app, window: window, document: document,
                                    recovery: recovery, hasFocusedElement: false, containerEditable: false,
-                                   inferenceAllowed: securePolicy.allowInference, refusal: .unknownTarget)
+                                   secureInputHeld: securePolicy.requireCompleteTree, refusal: .unknownTarget)
         }
         _ = AXUIElementSetMessagingTimeout(element, 0.05)
         var actualPID: pid_t = 0
@@ -354,7 +356,7 @@ private final class AXInsertionProbe: @unchecked Sendable {
         // a focused editor with an unexposed caret is never retargeted.
         return recoverFromTree(pid: pid, bundleID: bundleID, app: app, window: window, document: document,
                                recovery: recovery, hasFocusedElement: true, containerEditable: editable,
-                               inferenceAllowed: securePolicy.allowInference, refusal: .notEditable)
+                               secureInputHeld: securePolicy.requireCompleteTree, refusal: .notEditable)
     }
     private struct RecoveredField {
         let element: AXUIElement
@@ -367,17 +369,18 @@ private final class AXInsertionProbe: @unchecked Sendable {
     private static func recoverFromTree(pid: pid_t, bundleID: String?, app: AXUIElement,
                                         window: AXUIElement?, document: String?,
                                         recovery: Bool, hasFocusedElement: Bool, containerEditable: Bool,
-                                        inferenceAllowed: Bool, refusal: InsertionReason) -> InsertionDestination {
-        func collect() -> (focusedFields: [RecoveredField], inferable: [RecoveredField], hasWebArea: Bool, incomplete: Bool) {
+                                        secureInputHeld: Bool, refusal: InsertionReason) -> InsertionDestination {
+        func collect() -> (focusedFields: [RecoveredField], inferable: [RecoveredField], hasWebArea: Bool, focusedSecure: Bool, incomplete: Bool) {
             var focusedFields: [RecoveredField] = [], inferable: [RecoveredField] = []
-            var hasWebArea = false, incomplete = false, scanned = 0
+            var hasWebArea = false, focusedSecure = false, incomplete = false, scanned = 0
             func walk(_ element: AXUIElement, depth: Int) {
                 scanned += 1
                 guard scanned <= 20_000, depth <= 64 else { return }
                 if let role = attribute(element, kAXRoleAttribute) as? String {
                     if role == TargetRecovery.webAreaRole { hasWebArea = true }
-                    if (attribute(element, kAXSubroleAttribute) as? String) != (kAXSecureTextFieldSubrole as String),
-                       let range = selection(element) {
+                    let isSecure = (attribute(element, kAXSubroleAttribute) as? String) == (kAXSecureTextFieldSubrole as String)
+                    if isSecure, (attribute(element, kAXFocusedAttribute) as? Bool) == true { focusedSecure = true }
+                    if !isSecure, let range = selection(element) {
                         let writable = settable(element, kAXSelectedTextAttribute)
                         let editable = (attribute(element, "AXEditable") as? Bool) == true || writable || settable(element, kAXValueAttribute)
                         let enabled = (attribute(element, kAXEnabledAttribute) as? Bool) != false
@@ -395,20 +398,24 @@ private final class AXInsertionProbe: @unchecked Sendable {
                 for child in children { walk(child, depth: depth + 1) }
             }
             walk(window ?? app, depth: 0)
-            return (focusedFields, inferable, hasWebArea, incomplete)
+            return (focusedFields, inferable, hasWebArea, focusedSecure, incomplete)
         }
         // Electron/VS Code-family apps keep their AX tree off until an
         // accessibility client announces itself, and Electron on macOS 14+
         // delays `enableScreenReaderCompleteMode` by 2.0s. Only the initial
         // capture pays for this: strict re-validation runs before every chunk.
-        let (focusedFields, inferable, hasWebArea, incomplete) = TargetRecovery.collectWithAccessibilityActivation(
+        let (focusedFields, inferable, hasWebArea, focusedSecure, incomplete) = TargetRecovery.collectWithAccessibilityActivation(
             enableAccessibility: recovery,
             collect: collect,
             isEmpty: { $0.focusedFields.isEmpty && $0.inferable.isEmpty },
             activate: { _ = AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue) },
             wait: { usleep(TargetRecovery.accessibilityActivationIntervalMicroseconds) }
         )
-        let allowInference = inferenceAllowed && TargetRecovery.canInfer(
+        // A focused password field anywhere in the window wins over any
+        // recovered or inferred field.
+        if focusedSecure { return .manual(.secureField) }
+        if secureInputHeld, incomplete, focusedFields.isEmpty { return .manual(.secureField) }
+        let allowInference = TargetRecovery.canInfer(
             recovery: recovery,
             hasFocusedElement: hasFocusedElement,
             containerEditable: containerEditable,
