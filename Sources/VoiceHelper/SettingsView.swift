@@ -531,7 +531,8 @@ private struct RecognitionTab: View {
     }
 
     private var localSection: some View {
-        let recommendedID = ModelStore.LocalModel.recommended(for: state.languageCode)
+        let recommendation = ModelRecommendation.current(language: state.languageCode)
+        let recommendedID = recommendation.modelID
         return Section {
             ForEach(models.orderedRows(for: state.languageCode)) { row in
                 let isSelected = state.localModelID == row.model.id && row.isDownloaded
@@ -553,10 +554,13 @@ private struct RecognitionTab: View {
                                             .fontWeight(.medium)
                                             .foregroundStyle(.primary)
                                         if row.model.id == recommendedID {
-                                            StatusBadge(String(localized: "Recommended"), tone: .accent)
+                                            StatusBadge(String(localized: "Recommended for your Mac"), tone: .accent)
                                         }
                                     }
                                     SettingCaption("\(row.model.summary) · \(row.model.sizeMB) MB")
+                                    if row.model.id == recommendedID {
+                                        SettingCaption(recommendation.reason)
+                                    }
                                 }
                             }
                         }

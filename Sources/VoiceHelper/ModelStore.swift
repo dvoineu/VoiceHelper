@@ -22,8 +22,8 @@ final class ModelStore: ObservableObject {
             URL(string: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/\(fileName)")!
         }
 
-        static func recommended(for language: String) -> String {
-            language == "en" ? "base" : "small"
+        static func recommended(for language: String, hardware: MacHardware = .current) -> String {
+            ModelRecommendation.make(for: hardware, language: language).modelID
         }
 
         var summary: String {
@@ -73,8 +73,8 @@ final class ModelStore: ObservableObject {
         rows.filter(\.isDownloaded).reduce(0) { $0 + $1.model.sizeMB }
     }
 
-    func orderedRows(for language: String) -> [Row] {
-        let recommendedID = LocalModel.recommended(for: language)
+    func orderedRows(for language: String, hardware: MacHardware = .current) -> [Row] {
+        let recommendedID = LocalModel.recommended(for: language, hardware: hardware)
         return rows.sorted { lhs, rhs in
             let lhsRecommended = lhs.model.id == recommendedID
             let rhsRecommended = rhs.model.id == recommendedID
