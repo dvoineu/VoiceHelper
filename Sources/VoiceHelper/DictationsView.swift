@@ -144,6 +144,7 @@ struct DictationsTab: View {
                         }
                     }
                     .padding(.leading, 12)
+                    .frame(minWidth: 220)
                 }
             }
 
