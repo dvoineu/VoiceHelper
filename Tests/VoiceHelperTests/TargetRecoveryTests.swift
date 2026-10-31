@@ -35,6 +35,73 @@ final class TargetRecoveryTests: XCTestCase {
         XCTAssertFalse(TargetRecovery.inferable(role: "AXTextArea", enabled: false, editable: true))
     }
 
+    func testValidateFrontmostAppFallsBackToAppFrontmostWhenSystemQueryFails() {
+        XCTAssertNil(TargetRecovery.validateFrontmostApp(targetPID: 42, systemFocusedPID: 42, appFrontmost: nil))
+        XCTAssertEqual(TargetRecovery.validateFrontmostApp(targetPID: 42, systemFocusedPID: 99, appFrontmost: true), .focusChanged)
+        XCTAssertNil(TargetRecovery.validateFrontmostApp(targetPID: 42, systemFocusedPID: nil, appFrontmost: true))
+        XCTAssertEqual(TargetRecovery.validateFrontmostApp(targetPID: 42, systemFocusedPID: nil, appFrontmost: false), .focusChanged)
+        XCTAssertEqual(TargetRecovery.validateFrontmostApp(targetPID: 42, systemFocusedPID: nil, appFrontmost: nil), .unknownTarget)
+    }
+
+    func testCanInferAllowsWebAreaWhenAppReportsNoFocusedElement() {
+        // Strict recapture never infers.
+        XCTAssertFalse(TargetRecovery.canInfer(recovery: false, hasFocusedElement: true, containerEditable: false, hasWebArea: true))
+        XCTAssertFalse(TargetRecovery.canInfer(recovery: false, hasFocusedElement: false, containerEditable: false, hasWebArea: true))
+
+        // Focused non-text container (ZCode AXWebArea): allowed only when container is not editable itself.
+        XCTAssertTrue(TargetRecovery.canInfer(recovery: true, hasFocusedElement: true, containerEditable: false, hasWebArea: false))
+        XCTAssertFalse(TargetRecovery.canInfer(recovery: true, hasFocusedElement: true, containerEditable: true, hasWebArea: true))
+
+        // No focused element reported by app (Antigravity/Electron): allowed only when window contains AXWebArea.
+        XCTAssertTrue(TargetRecovery.canInfer(recovery: true, hasFocusedElement: false, containerEditable: false, hasWebArea: true))
+        XCTAssertFalse(TargetRecovery.canInfer(recovery: true, hasFocusedElement: false, containerEditable: false, hasWebArea: false))
+    }
+
+    func testAccessibilityActivationPollsUntilElectronTreeExpands() {
+        // Electron on macOS 14+ delays ScreenReaderCompleteMode by 2.0s; at 250ms intervals
+        // the tree populates on attempt 9 (2.25s).
+        var activates = 0, waits = 0, polls = 0
+        let count = TargetRecovery.collectWithAccessibilityActivation(
+            enableAccessibility: true,
+            collect: { () -> Int in
+                polls += 1
+                return waits >= 9 ? 1 : 0
+            },
+            isEmpty: { $0 == 0 },
+            activate: { activates += 1 },
+            wait: { waits += 1 }
+        )
+        XCTAssertEqual(count, 1)
+        XCTAssertEqual(activates, 1)
+        XCTAssertEqual(waits, 9)
+        XCTAssertEqual(polls, 10)
+    }
+
+    func testAccessibilityActivationSkipsWhenAlreadyPopulatedOrInStrictMode() {
+        var activates = 0, waits = 0
+        let populated = TargetRecovery.collectWithAccessibilityActivation(
+            enableAccessibility: true,
+            collect: { 1 },
+            isEmpty: { $0 == 0 },
+            activate: { activates += 1 },
+            wait: { waits += 1 }
+        )
+        XCTAssertEqual(populated, 1)
+        XCTAssertEqual(activates, 0)
+        XCTAssertEqual(waits, 0)
+
+        let strictEmpty = TargetRecovery.collectWithAccessibilityActivation(
+            enableAccessibility: false,
+            collect: { 0 },
+            isEmpty: { $0 == 0 },
+            activate: { activates += 1 },
+            wait: { waits += 1 }
+        )
+        XCTAssertEqual(strictEmpty, 0)
+        XCTAssertEqual(activates, 0)
+        XCTAssertEqual(waits, 0)
+    }
+
     func testInferredFlagIsNotPartOfFieldIdentity() {
         let element = AXUIElementCreateApplication(11)
         let focused = InsertionTarget(pid: 11, bundleID: "dev.zcode.app", element: element, window: nil,
