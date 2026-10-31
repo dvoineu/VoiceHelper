@@ -1,3 +1,4 @@
+import Carbon
 import Foundation
 import XCTest
 @testable import VoiceHelper
@@ -104,5 +105,33 @@ final class SettingsKitTests: XCTestCase {
         }
         let offline = await ProviderProbe.check(provider: .openai, key: "sk-any", baseURL: "https://api.groq.com/openai/v1", model: "whisper-large-v3-turbo", session: session, now: now)
         XCTAssertEqual(offline, .offline(host: "api.groq.com"))
+    }
+
+    @MainActor
+    func testShortcutConflictsDetectSystemDuplicateAndMissingModifier() {
+        let spotlight = Hotkey(keyCode: 49, modifiers: UInt32(cmdKey))
+        let inputSwitch = Hotkey(keyCode: 49, modifiers: UInt32(controlKey))
+        XCTAssertEqual(spotlight.knownSystemOwner, "Spotlight")
+        XCTAssertEqual(inputSwitch.knownSystemOwner, "input source switching")
+
+        let manager = HotkeyManager(registerKey: { key, _, _ in
+            key == spotlight ? OSStatus(eventHotKeyExistsErr) : noErr
+        }, installHandler: false)
+
+        let conflicts = manager.registerConflicts(
+            toggle: spotlight,
+            pushToTalk: Hotkey.toggleDefault,
+            pasteLast: Hotkey.toggleDefault
+        )
+        XCTAssertEqual(conflicts[.toggle], ShortcutConflict(action: .toggle, kind: .system(knownOwner: "Spotlight"), keyDisplay: "⌘Space"))
+        XCTAssertEqual(conflicts[.toggle]?.tone, .failure)
+        XCTAssertTrue(conflicts[.toggle]?.message.contains("Spotlight") == true)
+
+        XCTAssertEqual(conflicts[.pasteLast], ShortcutConflict(action: .pasteLast, kind: .duplicate(otherAction: .pushToTalk), keyDisplay: "⌥Space"))
+        XCTAssertEqual(conflicts[.pasteLast]?.tone, .attention)
+
+        let missing = ShortcutConflict(action: .toggle, kind: .missingModifier, keyDisplay: "")
+        XCTAssertEqual(missing.tone, .attention)
+        XCTAssertTrue(missing.message.contains("F-key"))
     }
 }

@@ -852,102 +852,194 @@ private struct ShortcutsTab: View {
 
     var body: some View {
         Form {
-            Section {
+            Section(String(localized: "Dictation")) {
                 HotkeyRow(
-                    title: "Dictation",
+                    title: String(localized: "Start or stop"),
                     subtitle: state.hotkeyMode.summary,
+                    action: .toggle,
                     hotkey: $state.toggleHotkey,
+                    conflict: state.conflict(for: .toggle),
                     allowClear: false
                 )
-                Picker("Dictation key", selection: $state.hotkeyMode) {
+                Picker(String(localized: "How it works"), selection: $state.hotkeyMode) {
                     ForEach(HotkeyMode.allCases) { Text($0.title).tag($0) }
                 }
+                .pickerStyle(.segmented)
+                modeCards(for: state.hotkeyMode)
                 if state.hotkeyMode == .separateKeys {
                     HotkeyRow(
-                        title: "Push to talk",
-                        subtitle: "Hold to record, release to insert",
+                        title: String(localized: "Push to talk"),
+                        subtitle: String(localized: "Hold to record, release to insert"),
+                        action: .pushToTalk,
                         hotkey: $state.pushToTalkHotkey,
+                        conflict: state.conflict(for: .pushToTalk),
                         allowClear: true
                     )
                 }
+            }
+
+            Section(String(localized: "Insertion")) {
                 HotkeyRow(
-                    title: "Paste last dictation",
-                    subtitle: "Pastes your latest dictation where the cursor is now",
+                    title: String(localized: "Paste last dictation"),
+                    subtitle: String(localized: "Pastes your latest dictation where the cursor is now"),
+                    action: .pasteLast,
                     hotkey: $state.pasteLastHotkey,
+                    conflict: state.conflict(for: .pasteLast),
                     allowClear: true
                 )
                 if state.pasteLastHotkeyNeedsChoice {
-                    Text("⌥⇧V is already used by another VoiceHelper shortcut. Choose a shortcut for Paste last dictation.")
-                        .font(.caption).foregroundStyle(Tone.attention.color)
+                    InlineNotice(
+                        tone: .attention,
+                        text: String(localized: "⌥⇧V is already used by another VoiceHelper shortcut. Choose a shortcut for Paste last dictation.")
+                    )
                 }
+            }
+
+            Section {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Cancel dictation")
-                        Text("Stops the active dictation")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
+                        Text(String(localized: "Cancel"))
+                        SettingCaption(String(localized: "Stops the active dictation"))
                     }
                     Spacer()
                     KeyCap("esc")
                 }
-            } footer: {
-                if let error = state.shortcutError {
-                    Text(error).foregroundStyle(Tone.failure.color)
+                if state.submitWithModifier {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(String(localized: "Send"))
+                            SettingCaption(String(localized: "Hold while stopping to press Return after insertion"))
+                        }
+                        Spacer()
+                        KeyCap(SubmitKey.symbol(stoppingWith: state.toggleHotkey))
+                    }
                 }
-                Text("Shortcuts work system-wide and do not steal focus from the frontmost app.")
+            } header: {
+                Text(String(localized: "While recording"))
+            } footer: {
+                Text(String(localized: "Shortcuts work system-wide and do not steal focus from the frontmost app."))
                     .font(.caption)
                     .foregroundColor(.secondary)
             }
         }
         .formStyle(.grouped)
     }
+
+    @ViewBuilder
+    private func modeCards(for mode: HotkeyMode) -> some View {
+        let pair: [(title: String, body: String)] = {
+            switch mode {
+            case .pressAndHold:
+                return [
+                    (String(localized: "Tap once"), String(localized: "Starts recording. Tap again to stop and insert.")),
+                    (String(localized: "Hold down"), String(localized: "Records while held. Release to stop and insert.")),
+                ]
+            case .toggleOnly:
+                return [
+                    (String(localized: "First press"), String(localized: "Starts recording hands-free.")),
+                    (String(localized: "Second press"), String(localized: "Stops recording and inserts text.")),
+                ]
+            case .separateKeys:
+                return [
+                    (String(localized: "Dictation key"), String(localized: "Tap once to start, tap again to stop.")),
+                    (String(localized: "Push-to-talk key"), String(localized: "Hold to record, release to insert.")),
+                ]
+            }
+        }()
+        HStack(alignment: .top, spacing: 10) {
+            ForEach(Array(pair.enumerated()), id: \.offset) { _, card in
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(card.title)
+                        .font(.subheadline.weight(.semibold))
+                    SettingCaption(card.body)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(10)
+                .background(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(Color(nsColor: .controlBackgroundColor))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(Color.secondary.opacity(0.22), lineWidth: 1)
+                )
+            }
+        }
+    }
 }
 
 private struct HotkeyRow: View {
     let title: String
     let subtitle: String
+    let action: ShortcutAction
     @Binding var hotkey: Hotkey?
+    let conflict: ShortcutConflict?
     let allowClear: Bool
 
     @State private var listening = false
+    @State private var localConflict: ShortcutConflict?
 
     var body: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                Text(subtitle)
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-            }
-            Spacer()
-            if allowClear, hotkey != nil {
-                Button {
-                    hotkey = nil
-                } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundColor(.secondary)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                    SettingCaption(subtitle)
                 }
-                .buttonStyle(.plain)
-            }
-            Button {
-                listening = true
-            } label: {
-                Text(listening ? "Press shortcut…" : (hotkey?.display ?? "Record shortcut"))
-                    .font(.system(.body, design: .monospaced))
-                    .frame(minWidth: 110)
+                Spacer()
+                if listening {
+                    KeyCap(String(localized: "Press keys…"), isRecording: true)
+                    Button(String(localized: "Cancel")) {
+                        listening = false
+                        localConflict = nil
+                    }
+                    .controlSize(.small)
+                } else {
+                    if let hotkey {
+                        KeyCap(hotkey.keyCapDisplay)
+                    } else {
+                        Text(String(localized: "Not set"))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Button(String(localized: "Change")) {
+                        localConflict = nil
+                        listening = true
+                    }
+                    .controlSize(.small)
+                    if allowClear, hotkey != nil {
+                        Button {
+                            hotkey = nil
+                            localConflict = nil
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(Text(String(localized: "Disable shortcut")))
+                    }
+                }
             }
             .background(
                 KeyCatcher(isActive: listening) { event in
                     if event.keyCode == 53 { // esc cancels recording a shortcut
                         listening = false
+                        localConflict = nil
                         return nil
                     }
                     if let new = Hotkey(event: event) {
                         hotkey = new
+                        localConflict = nil
                         listening = false
+                    } else {
+                        localConflict = ShortcutConflict(action: action, kind: .missingModifier, keyDisplay: "")
                     }
                     return nil
                 }
             )
+            if let displayedConflict = localConflict ?? conflict {
+                InlineNotice(tone: displayedConflict.tone, text: displayedConflict.message)
+            }
         }
     }
 }

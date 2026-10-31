@@ -418,7 +418,12 @@ final class AppState: ObservableObject {
     private var finishWork: Task<Void, Never>?
     private var isShuttingDown = false
     @Published var shortcutError: String?
+    @Published var shortcutConflicts: [ShortcutAction: ShortcutConflict] = [:]
     @Published var openAIKeyError: String?
+
+    func conflict(for action: ShortcutAction) -> ShortcutConflict? {
+        shortcutConflicts[action]
+    }
     @Published var deepgramKeyError: String?
     private var deepgram: DeepgramStream?
     private var startWork: Task<Void, Never>?
@@ -1465,6 +1470,7 @@ final class AppState: ObservableObject {
         let errors = HotkeyManager.shared.register(toggle: toggleHotkey,
                                                    pushToTalk: hotkeyMode == .separateKeys ? pushToTalkHotkey : nil,
                                                    pasteLast: pasteLastHotkey)
+        shortcutConflicts = HotkeyManager.shared.conflicts
         shortcutError = errors.isEmpty ? nil : errors.joined(separator: "\n")
         syncCancelHotkey()
     }

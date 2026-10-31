@@ -1,9 +1,56 @@
 import AppKit
 import Carbon
 
+enum ShortcutAction: String, CaseIterable, Hashable, Sendable {
+    case toggle
+    case pushToTalk
+    case pasteLast
+
+    var title: String {
+        switch self {
+        case .toggle: return String(localized: "Dictation")
+        case .pushToTalk: return String(localized: "Push to talk")
+        case .pasteLast: return String(localized: "Paste last dictation")
+        }
+    }
+}
+
+struct ShortcutConflict: Equatable, Sendable {
+    enum Kind: Equatable, Sendable {
+        case system(knownOwner: String?)
+        case duplicate(otherAction: ShortcutAction)
+        case missingModifier
+    }
+
+    let action: ShortcutAction
+    let kind: Kind
+    let keyDisplay: String
+
+    var tone: Tone {
+        switch kind {
+        case .system: return .failure
+        case .duplicate, .missingModifier: return .attention
+        }
+    }
+
+    var message: String {
+        switch kind {
+        case .system(let owner):
+            if let owner {
+                return String(localized: "\(keyDisplay) is used by \(owner). Choose a different shortcut.")
+            }
+            return String(localized: "Could not register \(keyDisplay). Choose a different shortcut.")
+        case .duplicate(let other):
+            return String(localized: "Already assigned to «\(other.title)».")
+        case .missingModifier:
+            return String(localized: "Add ⌘, ⌥, or ⌃, or press an F-key.")
+        }
+    }
+}
+
 /// A global keyboard shortcut. Key codes are macOS virtual key codes; modifiers
 /// are Carbon's (they match NSEvent's raw values only partially, so we convert).
-struct Hotkey: Equatable, Codable {
+struct Hotkey: Equatable, Codable, Sendable {
     var keyCode: UInt32
     var modifiers: UInt32    // carbon: cmdKey/shiftKey/optionKey/controlKey
 
@@ -14,6 +61,22 @@ struct Hotkey: Equatable, Codable {
         if modifiers & UInt32(shiftKey) != 0 { s += "⇧" }
         if modifiers & UInt32(cmdKey) != 0 { s += "⌘" }
         return s + Self.keyName(for: keyCode)
+    }
+
+    static let fKeyCodes: Set<UInt32> = [122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111, 105, 107, 113, 106, 64, 79, 80, 90]
+
+    static func isFKey(_ keyCode: UInt32) -> Bool {
+        fKeyCodes.contains(keyCode)
+    }
+
+    var knownSystemOwner: String? {
+        if keyCode == 49 && modifiers == UInt32(cmdKey) {
+            return "Spotlight"
+        }
+        if keyCode == 49 && modifiers == UInt32(controlKey) {
+            return String(localized: "input source switching")
+        }
+        return nil
     }
 
     init(keyCode: UInt32, modifiers: UInt32) {
@@ -30,8 +93,7 @@ struct Hotkey: Equatable, Codable {
         if flags.contains(.command) { m |= UInt32(cmdKey) }
         // A bare modifier press is not a shortcut. F-keys are fine without
         // modifiers; anything else needs at least one.
-        let fKeys: Set<UInt32> = [122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111, 105, 107, 113, 106, 64, 79, 80, 90]
-        let isFKey = fKeys.contains(UInt32(event.keyCode))
+        let isFKey = Self.isFKey(UInt32(event.keyCode))
         guard m != 0 || isFKey else { return nil }
         self.keyCode = UInt32(event.keyCode)
         self.modifiers = m
@@ -171,34 +233,56 @@ final class HotkeyManager {
         )
     }
 
+    private(set) var conflicts: [ShortcutAction: ShortcutConflict] = [:]
+
+    @discardableResult
+    func registerConflicts(toggle: Hotkey?, pushToTalk: Hotkey?, pasteLast: Hotkey? = nil) -> [ShortcutAction: ShortcutConflict] {
+        _ = register(toggle: toggle, pushToTalk: pushToTalk, pasteLast: pasteLast)
+        return conflicts
+    }
+
     @discardableResult
     func register(toggle: Hotkey?, pushToTalk: Hotkey?, pasteLast: Hotkey? = nil) -> [String] {
         unregisterAll()
         var failures: [String] = []
+        var detected: [ShortcutAction: ShortcutConflict] = [:]
         var pushToTalk = pushToTalk, pasteLast = pasteLast
         if let key = pushToTalk, key == toggle {
+            detected[.pushToTalk] = ShortcutConflict(action: .pushToTalk, kind: .duplicate(otherAction: .toggle), keyDisplay: key.display)
             failures.append(String(localized: "\(key.display) is already used to start dictation. Choose a different push-to-talk shortcut."))
             pushToTalk = nil
         }
         if let key = pasteLast, key == toggle || key == pushToTalk {
+            let other: ShortcutAction = key == toggle ? .toggle : .pushToTalk
+            detected[.pasteLast] = ShortcutConflict(action: .pasteLast, kind: .duplicate(otherAction: other), keyDisplay: key.display)
             failures.append(String(localized: "\(key.display) is already used for dictation. Choose a different shortcut for Paste Last Dictation."))
             pasteLast = nil
         }
         if let toggle {
             let status = registerKey(toggle, toggleID, &toggleRef)
-            if status != noErr { failures.append("Could not register \(toggle.display). Choose a different shortcut (error \(status)).") }
+            if status != noErr {
+                detected[.toggle] = ShortcutConflict(action: .toggle, kind: .system(knownOwner: toggle.knownSystemOwner), keyDisplay: toggle.display)
+                failures.append("Could not register \(toggle.display). Choose a different shortcut (error \(status)).")
+            }
             log("hotkey '\(toggle.display)' registered: \(status == noErr ? "ok" : "failed (\(status))")")
         }
         if let pushToTalk {
             let status = registerKey(pushToTalk, pttID, &pttRef)
-            if status != noErr { failures.append("Could not register \(pushToTalk.display). Choose a different shortcut (error \(status)).") }
+            if status != noErr {
+                detected[.pushToTalk] = ShortcutConflict(action: .pushToTalk, kind: .system(knownOwner: pushToTalk.knownSystemOwner), keyDisplay: pushToTalk.display)
+                failures.append("Could not register \(pushToTalk.display). Choose a different shortcut (error \(status)).")
+            }
             log("push-to-talk '\(pushToTalk.display)' registered: \(status == noErr ? "ok" : "failed (\(status))")")
         }
         if let pasteLast {
             let status = registerKey(pasteLast, pasteLastID, &pasteLastRef)
-            if status != noErr { failures.append("Could not register \(pasteLast.display). Choose a different shortcut (error \(status)).") }
+            if status != noErr {
+                detected[.pasteLast] = ShortcutConflict(action: .pasteLast, kind: .system(knownOwner: pasteLast.knownSystemOwner), keyDisplay: pasteLast.display)
+                failures.append("Could not register \(pasteLast.display). Choose a different shortcut (error \(status)).")
+            }
             log("paste-last '\(pasteLast.display)' registered: \(status == noErr ? "ok" : "failed (\(status))")")
         }
+        conflicts = detected
         return failures
     }
 
