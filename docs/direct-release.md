@@ -93,6 +93,8 @@ directory, чтобы не переиспользовать бинарник, с
 
 В финальной папке: `.dmg`, `.zip`, `INSTALL.txt`, `SHA256SUMS` и `release.json`
 с коммитом, платформой, номерами и ID заявок Apple. Секреты туда не копируются.
+Поле `ready=true` в manifest означает прохождение автоматических проверок
+артефактов; чистая установка и продуктовая QA проверяются отдельно перед публикацией.
 Скачанные пользовательские ASR-модели, записи, API-ключи и история в app не входят.
 Bundled публичная модель Silero VAD входит намеренно и проверяется по SHA-256.
 
@@ -139,7 +141,7 @@ Bundle ID. Данные находятся вне app; будущие необр
 ```sh
 python3 -m unittest discover -s Tests -p 'packaging_test.py' -v
 python3 -m unittest discover -s Tests -p 'release_test.py' -v
-zsh -n build.sh Scripts/sign-app.sh
+zsh -n build.sh && zsh -n Scripts/sign-app.sh
 ```
 
 Release-тесты используют фикстуры внешних инструментов и не отправляют ничего
