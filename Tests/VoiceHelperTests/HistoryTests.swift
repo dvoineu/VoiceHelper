@@ -49,6 +49,43 @@ final class HistoryTests: XCTestCase {
         row.insertionCode = nil; row.status = .failed; XCTAssertEqual(row.historyStatus, .failed)
         row.status = .interrupted; XCTAssertEqual(row.historyStatus, .interrupted)
     }
+
+    func testHistoryFiltersMatchAndCountStatuses() {
+        var inserted = savedRecord("one", at: 100)
+        inserted.insertionCode = "inserted"
+
+        var notInserted = savedRecord("two", at: 200)
+        notInserted.insertionCode = "requiresManualCopy"
+
+        var failed = savedRecord(nil, at: 300)
+        failed.status = .failed
+
+        var interrupted = savedRecord("four", at: 400)
+        interrupted.status = .interrupted
+
+        let records = [inserted, notInserted, failed, interrupted]
+        XCTAssertEqual(HistoryFilter.all.count(in: records), 4)
+        XCTAssertEqual(HistoryFilter.notInserted.count(in: records), 1)
+        XCTAssertEqual(HistoryFilter.failed.count(in: records), 2)
+        XCTAssertTrue(HistoryFilter.notInserted.chipTitle(in: records).contains("1"))
+        XCTAssertTrue(HistoryFilter.failed.chipTitle(in: records).contains("2"))
+    }
+
+    func testDayGroupingLabelsTodayYesterdayAndDates() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let now = Date(timeIntervalSince1970: 1_715_000_000) // 2024-05-06
+        let yesterday = calendar.date(byAdding: .day, value: -1, to: now)!
+        let olderThisYear = calendar.date(byAdding: .day, value: -5, to: now)!
+        let previousYear = calendar.date(byAdding: .year, value: -1, to: now)!
+
+        XCTAssertEqual(HistoryDayGrouping.dayTitle(for: now, now: now, calendar: calendar), "Today")
+        XCTAssertEqual(HistoryDayGrouping.dayTitle(for: yesterday, now: now, calendar: calendar), "Yesterday")
+        let olderTitle = HistoryDayGrouping.dayTitle(for: olderThisYear, now: now, calendar: calendar)
+        XCTAssertFalse(olderTitle.contains("2024"))
+        let prevYearTitle = HistoryDayGrouping.dayTitle(for: previousYear, now: now, calendar: calendar)
+        XCTAssertTrue(prevYearTitle.contains("2023"))
+    }
 }
 
 private final class FixtureClock: @unchecked Sendable {

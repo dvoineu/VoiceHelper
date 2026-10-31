@@ -1,6 +1,86 @@
 import AppKit
 import SwiftUI
 
+enum HistoryFilter: String, CaseIterable, Identifiable, Sendable {
+    case all
+    case notInserted
+    case failed
+
+    var id: String { rawValue }
+
+    func matches(_ record: SavedDictation) -> Bool {
+        switch self {
+        case .all:
+            return true
+        case .notInserted:
+            return record.historyStatus == .notInserted
+        case .failed:
+            return record.historyStatus == .failed || record.historyStatus == .interrupted
+        }
+    }
+
+    func count(in records: [SavedDictation]) -> Int {
+        records.filter(matches).count
+    }
+
+    func chipTitle(in records: [SavedDictation]) -> String {
+        switch self {
+        case .all:
+            return String(localized: "All")
+        case .notInserted:
+            let count = count(in: records)
+            return count > 0 ? String(localized: "Not inserted · \(count)") : String(localized: "Not inserted")
+        case .failed:
+            let count = count(in: records)
+            return count > 0 ? String(localized: "Errors · \(count)") : String(localized: "Errors")
+        }
+    }
+}
+
+enum HistoryDayGrouping {
+    struct DaySection: Identifiable {
+        let date: Date
+        let title: String
+        let records: [SavedDictation]
+        var id: Date { date }
+    }
+
+    static func dayTitle(for date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
+        if calendar.isDate(date, inSameDayAs: now) {
+            return String(localized: "Today")
+        }
+        if let yesterday = calendar.date(byAdding: .day, value: -1, to: now),
+           calendar.isDate(date, inSameDayAs: yesterday) {
+            return String(localized: "Yesterday")
+        }
+        let sameYear = calendar.component(.year, from: date) == calendar.component(.year, from: now)
+        if sameYear {
+            return date.formatted(.dateTime.day().month(.wide))
+        }
+        return date.formatted(.dateTime.day().month(.wide).year())
+    }
+
+    static func sections(from records: [SavedDictation], now: Date = Date(), calendar: Calendar = .current) -> [DaySection] {
+        var order: [Date] = []
+        var grouped: [Date: [SavedDictation]] = [:]
+        for record in records {
+            let day = calendar.startOfDay(for: record.createdAt)
+            if grouped[day] == nil {
+                order.append(day)
+                grouped[day] = []
+            }
+            grouped[day]?.append(record)
+        }
+        return order.map { day in
+            DaySection(
+                date: day,
+                title: dayTitle(for: day, now: now, calendar: calendar),
+                records: grouped[day] ?? []
+            )
+        }
+    }
+}
+
 /// History of every dictation: newest first, searchable, with insertion
 /// status and the app it was meant for. Never shows document content.
 struct DictationsTab: View {
@@ -8,37 +88,77 @@ struct DictationsTab: View {
     @ObservedObject var library: DictationLibrary
     @State private var selection: UUID?
     @State private var query = ""
+    @State private var filter: HistoryFilter = .all
+    @State private var showingRetentionSheet = false
+    @State private var draftRetention: DictationRetention = .off
     @State private var pendingRetention: DictationRetention?
     @State private var pendingDelete: SavedDictation?
     @State private var pendingRetry: SavedDictation?
+    @State private var showOriginalText = false
+    @State private var showDetails = false
 
-    private var visible: [SavedDictation] { library.records.filter { HistorySearch.matches($0, query: query) } }
-    private var selected: SavedDictation? { library.records.first { $0.id == selection } }
+    private var searched: [SavedDictation] {
+        library.records.filter { HistorySearch.matches($0, query: query) }
+    }
+    private var visible: [SavedDictation] {
+        searched.filter { filter.matches($0) }
+    }
+    private var selected: SavedDictation? {
+        visible.first { $0.id == selection } ?? visible.first
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             header
-            if let error = library.error { Text(error).font(.caption).foregroundStyle(Tone.failure.color) }
-            if let warning = library.warning { Text(warning).font(.caption).foregroundStyle(Tone.attention.color) }
-            if let notice = library.notice { Text(notice).font(.caption).foregroundColor(.secondary) }
+            if TextInjector.hasPendingClipboard {
+                InlineNotice(
+                    tone: .attention,
+                    text: String(localized: "Your clipboard has not been restored yet"),
+                    action: (String(localized: "Restore"), {
+                        if TextInjector.restorePendingClipboard() {
+                            library.notice = String(localized: "Previous clipboard restored")
+                        } else {
+                            library.error = String(localized: "The previous clipboard could not be restored. Check clipboard access and try again.")
+                        }
+                    })
+                )
+            }
+            if let error = library.error { InlineNotice(tone: .failure, text: error) }
+            if let warning = library.warning { InlineNotice(tone: .attention, text: warning) }
+            if let notice = library.notice { SettingCaption(notice) }
+
             if library.records.isEmpty {
                 emptyState
+            } else if visible.isEmpty {
+                emptyFilterState
             } else {
                 HSplitView {
-                    list.frame(minWidth: 220, idealWidth: 260)
+                    list.frame(minWidth: 230, idealWidth: 260)
                     ScrollView {
                         if let record = selected {
                             detail(record).frame(maxWidth: .infinity, alignment: .leading)
                         } else {
-                            Text(visible.isEmpty ? "Nothing found" : "Select a dictation")
-                                .foregroundColor(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                            Text(String(localized: "Select a dictation"))
+                                .foregroundColor(.secondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
                         }
-                    }.padding(.leading, 10)
+                    }
+                    .padding(.leading, 12)
                 }
             }
+
+            Divider()
+            retentionFooter
         }
         .padding(16)
         .task { await library.refresh() }
+        .onChange(of: selection) { _ in
+            showOriginalText = false
+            showDetails = false
+        }
+        .sheet(isPresented: $showingRetentionSheet) {
+            retentionSheet
+        }
         .confirmationDialog("Change saved dictations?", isPresented: Binding(get: { pendingRetention != nil }, set: { if !$0 { pendingRetention = nil } })) {
             Button(pendingRetention == .off ? "Delete Saved Dictations and Turn Off" : "Change Saving", role: pendingRetention == .off ? .destructive : nil) {
                 if let value = pendingRetention { Task { await library.changeRetention(value) } }
@@ -61,61 +181,114 @@ struct DictationsTab: View {
                 pendingRetry = nil
             }
         } message: {
-            if let record = pendingRetry, record.config.provider != .local {
-                Text("Saved audio will be sent to the original provider and endpoint using your current API key. Provider charges may apply. The result will appear here for copying.")
-            } else {
-                Text("Saved audio will be recognized on this Mac using the original model and language. The result will appear here for copying.")
-            }
+            Text("Saved audio will be sent to the original provider and endpoint using your current API key. Provider charges may apply. The result will appear here for copying.")
         }
     }
 
     private var header: some View {
-        HStack(spacing: 10) {
-            TextField("Search", text: $query)
+        HStack(spacing: 8) {
+            TextField(String(localized: "Search"), text: $query)
                 .textFieldStyle(.roundedBorder)
-                .frame(maxWidth: 260)
-            Spacer()
-            if TextInjector.hasPendingClipboard {
-                Button("Restore Previous Clipboard") {
-                    if TextInjector.restorePendingClipboard() { library.notice = String(localized: "Previous clipboard restored") }
-                    else { library.error = String(localized: "The previous clipboard could not be restored. Check clipboard access and try again.") }
+                .frame(maxWidth: 240)
+            HStack(spacing: 6) {
+                ForEach(HistoryFilter.allCases) { item in
+                    let isSelected = filter == item
+                    Button {
+                        filter = item
+                    } label: {
+                        Text(item.chipTitle(in: searched))
+                            .font(.caption.weight(isSelected ? .semibold : .regular))
+                            .foregroundStyle(isSelected ? Tone.accent.color : .primary)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                            .background(
+                                Capsule(style: .continuous)
+                                    .fill(isSelected ? Tone.accent.fill : Color(nsColor: .controlBackgroundColor))
+                            )
+                            .overlay(
+                                Capsule(style: .continuous)
+                                    .strokeBorder(isSelected ? Tone.accent.color : Color.secondary.opacity(0.25), lineWidth: 1)
+                            )
+                    }
+                    .buttonStyle(.plain)
                 }
-                .help("Puts back what was on the clipboard before the last unconfirmed paste.")
             }
-            Picker("Keep", selection: Binding(get: { library.retention }, set: { pendingRetention = $0 })) {
-                ForEach(DictationRetention.allCases) { Text($0.title).tag($0) }
-            }
-            .fixedSize()
-            .disabled(state.phase != .idle)
-            .help("Saving is off by default. When enabled, audio and text are encrypted on this Mac and audio expires after 24 hours.")
+            Spacer()
         }
     }
 
     private var emptyState: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 12) {
             Spacer()
-            Image(systemName: "text.bubble").font(.system(size: 28)).foregroundColor(.secondary)
-            Text(emptyMessage).multilineTextAlignment(.center).foregroundColor(.secondary)
-            Button("Start Dictation") { state.toggleDictation() }.disabled(state.phase != .idle)
+            Image(systemName: "waveform")
+                .font(.system(size: 28))
+                .foregroundStyle(.secondary)
+            Text(String(localized: "Your dictations will appear here"))
+                .font(.headline)
+            HStack(spacing: 6) {
+                Text(String(localized: "Press"))
+                    .foregroundStyle(.secondary)
+                if let key = state.toggleHotkey {
+                    KeyCap(key.keyCapDisplay)
+                }
+                Text(String(localized: "in any app or test it right here:"))
+                    .foregroundStyle(.secondary)
+            }
+            .font(.subheadline)
+            Button(String(localized: "Start Dictation")) { state.toggleDictation() }
+                .disabled(state.phase != .idle)
             Spacer()
         }
         .frame(maxWidth: .infinity)
     }
 
-    private var emptyMessage: String {
-        guard let key = state.toggleHotkey?.display else { return String(localized: "Your dictations will appear here.") }
-        return String(localized: "Your dictations will appear here. Press \(key) to start.")
+    private var emptyFilterState: some View {
+        VStack(spacing: 10) {
+            Spacer()
+            Text(emptyFilterMessage)
+                .foregroundStyle(.secondary)
+            Button(String(localized: "Show All")) {
+                filter = .all
+                query = ""
+            }
+            Spacer()
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var emptyFilterMessage: String {
+        if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return String(localized: "Nothing found")
+        }
+        switch filter {
+        case .all:
+            return String(localized: "Nothing found")
+        case .notInserted:
+            return String(localized: "All dictations were inserted into their target apps")
+        case .failed:
+            return String(localized: "No dictations with errors")
+        }
     }
 
     private var list: some View {
-        List(visible, selection: $selection) { record in
-            HistoryRow(record: record).tag(record.id)
-                .contextMenu {
-                    Button("Paste") { paste(record) }.disabled(record.bestText == nil || state.phase != .idle)
-                    Button("Copy") { Task { await library.copyText(record) } }.disabled(record.bestText == nil)
-                    Divider()
-                    Button("Delete…", role: .destructive) { pendingDelete = record }.disabled(state.phase != .idle)
+        List(selection: $selection) {
+            ForEach(HistoryDayGrouping.sections(from: visible)) { section in
+                Section(section.title) {
+                    ForEach(section.records) { record in
+                        HistoryRow(record: record)
+                            .tag(record.id)
+                            .contextMenu {
+                                Button(String(localized: "Paste")) { paste(record) }
+                                    .disabled(record.bestText == nil || state.phase != .idle)
+                                Button(String(localized: "Copy")) { Task { await library.copyText(record) } }
+                                    .disabled(record.bestText == nil)
+                                Divider()
+                                Button(String(localized: "Delete…"), role: .destructive) { pendingDelete = record }
+                                    .disabled(state.phase != .idle)
+                            }
+                    }
                 }
+            }
         }
         .onDeleteCommand { if let record = selected, state.phase == .idle { pendingDelete = record } }
         .onCopyCommand {
@@ -130,56 +303,202 @@ struct DictationsTab: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { state.paste(record) }
     }
 
+    private func triggerRetry(_ record: SavedDictation) {
+        if record.config.provider == .local {
+            state.retryDictation(record)
+        } else {
+            pendingRetry = record
+        }
+    }
+
     private func detail(_ record: SavedDictation) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
+            HStack(spacing: 8) {
                 StatusBadge(status: record.historyStatus)
-                Text(HistoryRow.subtitle(record)).font(.caption).foregroundColor(.secondary)
+                Text(HistoryRow.detailSubtitle(record))
+                    .font(.caption)
+                    .foregroundColor(.secondary)
             }
-            Text(record.bestText ?? String(localized: "No text yet. You can recognize the saved audio again."))
-                .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
-            HStack {
+
+            reasonNotices(for: record)
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text(record.bestText ?? String(localized: "No text yet. You can recognize the saved audio again."))
+                    .font(.system(size: 14))
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                if showOriginalText, let raw = record.rawText, raw != record.text {
+                    Divider()
+                    SettingCaption(String(localized: "Original recognized text"))
+                    Text(raw)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .padding(12)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Color(nsColor: .controlBackgroundColor))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(Color.secondary.opacity(0.2), lineWidth: 1)
+            )
+
+            HStack(spacing: 8) {
                 Button(pasteTitle) { paste(record) }
+                    .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)
                     .disabled(record.bestText == nil || state.phase != .idle)
-                Button("Copy") { Task { await library.copyText(record) } }
+                Button(String(localized: "Copy")) { Task { await library.copyText(record) } }
                     .disabled(record.bestText == nil)
-                Button("Recognize Again…") { pendingRetry = record }
-                    .disabled(state.phase != .idle || record.audioBytes == 0 || record.config.endpointWasRedacted)
+                if record.audioBytes > 0 && !record.config.endpointWasRedacted {
+                    Button(String(localized: "Recognize Again")) { triggerRetry(record) }
+                        .disabled(state.phase != .idle)
+                }
                 Spacer()
-                Button("Delete…", role: .destructive) { pendingDelete = record }.disabled(state.phase != .idle)
+                Menu("⋯") {
+                    if record.rawText != nil && record.rawText != record.text {
+                        Button(showOriginalText ? String(localized: "Hide Original Text") : String(localized: "Show Original Text")) {
+                            showOriginalText.toggle()
+                        }
+                    }
+                    Button(showDetails ? String(localized: "Hide Details") : String(localized: "Details")) {
+                        showDetails.toggle()
+                    }
+                    Divider()
+                    Button(String(localized: "Delete…"), role: .destructive) {
+                        pendingDelete = record
+                    }
+                    .disabled(state.phase != .idle)
+                }
+                .menuIndicator(.hidden)
+                .fixedSize()
             }
-            if let outcome = record.insertionOutcome, outcome.isFailure {
-                Text(outcome.message).font(.caption).foregroundColor(.secondary)
+
+            SettingCaption(metaLine(for: record))
+
+            if showDetails {
+                VStack(alignment: .leading, spacing: 4) {
+                    if let endpoint = record.config.endpoint {
+                        SettingCaption(endpoint)
+                    }
+                    if record.repeatPastes > 0 {
+                        SettingCaption(String(localized: "Pasted again \(record.repeatPastes) times"))
+                    }
+                    if record.duration > 0 {
+                        SettingCaption(String(localized: "Recorded audio: \(record.duration, specifier: "%.1f") seconds"))
+                    }
+                }
             }
-            if record.repeatPastes > 0 {
-                Text("Pasted again \(record.repeatPastes) times").font(.caption).foregroundColor(.secondary)
-            }
-            if record.rawText != nil, record.rawText != record.text, let raw = record.rawText {
-                DisclosureGroup("Original recognized text") {
-                    Text(raw).font(.caption).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
-                }.font(.caption)
-            }
-            Text("\(record.config.provider.shortLabel) · \(record.config.model) · \(record.config.language)").font(.caption).foregroundColor(.secondary).textSelection(.enabled)
-            if let endpoint = record.config.endpoint { Text(endpoint).font(.caption).foregroundColor(.secondary).textSelection(.enabled) }
-            if record.isPartial { Text("Only the last confirmed portion of the audio is available.").font(.caption).foregroundStyle(Tone.attention.color) }
-            if let code = record.failureCode, let speech = SpeechRecognitionFailure(code: code) {
-                Text(speech.localizedDescription).font(.caption).foregroundStyle(Tone.attention.color)
-                Text(speech.recoveryHint).font(.caption).foregroundColor(.secondary)
-                Button("Check Microphone") { state.settingsTab = .microphone }
-            }
-            if record.failureCode == "speech-review" {
-                Text(SpeechRecognition.reviewMessage).font(.caption).foregroundStyle(Tone.attention.color)
-                Button("Check Microphone") { state.settingsTab = .microphone }
-            }
-            if let code = record.failureCode,
-               code.hasPrefix("audio-"), let reason = AudioInterruption(rawValue: String(code.dropFirst(6))) {
-                Text(reason.message).font(.caption).foregroundStyle(Tone.attention.color)
-                Text("Recorded audio: \(record.duration, specifier: "%.1f") seconds. Use Recognize Again to recover the available portion.")
-                    .font(.caption).foregroundColor(.secondary)
-            }
-            if !record.isDurable { Text("Kept in memory until VoiceHelper quits.").font(.caption).foregroundColor(.secondary) }
         }
+    }
+
+    @ViewBuilder
+    private func reasonNotices(for record: SavedDictation) -> some View {
+        if let outcome = record.insertionOutcome, outcome.isFailure {
+            InlineNotice(
+                tone: record.historyStatus == .interrupted ? .failure : .attention,
+                text: outcome.message
+            )
+        }
+        if let code = record.failureCode, let speech = SpeechRecognitionFailure(code: code) {
+            InlineNotice(
+                tone: .attention,
+                text: "\(speech.localizedDescription) \(speech.recoveryHint)",
+                action: (String(localized: "Open Microphone"), { state.settingsTab = .microphone })
+            )
+        }
+        if record.failureCode == "speech-review" {
+            InlineNotice(
+                tone: .attention,
+                text: SpeechRecognition.reviewMessage,
+                action: (String(localized: "Open Microphone"), { state.settingsTab = .microphone })
+            )
+        }
+        if let code = record.failureCode,
+           code.hasPrefix("audio-"), let reason = AudioInterruption(rawValue: String(code.dropFirst(6))) {
+            InlineNotice(
+                tone: .attention,
+                text: reason.message
+            )
+        }
+        if record.isPartial {
+            InlineNotice(
+                tone: .attention,
+                text: String(localized: "Only the last confirmed portion of the audio is available.")
+            )
+        }
+    }
+
+    private func metaLine(for record: SavedDictation) -> String {
+        var parts = [
+            "\(record.config.provider.shortLabel) · \(record.config.model)",
+            record.config.language.uppercased(),
+        ]
+        if record.audioBytes > 0 {
+            let elapsed = Date().timeIntervalSince(record.createdAt)
+            let remainingHours = max(1, Int(ceil((24 * 3600 - elapsed) / 3600)))
+            parts.append(String(localized: "Audio available (\(remainingHours)h left)"))
+        }
+        if !record.isDurable {
+            parts.append(String(localized: "Kept until quit"))
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    private var retentionFooter: some View {
+        HStack {
+            SettingCaption(retentionSummary)
+            Spacer()
+            Button(String(localized: "Change…")) {
+                draftRetention = library.retention
+                showingRetentionSheet = true
+            }
+            .buttonStyle(.link)
+            .font(.caption)
+            .disabled(state.phase != .idle)
+        }
+    }
+
+    private var retentionSummary: String {
+        switch library.retention {
+        case .off:
+            return String(localized: "History is kept only until you quit VoiceHelper")
+        default:
+            return String(localized: "Saved on disk: \(library.retention.title) · Encrypted, audio deleted after 24 hours")
+        }
+    }
+
+    private var retentionSheet: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(String(localized: "History Retention"))
+                .font(.headline)
+            Picker(String(localized: "Keep dictations"), selection: $draftRetention) {
+                ForEach(DictationRetention.allCases) { item in
+                    Text(item.title).tag(item)
+                }
+            }
+            SettingCaption(String(localized: "Saving is off by default. When enabled, audio and text are encrypted on this Mac using a key in Keychain, and audio is deleted after 24 hours."))
+            HStack {
+                Spacer()
+                Button(String(localized: "Cancel")) {
+                    showingRetentionSheet = false
+                }
+                Button(String(localized: "Save")) {
+                    showingRetentionSheet = false
+                    if draftRetention != library.retention {
+                        pendingRetention = draftRetention
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+            }
+        }
+        .padding(20)
+        .frame(width: 380)
     }
 
     private var pasteTitle: String {
@@ -193,9 +512,13 @@ private struct HistoryRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(record.bestText.map(Self.firstLine) ?? record.status.title)
-                    .lineLimit(1).truncationMode(.tail)
-                Text(Self.subtitle(record)).font(.caption).foregroundColor(.secondary).lineLimit(1)
+                Text(Self.title(record))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Text(Self.subtitle(record))
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .lineLimit(1)
             }
             Spacer(minLength: 4)
             StatusBadge(status: record.historyStatus)
@@ -204,15 +527,38 @@ private struct HistoryRow: View {
         .accessibilityElement(children: .combine)
     }
 
+    static func title(_ record: SavedDictation) -> String {
+        if let text = record.bestText {
+            return firstLine(text)
+        }
+        if record.audioBytes > 0 {
+            return String(localized: "Audio \(formatDuration(record.duration)) · no text")
+        }
+        return record.status.title
+    }
+
+    static func formatDuration(_ duration: TimeInterval) -> String {
+        let total = max(0, Int(duration.rounded()))
+        return String(format: "%d:%02d", total / 60, total % 60)
+    }
+
     static func firstLine(_ text: String) -> String {
         text.split(whereSeparator: { $0.isNewline }).first.map(String.init) ?? text
     }
 
     static func subtitle(_ record: SavedDictation) -> String {
         var parts = [record.createdAt.formatted(date: .omitted, time: .shortened)]
-        if !Calendar.current.isDateInToday(record.createdAt) {
-            parts[0] = record.createdAt.formatted(date: .abbreviated, time: .shortened)
+        if let app = record.targetApp?.name { parts.append(app) }
+        if let text = record.bestText {
+            parts.append(String(localized: "\(AppState.wordCount(text)) words"))
+        } else if record.duration > 0 {
+            parts.append(formatDuration(record.duration))
         }
+        return parts.joined(separator: " · ")
+    }
+
+    static func detailSubtitle(_ record: SavedDictation) -> String {
+        var parts = [record.createdAt.formatted(date: .abbreviated, time: .shortened)]
         if let app = record.targetApp?.name { parts.append(app) }
         if let text = record.bestText { parts.append(String(localized: "\(AppState.wordCount(text)) words")) }
         return parts.joined(separator: " · ")
