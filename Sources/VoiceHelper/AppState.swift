@@ -2,6 +2,13 @@ import AppKit
 import Combine
 import ServiceManagement
 
+enum FeatureFlags {
+    static var appProfiles = false
+    static var dictionary = false
+    static var updates = false
+    static var supportReport = false
+}
+
 enum STTProvider: String, CaseIterable, Identifiable, Codable, Sendable {
     case local
     case openai
@@ -62,11 +69,18 @@ final class AppState: ObservableObject {
     @Published private(set) var microphoneTestMessage = ""
     private var microphoneTestID: UUID?
     private var microphoneTestWork: Task<Void, Never>?
-    enum SettingsTab: String, CaseIterable, Hashable, Identifiable {
-        case general, recognition, insertion, history, shortcuts
+    enum SettingsTab: String, CaseIterable, Hashable, Identifiable, Sendable {
+        case general, microphone, recognition, insertion, apps, dictionary, history, shortcuts
         var id: String { rawValue }
+
+        static func migrated(stored: String?) -> Self {
+            guard let stored, let tab = Self(rawValue: stored), visible.contains(tab) else { return .general }
+            return tab
+        }
     }
-    @Published var settingsTab: SettingsTab = .general
+    @Published var settingsTab: SettingsTab = .general {
+        didSet { persist(settingsTab.rawValue, "settingsTab") }
+    }
 
     enum Phase: Equatable {
         case idle
@@ -1175,6 +1189,7 @@ final class AppState: ObservableObject {
 
     private func load() {
         let d = UserDefaults.standard
+        settingsTab = SettingsTab.migrated(stored: d.string(forKey: "settingsTab"))
         if let raw = d.string(forKey: "provider"), let value = STTProvider(rawValue: raw) {
             provider = value
         }

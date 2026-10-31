@@ -254,10 +254,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if settingsWindow == nil {
             let host = NSHostingController(rootView: SettingsView(state: state))
             let window = NSWindow(contentViewController: host)
-            window.title = "VoiceHelper Settings"
+            window.title = String(localized: "VoiceHelper Settings")
             window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
-            window.setContentSize(NSSize(width: 680, height: 520))
-            window.contentMinSize = NSSize(width: 680, height: 520)
+            window.setContentSize(NSSize(width: 720, height: 540))
+            window.contentMinSize = NSSize(width: 720, height: 540)
             window.isReleasedWhenClosed = false
             window.center()
             settingsWindow = window

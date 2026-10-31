@@ -26,8 +26,19 @@ final class SettingsMigrationTests: XCTestCase {
 
     @MainActor
     func testSettingsSectionsReplaceTheOldTabs() {
-        XCTAssertEqual(AppState.SettingsTab.allCases, [.general, .recognition, .insertion, .history, .shortcuts])
-        XCTAssertEqual(Set(AppState.SettingsTab.visible.map(\.title)).count, AppState.SettingsTab.allCases.count)
+        XCTAssertEqual(AppState.SettingsTab.allCases, [
+            .general, .microphone, .recognition, .insertion, .apps, .dictionary, .history, .shortcuts
+        ])
+        XCTAssertEqual(AppState.SettingsTab.visible, [
+            .general, .microphone, .recognition, .insertion, .history, .shortcuts
+        ])
+        XCTAssertEqual(Set(AppState.SettingsTab.allCases.map(\.title)).count, AppState.SettingsTab.allCases.count)
+        XCTAssertEqual(AppState.SettingsTab.migrated(stored: "recognition"), .recognition)
+        XCTAssertEqual(AppState.SettingsTab.migrated(stored: "microphone"), .microphone)
+        XCTAssertEqual(AppState.SettingsTab.migrated(stored: "apps"), .general)
+        XCTAssertEqual(AppState.SettingsTab.migrated(stored: "dictionary"), .general)
+        XCTAssertEqual(AppState.SettingsTab.migrated(stored: "unknown"), .general)
+        XCTAssertEqual(AppState.SettingsTab.migrated(stored: nil), .general)
     }
 
     @MainActor

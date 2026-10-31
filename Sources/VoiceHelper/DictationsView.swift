@@ -166,11 +166,11 @@ struct DictationsTab: View {
             if let code = record.failureCode, let speech = SpeechRecognitionFailure(code: code) {
                 Text(speech.localizedDescription).font(.caption).foregroundStyle(Tone.attention.color)
                 Text(speech.recoveryHint).font(.caption).foregroundColor(.secondary)
-                Button("Check Microphone") { state.settingsTab = .recognition }
+                Button("Check Microphone") { state.settingsTab = .microphone }
             }
             if record.failureCode == "speech-review" {
                 Text(SpeechRecognition.reviewMessage).font(.caption).foregroundStyle(Tone.attention.color)
-                Button("Check Microphone") { state.settingsTab = .recognition }
+                Button("Check Microphone") { state.settingsTab = .microphone }
             }
             if let code = record.failureCode,
                code.hasPrefix("audio-"), let reason = AudioInterruption(rawValue: String(code.dropFirst(6))) {

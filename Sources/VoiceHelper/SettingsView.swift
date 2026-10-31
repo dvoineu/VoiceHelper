@@ -13,22 +13,37 @@ struct SettingsView: View {
                 Label { Text(section.title) } icon: { SectionIcon(section: section) }
                     .tag(section)
             }
-            .navigationSplitViewColumnWidth(min: 170, ideal: 190, max: 240)
-        } detail: {
-            VStack(spacing: 0) {
-                PermissionBanner()
-                detail
+            .navigationSplitViewColumnWidth(min: 180, ideal: 190, max: 240)
+            .background {
+                ForEach(Array(AppState.SettingsTab.visible.enumerated()), id: \.element.id) { index, section in
+                    if index < 8 {
+                        Button("") { state.settingsTab = section }
+                            .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: .command)
+                            .opacity(0)
+                            .accessibilityHidden(true)
+                    }
+                }
             }
-            .navigationTitle(state.settingsTab.title)
+        } detail: {
+            detail
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    if state.settingsTab != .general {
+                        PermissionBanner(state: state)
+                    }
+                }
+                .navigationTitle(state.settingsTab.title)
         }
-        .frame(minWidth: 680, minHeight: 520)
+        .frame(minWidth: 720, minHeight: 540)
     }
 
     @ViewBuilder private var detail: some View {
         switch state.settingsTab {
         case .general: GeneralTab(state: state)
+        case .microphone: MicrophoneTab(state: state)
         case .recognition: RecognitionTab(state: state)
         case .insertion: InsertionTab(state: state)
+        case .apps: EmptyView()
+        case .dictionary: EmptyView()
         case .history: DictationsTab(state: state, library: state.dictations)
         case .shortcuts: ShortcutsTab(state: state)
         }
@@ -36,13 +51,24 @@ struct SettingsView: View {
 }
 
 extension AppState.SettingsTab {
-    /// The Dictionary section appears once custom vocabulary (#22) exists.
-    static var visible: [Self] { allCases }
+    /// Sections whose feature is not shipped yet stay hidden, so the sidebar never shows an empty page.
+    static var visible: [Self] {
+        allCases.filter { tab in
+            switch tab {
+            case .apps: return FeatureFlags.appProfiles
+            case .dictionary: return FeatureFlags.dictionary
+            default: return true
+            }
+        }
+    }
     var title: String {
         switch self {
         case .general: return String(localized: "General")
+        case .microphone: return String(localized: "Microphone")
         case .recognition: return String(localized: "Recognition")
         case .insertion: return String(localized: "Insertion")
+        case .apps: return String(localized: "Apps")
+        case .dictionary: return String(localized: "Dictionary")
         case .history: return String(localized: "History")
         case .shortcuts: return String(localized: "Shortcuts")
         }
@@ -50,8 +76,11 @@ extension AppState.SettingsTab {
     var symbol: String {
         switch self {
         case .general: return "gearshape.fill"
+        case .microphone: return "mic.fill"
         case .recognition: return "waveform"
         case .insertion: return "text.cursor"
+        case .apps: return "square.grid.2x2.fill"
+        case .dictionary: return "character.book.closed.fill"
         case .history: return "clock.fill"
         case .shortcuts: return "keyboard.fill"
         }
@@ -59,8 +88,11 @@ extension AppState.SettingsTab {
     var color: Color {
         switch self {
         case .general: return .gray
+        case .microphone: return Tone.recording.color
         case .recognition: return .purple
         case .insertion: return .blue
+        case .apps: return .teal
+        case .dictionary: return Tone.success.color
         case .history: return Tone.attention.color
         case .shortcuts: return .pink
         }
@@ -79,9 +111,10 @@ private struct SectionIcon: View {
     }
 }
 
-/// Shown above any section while Microphone or Accessibility is missing.
+/// Shown above non-General sections while Microphone or Accessibility is missing.
 /// Polls once a second while visible, so granting access needs no restart.
 private struct PermissionBanner: View {
+    @ObservedObject var state: AppState
     @State private var micGranted = Permissions.microphoneAuthorized
     @State private var axGranted = Permissions.accessibilityTrusted
     private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
@@ -93,7 +126,7 @@ private struct PermissionBanner: View {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Tone.attention.color)
                     Text(message).font(.callout).fixedSize(horizontal: false, vertical: true)
                     Spacer()
-                    Button("Allow…") { allow() }
+                    Button(buttonTitle) { allow() }
                 }
                 .padding(10)
                 .background(Tone.attention.fill)
@@ -105,10 +138,14 @@ private struct PermissionBanner: View {
 
     private var message: String {
         switch (micGranted, axGranted) {
-        case (false, false): return String(localized: "VoiceHelper needs Microphone and Accessibility access.")
-        case (false, _): return String(localized: "VoiceHelper needs Microphone access to record.")
-        default: return String(localized: "VoiceHelper needs Accessibility access to insert text.")
+        case (false, false): return String(localized: "Microphone and Accessibility access are needed.")
+        case (false, true): return String(localized: "Without Microphone access, recording cannot start.")
+        default: return String(localized: "Without Accessibility access, text cannot be inserted into other apps.")
         }
+    }
+
+    private var buttonTitle: String {
+        (!micGranted && !axGranted) ? String(localized: "Open General") : String(localized: "Allow…")
     }
 
     private func refresh() {
@@ -117,7 +154,9 @@ private struct PermissionBanner: View {
     }
 
     private func allow() {
-        if !micGranted {
+        if !micGranted && !axGranted {
+            state.settingsTab = .general
+        } else if !micGranted {
             Task {
                 _ = await Permissions.requestMicrophone()
                 refresh()
@@ -244,7 +283,6 @@ private struct RecognitionTab: View {
 
     var body: some View {
         Form {
-            MicrophoneSection(state: state, devices: state.audioDevices)
             Section {
                 Picker("Speech to text", selection: $state.provider) {
                     ForEach(STTProvider.allCases) { provider in
@@ -364,6 +402,18 @@ private struct RecognitionTab: View {
                 .font(.caption)
                 .foregroundColor(.secondary)
         }
+    }
+}
+
+// MARK: - Microphone
+
+private struct MicrophoneTab: View {
+    @ObservedObject var state: AppState
+    var body: some View {
+        Form {
+            MicrophoneSection(state: state, devices: state.audioDevices)
+        }
+        .formStyle(.grouped)
     }
 }
 
