@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import ServiceManagement
 import SwiftUI
 
 /// System Settings–style window: sidebar sections, a permissions banner on
@@ -173,27 +174,101 @@ private struct PermissionBanner: View {
 
 private struct GeneralTab: View {
     @ObservedObject var state: AppState
+    @State private var interfaceLanguage = InterfaceLanguage.current()
+    @State private var initialLanguage = InterfaceLanguage.current()
+    @State private var loginStatus = SMAppService.mainApp.status
 
     var body: some View {
         Form {
-            Section {
-                Picker("Dictation language", selection: $state.languageCode) {
-                    ForEach(LanguageChoice.all) { language in
-                        Text(language.name).tag(language.code)
+            PermissionStatusSection()
+            Section(String(localized: "Startup")) {
+                Toggle(String(localized: "Open at login"), isOn: $state.launchAtLogin)
+                    .onChange(of: state.launchAtLogin) { _ in loginStatus = SMAppService.mainApp.status }
+                loginStatusView
+                Toggle(String(localized: "Play sound when recording starts and stops"), isOn: $state.playSounds)
+                Picker(String(localized: "Interface language"), selection: $interfaceLanguage) {
+                    ForEach(InterfaceLanguage.allCases) { language in
+                        Text(language.title).tag(language)
                     }
                 }
-                Toggle("Launch at login", isOn: $state.launchAtLogin)
-                Toggle("Play start and stop sounds", isOn: $state.playSounds)
+                .onChange(of: interfaceLanguage) { next in
+                    InterfaceLanguage.apply(next)
+                }
+                if interfaceLanguage != initialLanguage {
+                    HStack {
+                        SettingCaption(String(localized: "Takes effect after restarting VoiceHelper"))
+                        Spacer()
+                        Button(String(localized: "Restart")) { restartApp() }
+                            .controlSize(.small)
+                    }
+                }
             }
-            PermissionStatusSection()
-            Section {
-                LabeledContent("VoiceHelper version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0")
+            Section(String(localized: "About")) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("VoiceHelper \(versionString)")
+                        if FeatureFlags.updates {
+                            SettingCaption(String(localized: "Automatic update checks enabled"))
+                        }
+                    }
+                    Spacer()
+                    if FeatureFlags.updates {
+                        Button(String(localized: "Check for Updates")) {}
+                    }
+                }
+                if FeatureFlags.supportReport {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(String(localized: "Support report"))
+                            SettingCaption(String(localized: "Without audio or dictation text"))
+                        }
+                        Spacer()
+                        Button(String(localized: "Save Report…")) {}
+                    }
+                }
                 if let url = URL(string: "https://github.com/dvoineu/VoiceHelper#readme") {
-                    Link("Learn more", destination: url)
+                    Link(String(localized: "Help and tips"), destination: url)
                 }
             }
         }
         .formStyle(.grouped)
+        .onAppear {
+            loginStatus = SMAppService.mainApp.status
+        }
+    }
+
+    @ViewBuilder private var loginStatusView: some View {
+        switch loginStatus {
+        case .enabled:
+            SettingCaption(String(localized: "Enabled in System Settings › Login Items"))
+        case .requiresApproval:
+            InlineNotice(
+                tone: .attention,
+                text: String(localized: "Allow VoiceHelper in Login Items"),
+                action: (String(localized: "Open…"), { SMAppService.openSystemSettingsLoginItems() })
+            )
+        case .notRegistered, .notFound:
+            EmptyView()
+        @unknown default:
+            EmptyView()
+        }
+    }
+
+    private var versionString: String {
+        let short = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
+        if let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String, !build.isEmpty, build != short {
+            return "\(short) (\(build))"
+        }
+        return short
+    }
+
+    private func restartApp() {
+        let url = Bundle.main.bundleURL
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.createsNewApplicationInstance = true
+        NSWorkspace.shared.openApplication(at: url, configuration: configuration) { _, _ in
+            DispatchQueue.main.async { NSApp.terminate(nil) }
+        }
     }
 }
 
@@ -203,15 +278,15 @@ private struct PermissionStatusSection: View {
     private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     var body: some View {
-        Section("Permissions") {
-            row(title: String(localized: "Microphone"), subtitle: String(localized: "Records your speech"), granted: micGranted) {
+        Section(String(localized: "Access")) {
+            row(title: String(localized: "Microphone"), subtitle: String(localized: "To record your speech"), granted: micGranted) {
                 Task {
                     _ = await Permissions.requestMicrophone()
                     micGranted = Permissions.microphoneAuthorized
                     if !micGranted { Permissions.openSystemSettings(.microphone) }
                 }
             }
-            row(title: String(localized: "Accessibility"), subtitle: String(localized: "Inserts text into the app you are using"), granted: axGranted) {
+            row(title: String(localized: "Accessibility"), subtitle: String(localized: "To insert text where the cursor is"), granted: axGranted) {
                 Permissions.promptForAccessibility()
                 Permissions.openSystemSettings(.accessibility)
             }
@@ -220,19 +295,29 @@ private struct PermissionStatusSection: View {
             micGranted = Permissions.microphoneAuthorized
             axGranted = Permissions.accessibilityTrusted
         }
+        .onAppear {
+            micGranted = Permissions.microphoneAuthorized
+            axGranted = Permissions.accessibilityTrusted
+        }
     }
 
     private func row(title: String, subtitle: String, granted: Bool, action: @escaping () -> Void) -> some View {
         HStack {
-            Image(systemName: granted ? "checkmark.circle.fill" : "exclamationmark.circle")
-                .foregroundStyle((granted ? Tone.success : Tone.attention).color)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                Text(subtitle).font(.caption).foregroundColor(.secondary)
+                SettingCaption(subtitle)
             }
             Spacer()
-            if !granted { Button("Allow…", action: action) }
+            if granted {
+                StatusBadge(String(localized: "Allowed"), tone: .success)
+            } else {
+                Button(String(localized: "Allow…"), action: action)
+                    .buttonStyle(.borderedProminent)
+            }
         }
+        .listRowBackground(granted ? nil : Tone.attention.fill)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(Text("\(title), \(granted ? String(localized: "Allowed") : String(localized: "Not allowed"))"))
     }
 }
 

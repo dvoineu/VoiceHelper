@@ -41,6 +41,23 @@ final class SettingsMigrationTests: XCTestCase {
         XCTAssertEqual(AppState.SettingsTab.migrated(stored: nil), .general)
     }
 
+    func testInterfaceLanguageUpdatesAndClearsAppleLanguages() {
+        let suiteName = "vh-lang-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        XCTAssertEqual(InterfaceLanguage.current(defaults: defaults), .system)
+        InterfaceLanguage.apply(.ru, defaults: defaults)
+        XCTAssertEqual(defaults.stringArray(forKey: "AppleLanguages"), ["ru"])
+        XCTAssertEqual(InterfaceLanguage.current(defaults: defaults), .ru)
+        InterfaceLanguage.apply(.en, defaults: defaults)
+        XCTAssertEqual(defaults.stringArray(forKey: "AppleLanguages"), ["en"])
+        XCTAssertEqual(InterfaceLanguage.current(defaults: defaults), .en)
+        InterfaceLanguage.apply(.system, defaults: defaults)
+        XCTAssertNil(defaults.string(forKey: "interfaceLanguage"))
+        XCTAssertEqual(InterfaceLanguage.current(defaults: defaults), .system)
+    }
+
     @MainActor
     func testFastReliabilityAcceptsAMovedCaretInTheSameApp() async throws {
         let element = AXUIElementCreateApplication(11)

@@ -9,6 +9,43 @@ enum FeatureFlags {
     static var supportReport = false
 }
 
+enum InterfaceLanguage: String, CaseIterable, Identifiable, Sendable {
+    case system = ""
+    case ru = "ru"
+    case en = "en"
+
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .system: return String(localized: "System default")
+        case .ru: return "Русский"
+        case .en: return "English"
+        }
+    }
+
+    static func current(defaults: UserDefaults = .standard) -> Self {
+        if let stored = defaults.string(forKey: "interfaceLanguage"), let value = Self(rawValue: stored) {
+            return value
+        }
+        if let list = defaults.stringArray(forKey: "AppleLanguages"), list.count == 1,
+           let first = list.first, let value = Self(rawValue: first), value != .system {
+            return value
+        }
+        return .system
+    }
+
+    static func apply(_ language: Self, defaults: UserDefaults = .standard) {
+        switch language {
+        case .system:
+            defaults.removeObject(forKey: "interfaceLanguage")
+            defaults.removeObject(forKey: "AppleLanguages")
+        case .ru, .en:
+            defaults.set(language.rawValue, forKey: "interfaceLanguage")
+            defaults.set([language.rawValue], forKey: "AppleLanguages")
+        }
+    }
+}
+
 enum STTProvider: String, CaseIterable, Identifiable, Codable, Sendable {
     case local
     case openai
