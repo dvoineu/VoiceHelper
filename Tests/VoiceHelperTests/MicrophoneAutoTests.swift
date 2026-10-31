@@ -94,4 +94,32 @@ final class MicrophoneAutoTests: XCTestCase {
         XCTAssertTrue(virtualHint.contains("blackhole"))
         XCTAssertGreaterThan(virtualHint.count, AppState.inputHint(usb)?.count ?? 0)
     }
+
+    func testOrderedForPickerPlacesPhysicalDevicesBeforeVirtual() {
+        let snapshot = AudioInputSnapshot(inputs: [blackHole, usb, aggregate, builtIn], defaultID: builtIn.id)
+        XCTAssertEqual(snapshot.orderedForPicker, [usb, builtIn, blackHole, aggregate])
+    }
+
+    func testMicLevelVerdictAndTrackerThresholds() {
+        XCTAssertEqual(MicLevelVerdict(peak: 0.0, silentFor: 1.5), .quiet)
+        XCTAssertEqual(MicLevelVerdict(peak: 0.01, silentFor: 2.0), .silent)
+        XCTAssertEqual(MicLevelVerdict(peak: 0.14, silentFor: 0.0), .quiet)
+        XCTAssertEqual(MicLevelVerdict(peak: 0.15, silentFor: 0.0), .good)
+        XCTAssertEqual(MicLevelVerdict(peak: 0.85, silentFor: 0.0), .good)
+        XCTAssertEqual(MicLevelVerdict(peak: 0.86, silentFor: 0.0), .loud)
+
+        let t0 = Date(timeIntervalSince1970: 1000)
+        var tracker = MicLevelTracker(startedAt: t0)
+        tracker.push(0.01, at: t0)
+        XCTAssertEqual(tracker.verdict(at: t0), .quiet)
+        let t1 = t0.addingTimeInterval(2.1)
+        tracker.push(0.01, at: t1)
+        XCTAssertEqual(tracker.verdict(at: t1), .silent)
+        let t2 = t0.addingTimeInterval(2.2)
+        tracker.push(0.35, at: t2)
+        XCTAssertEqual(tracker.verdict(at: t2), .good)
+        let t3 = t0.addingTimeInterval(2.3)
+        tracker.push(0.90, at: t3)
+        XCTAssertEqual(tracker.verdict(at: t3), .loud)
+    }
 }

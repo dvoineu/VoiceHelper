@@ -327,6 +327,70 @@ struct LevelMeter: View {
     }
 }
 
+/// Verdict badge shown next to `LevelMeter` based on the 2-second peak level.
+enum MicLevelVerdict: Equatable, Sendable {
+    case silent, quiet, good, loud
+
+    static let silentDuration: TimeInterval = 2.0
+    static let quietThreshold: Float = 0.15
+    static let loudThreshold: Float = 0.85
+    static let signalFloor: Float = 0.02
+
+    init(peak: Float, silentFor: TimeInterval) {
+        if silentFor >= Self.silentDuration { self = .silent }
+        else if peak < Self.quietThreshold { self = .quiet }
+        else if peak > Self.loudThreshold { self = .loud }
+        else { self = .good }
+    }
+
+    var title: String {
+        switch self {
+        case .silent: return String(localized: "No signal")
+        case .quiet: return String(localized: "Quiet")
+        case .good: return String(localized: "Good level")
+        case .loud: return String(localized: "Too loud")
+        }
+    }
+
+    var tone: Tone {
+        switch self {
+        case .silent: return .failure
+        case .quiet: return .attention
+        case .good: return .success
+        case .loud: return .attention
+        }
+    }
+}
+
+struct MicLevelTracker: Equatable, Sendable {
+    struct Sample: Equatable, Sendable {
+        let time: Date
+        let level: Float
+    }
+    private(set) var samples: [Sample] = []
+    private(set) var lastSignalAt: Date
+
+    init(startedAt: Date = Date()) {
+        self.lastSignalAt = startedAt
+    }
+
+    mutating func push(_ raw: Float, at now: Date = Date()) {
+        let value = raw.isFinite ? min(1, max(0, raw)) : 0
+        if value >= MicLevelVerdict.signalFloor {
+            lastSignalAt = now
+        }
+        let cutoff = now.addingTimeInterval(-MicLevelVerdict.silentDuration)
+        samples.removeAll { $0.time < cutoff }
+        samples.append(Sample(time: now, level: value))
+    }
+
+    func verdict(at now: Date = Date()) -> MicLevelVerdict {
+        let cutoff = now.addingTimeInterval(-MicLevelVerdict.silentDuration)
+        let peak = samples.filter { $0.time >= cutoff }.map(\.level).max() ?? 0
+        return MicLevelVerdict(peak: peak, silentFor: max(0, now.timeIntervalSince(lastSignalAt)))
+    }
+}
+
 #if DEBUG
 struct SettingsKit_Previews: PreviewProvider {
     static var previews: some View {

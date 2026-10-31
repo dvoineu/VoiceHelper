@@ -507,49 +507,87 @@ private struct MicrophoneSection: View {
     @ObservedObject var devices: AudioDeviceManager
 
     var body: some View {
-        Section {
-            Picker("Microphone", selection: $devices.selectedUID) {
-                Text("Auto").tag("")
-                ForEach(devices.snapshot.inputs) { input in Text(input.displayName).tag(input.uid) }
+        Section(String(localized: "Microphone")) {
+            Picker(String(localized: "Microphone"), selection: $devices.selectedUID) {
+                Text(AppDelegate.autoMicrophoneTitle(devices)).tag("")
+                ForEach(devices.snapshot.orderedForPicker) { input in
+                    Text(input.displayName).tag(input.uid)
+                }
                 if !devices.selectedUID.isEmpty, !devices.snapshot.inputs.contains(where: { $0.uid == devices.selectedUID }) {
-                    Text("Unavailable microphone").tag(devices.selectedUID)
+                    Text(String(localized: "Unavailable microphone")).tag(devices.selectedUID)
                 }
             }
-            .disabled(state.phase != .idle || state.isTestingMicrophone)
+            .disabled(state.phase != .idle)
+            SettingCaption(String(localized: "Auto uses the system input and skips virtual devices (BlackHole, Teams)."))
             if let input = devices.currentInput {
-                LabeledContent("Current input", value: input.displayName)
                 if devices.autoSubstituted {
-                    Text("The system input is a virtual device, so Auto uses this microphone instead.").font(.caption).foregroundColor(.secondary)
+                    SettingCaption(String(localized: "The system input is a virtual device, so Auto uses this microphone instead."))
                 } else if input.isVirtual {
-                    Text("Virtual devices often record silence. Choose a physical microphone if recognition comes back empty.").font(.caption).foregroundStyle(Tone.attention.color)
+                    InlineNotice(
+                        tone: .attention,
+                        text: String(localized: "Virtual devices often record silence. Choose a physical microphone if recognition comes back empty.")
+                    )
                 }
             } else {
-                Text("The selected microphone is unavailable. Choose an available microphone.")
-                    .font(.caption).foregroundStyle(Tone.attention.color)
+                InlineNotice(
+                    tone: .attention,
+                    text: String(localized: "The selected microphone is unavailable. Choose an available microphone.")
+                )
             }
-            if let error = devices.error { Text(error).font(.caption).foregroundStyle(Tone.failure.color) }
-            HStack {
-                Button(state.isTestingMicrophone ? "Stop Test" : "Test Microphone") {
-                    if state.isTestingMicrophone { state.stopMicrophoneTest() }
-                    else { state.startMicrophoneTest() }
+            if let error = devices.error {
+                InlineNotice(tone: .failure, text: error)
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 10) {
+                    LevelMeter(level: state.microphoneTestLevel)
+                    StatusBadge(state.microphoneVerdict.title, tone: state.microphoneVerdict.tone)
+                    if state.microphoneVerdict == .silent {
+                        Menu(String(localized: "Change Microphone")) {
+                            Button(AppDelegate.autoMicrophoneTitle(devices)) { devices.selectedUID = "" }
+                            ForEach(devices.snapshot.orderedForPicker) { input in
+                                Button(input.displayName) { devices.selectedUID = input.uid }
+                            }
+                        }
+                        .controlSize(.small)
+                    }
                 }
-                .disabled(state.phase != .idle || (!state.isTestingMicrophone && devices.currentInput == nil))
-                ProgressView(value: Double(state.microphoneTestLevel), total: 1)
-                    .accessibilityLabel("Microphone input level")
-                    .accessibilityValue(Text("\(Int(state.microphoneTestLevel * 100)) percent"))
-                Button("Refresh Microphones") { devices.refresh() }.disabled(state.phase != .idle || state.isTestingMicrophone)
+                SettingCaption(String(localized: "Speak in your normal voice: the bar should reach the green zone. Audio is not saved."))
             }
-            if !state.microphoneTestMessage.isEmpty {
-                Text(state.microphoneTestMessage).font(.caption).foregroundColor(.secondary)
-            }
-        } header: {
-            Text("Microphone")
-        } footer: {
-            Text("Each dictation is limited to 10 minutes. At the limit, recording stops and available audio stays in Dictations for recovery.\nChanging or disconnecting the input, an audio format change, or sleep also stops dictation. Recording never resumes automatically. The level test lasts five seconds; audio is discarded and never sent for recognition.")
-                .font(.caption).foregroundColor(.secondary)
-                .multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
         }
-        .onDisappear { state.stopMicrophoneTest() }
+        Section {
+            Picker(String(localized: "Stop after a pause"), selection: $state.autoStopDelay) {
+                ForEach(AutoStopDelay.allCases) { Text($0.title).tag($0) }
+            }
+            SettingCaption(String(localized: "Only for recordings started with a tap. Ignored while you hold the key."))
+            LabeledContent(String(localized: "Maximum dictation length"), value: String(localized: "Up to 10 minutes"))
+        } header: {
+            Text(String(localized: "Recording"))
+        } footer: {
+            Text(String(localized: "If the microphone disconnects, changes, or this Mac sleeps, recording stops and captured audio stays in History so you can recognize it again."))
+                .font(.caption)
+                .foregroundColor(.secondary)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .onAppear {
+            if state.phase == .idle { state.startMicrophoneMonitor() }
+        }
+        .onDisappear {
+            state.stopMicrophoneTest()
+        }
+        .onChange(of: state.phase) { phase in
+            if phase == .idle {
+                state.startMicrophoneMonitor()
+            } else {
+                state.stopMicrophoneTest()
+            }
+        }
+        .onChange(of: devices.selectedUID) { _ in
+            if state.phase == .idle {
+                state.stopMicrophoneTest()
+                state.startMicrophoneMonitor()
+            }
+        }
     }
 }
 
@@ -570,10 +608,6 @@ private struct ShortcutsTab: View {
                 Picker("Dictation key", selection: $state.hotkeyMode) {
                     ForEach(HotkeyMode.allCases) { Text($0.title).tag($0) }
                 }
-                Picker("Stop after a pause", selection: $state.autoStopDelay) {
-                    ForEach(AutoStopDelay.allCases) { Text($0.title).tag($0) }
-                }
-                SettingCaption(String(localized: "Ends a recording you started with a tap once you stop speaking. Ignored while you hold the key."))
                 if state.hotkeyMode == .separateKeys {
                     HotkeyRow(
                         title: "Push to talk",

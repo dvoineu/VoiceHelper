@@ -104,6 +104,8 @@ final class AppState: ObservableObject {
     @Published private(set) var isTestingMicrophone = false
     @Published private(set) var microphoneTestLevel: Float = 0
     @Published private(set) var microphoneTestMessage = ""
+    @Published private(set) var microphoneVerdict: MicLevelVerdict = .quiet
+    private var microphoneTracker = MicLevelTracker()
     private var microphoneTestID: UUID?
     private var microphoneTestWork: Task<Void, Never>?
     enum SettingsTab: String, CaseIterable, Hashable, Identifiable, Sendable {
@@ -395,11 +397,22 @@ final class AppState: ObservableObject {
 
     // MARK: - Hotkey handlers
 
+    func startMicrophoneMonitor() {
+        startMicrophoneCapture(duration: nil)
+    }
+
     func startMicrophoneTest() {
+        startMicrophoneCapture(duration: 5)
+    }
+
+    private func startMicrophoneCapture(duration: TimeInterval?) {
         guard phase == .idle, !isTestingMicrophone, !isShuttingDown else { return }
         let id = UUID()
+        let now = Date()
         microphoneTestID = id; isTestingMicrophone = true; microphoneTestLevel = 0
-        microphoneTestMessage = String(localized: "Speak to check the input level. Audio is discarded after five seconds.")
+        microphoneTracker = MicLevelTracker(startedAt: now)
+        microphoneVerdict = .quiet
+        microphoneTestMessage = duration == nil ? "" : String(localized: "Speak to check the input level. Audio is discarded after five seconds.")
         microphoneTestWork = Task { [weak self] in
             guard let self else { return }
             do {
@@ -411,8 +424,12 @@ final class AppState: ObservableObject {
                 recorder.onChunk = nil
                 recorder.onLevel = { [weak self] value in
                     Task { @MainActor [weak self] in
-                        guard self?.microphoneTestID == id else { return }
-                        self?.microphoneTestLevel = value
+                        guard let self, self.microphoneTestID == id else { return }
+                        let timestamp = Date()
+                        self.microphoneTestLevel = value
+                        self.microphoneTracker.push(value, at: timestamp)
+                        let next = self.microphoneTracker.verdict(at: timestamp)
+                        if next != self.microphoneVerdict { self.microphoneVerdict = next }
                     }
                 }
                 recorder.onInterruption = { [weak self] reason in
@@ -422,10 +439,19 @@ final class AppState: ObservableObject {
                     }
                 }
                 try recorder.start()
-                try await Task.sleep(nanoseconds: 5_000_000_000)
-                guard microphoneTestID == id else { return }
-                stopMicrophoneTest()
-                microphoneTestMessage = String(localized: "Microphone test finished. Audio discarded.")
+                if let duration {
+                    try await Task.sleep(nanoseconds: UInt64(duration * 1_000_000_000))
+                    guard microphoneTestID == id else { return }
+                    stopMicrophoneTest()
+                    microphoneTestMessage = String(localized: "Microphone test finished. Audio discarded.")
+                } else {
+                    while !Task.isCancelled, microphoneTestID == id {
+                        try await Task.sleep(nanoseconds: 250_000_000)
+                        guard microphoneTestID == id else { return }
+                        let next = microphoneTracker.verdict(at: Date())
+                        if next != microphoneVerdict { microphoneVerdict = next }
+                    }
+                }
             } catch is CancellationError { }
             catch {
                 guard microphoneTestID == id else { return }
@@ -440,6 +466,7 @@ final class AppState: ObservableObject {
         microphoneTestWork?.cancel(); microphoneTestWork = nil
         recorder.cancel(); recorder.onLevel = nil; recorder.onChunk = nil; recorder.onInterruption = nil
         audioDevices.endUse(); microphoneTestLevel = 0
+        microphoneVerdict = .quiet
         microphoneTestMessage = String(localized: "Microphone test stopped. Audio discarded.")
     }
 
