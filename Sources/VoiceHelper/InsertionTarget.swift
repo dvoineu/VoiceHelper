@@ -138,6 +138,25 @@ extension InsertionTarget {
 enum TargetRecovery: Equatable {
     enum Decision: Equatable { case focusedTarget, onlyCandidate, refuse }
     static let textRoles = [kAXTextFieldRole as String, kAXTextAreaRole as String, kAXComboBoxRole as String]
+    static let webAreaRole = "AXWebArea"
+    /// Electron on macOS 14+ delays `enableScreenReaderCompleteMode` by 2.0s
+    /// after `AXManualAccessibility = true` before exposing `AXWebArea`.
+    static let accessibilityActivationAttempts = 10
+    static let accessibilityActivationIntervalMicroseconds: useconds_t = 250_000
+
+    /// Validates that the target process is still the focused application,
+    /// falling back to `kAXFrontmostAttribute` on the application element when
+    /// the system-wide `kAXFocusedApplicationAttribute` query fails.
+    static func validateFrontmostApp(targetPID: pid_t, systemFocusedPID: pid_t?, appFrontmost: Bool?) -> InsertionReason? {
+        if let systemFocusedPID {
+            return systemFocusedPID == targetPID ? nil : .focusChanged
+        }
+        switch appFrontmost {
+        case true: return nil
+        case false: return .focusChanged
+        case nil: return .unknownTarget
+        }
+    }
 
     /// A focused text field can receive dictation even when the app omits
     /// editable signals (Terminal.app reports none); the caret must be known.
@@ -148,6 +167,37 @@ enum TargetRecovery: Equatable {
     /// A field without focus may be inferred only when it is clearly editable.
     static func inferable(role: String?, enabled: Bool, editable: Bool) -> Bool {
         deliverable(role: role, enabled: enabled) && editable
+    }
+
+    /// Decides whether initial recovery may infer a single unfocused text field.
+    /// Strict re-validation (`recovery == false`) never infers. When the app
+    /// reports no focused UI element at all (`hasFocusedElement == false`),
+    /// inference is allowed only when the window contains an `AXWebArea`.
+    static func canInfer(recovery: Bool, hasFocusedElement: Bool, containerEditable: Bool, hasWebArea: Bool) -> Bool {
+        guard recovery else { return false }
+        return hasFocusedElement ? !containerEditable : hasWebArea
+    }
+
+    /// Runs `collect()`, and if initial recovery sees no text fields, enables
+    /// `AXManualAccessibility` once and polls until a field appears or the
+    /// activation window expires.
+    static func collectWithAccessibilityActivation<T>(
+        enableAccessibility: Bool,
+        attempts: Int = accessibilityActivationAttempts,
+        collect: () -> T,
+        isEmpty: (T) -> Bool,
+        activate: () -> Void,
+        wait: () -> Void
+    ) -> T {
+        var result = collect()
+        guard enableAccessibility, isEmpty(result), attempts > 0 else { return result }
+        activate()
+        for _ in 0..<attempts {
+            wait()
+            result = collect()
+            if !isEmpty(result) { break }
+        }
+        return result
     }
 
     static func decide(focused: Int, candidates: Int) -> Decision {
@@ -233,18 +283,24 @@ private final class AXInsertionProbe: @unchecked Sendable {
         guard !IsSecureEventInputEnabled() else { return .manual(.secureField) }
         let system = AXUIElementCreateSystemWide()
         _ = AXUIElementSetMessagingTimeout(system, 0.05)
-        guard let front = elementAttribute(system, kAXFocusedApplicationAttribute) else { return .manual(.unknownTarget) }
-        var frontPID: pid_t = 0
-        guard AXUIElementGetPid(front, &frontPID) == .success, frontPID == pid else { return .manual(.focusChanged) }
         let app = AXUIElementCreateApplication(pid)
         _ = AXUIElementSetMessagingTimeout(app, 0.05)
+        let systemFocusedPID: pid_t? = elementAttribute(system, kAXFocusedApplicationAttribute).flatMap { front in
+            var frontPID: pid_t = 0
+            return AXUIElementGetPid(front, &frontPID) == .success ? frontPID : nil
+        }
+        let appFrontmost = systemFocusedPID == nil ? (attribute(app, kAXFrontmostAttribute) as? Bool) : nil
+        if let refusal = TargetRecovery.validateFrontmostApp(targetPID: pid, systemFocusedPID: systemFocusedPID, appFrontmost: appFrontmost) {
+            return .manual(refusal)
+        }
         let window = elementAttribute(app, kAXFocusedWindowAttribute)
         let document = window.flatMap { attribute($0, kAXDocumentAttribute) as? String }
         guard let element = elementAttribute(app, kAXFocusedUIElementAttribute) else {
             // Chromium-family apps often report no focused element while their
-            // tree still marks the real text field as focused.
+            // tree still marks the real text field as focused or exposes a
+            // single editable field inside AXWebArea.
             return recoverFromTree(pid: pid, bundleID: bundleID, app: app, window: window, document: document,
-                                   allowInference: false, enableAccessibility: recovery, refusal: .unknownTarget)
+                                   recovery: recovery, hasFocusedElement: false, containerEditable: false, refusal: .unknownTarget)
         }
         _ = AXUIElementSetMessagingTimeout(element, 0.05)
         var actualPID: pid_t = 0
@@ -269,7 +325,7 @@ private final class AXInsertionProbe: @unchecked Sendable {
         // field only when the container is not an editing surface itself, so
         // a focused editor with an unexposed caret is never retargeted.
         return recoverFromTree(pid: pid, bundleID: bundleID, app: app, window: window, document: document,
-                               allowInference: recovery && !editable, enableAccessibility: recovery, refusal: .notEditable)
+                               recovery: recovery, hasFocusedElement: true, containerEditable: editable, refusal: .notEditable)
     }
     private struct RecoveredField {
         let element: AXUIElement
@@ -281,26 +337,28 @@ private final class AXInsertionProbe: @unchecked Sendable {
     /// caller allows inference and the tree was read completely.
     private static func recoverFromTree(pid: pid_t, bundleID: String?, app: AXUIElement,
                                         window: AXUIElement?, document: String?,
-                                        allowInference: Bool, enableAccessibility: Bool,
+                                        recovery: Bool, hasFocusedElement: Bool, containerEditable: Bool,
                                         refusal: InsertionReason) -> InsertionDestination {
-        func collect() -> (focusedFields: [RecoveredField], inferable: [RecoveredField], incomplete: Bool) {
+        func collect() -> (focusedFields: [RecoveredField], inferable: [RecoveredField], hasWebArea: Bool, incomplete: Bool) {
             var focusedFields: [RecoveredField] = [], inferable: [RecoveredField] = []
-            var incomplete = false, scanned = 0
+            var hasWebArea = false, incomplete = false, scanned = 0
             func walk(_ element: AXUIElement, depth: Int) {
                 scanned += 1
                 guard scanned <= 20_000, depth <= 64 else { return }
-                if let role = attribute(element, kAXRoleAttribute) as? String,
-                   (attribute(element, kAXSubroleAttribute) as? String) != (kAXSecureTextFieldSubrole as String),
-                   let range = selection(element) {
-                    let writable = settable(element, kAXSelectedTextAttribute)
-                    let editable = (attribute(element, "AXEditable") as? Bool) == true || writable || settable(element, kAXValueAttribute)
-                    let enabled = (attribute(element, kAXEnabledAttribute) as? Bool) != false
-                    let node = RecoveredField(element: element, writable: writable, selection: range)
-                    if (attribute(element, kAXFocusedAttribute) as? Bool) == true,
-                       TargetRecovery.deliverable(role: role, enabled: enabled) {
-                        focusedFields.append(node)
-                    } else if TargetRecovery.inferable(role: role, enabled: enabled, editable: editable) {
-                        inferable.append(node)
+                if let role = attribute(element, kAXRoleAttribute) as? String {
+                    if role == TargetRecovery.webAreaRole { hasWebArea = true }
+                    if (attribute(element, kAXSubroleAttribute) as? String) != (kAXSecureTextFieldSubrole as String),
+                       let range = selection(element) {
+                        let writable = settable(element, kAXSelectedTextAttribute)
+                        let editable = (attribute(element, "AXEditable") as? Bool) == true || writable || settable(element, kAXValueAttribute)
+                        let enabled = (attribute(element, kAXEnabledAttribute) as? Bool) != false
+                        let node = RecoveredField(element: element, writable: writable, selection: range)
+                        if (attribute(element, kAXFocusedAttribute) as? Bool) == true,
+                           TargetRecovery.deliverable(role: role, enabled: enabled) {
+                            focusedFields.append(node)
+                        } else if TargetRecovery.inferable(role: role, enabled: enabled, editable: editable) {
+                            inferable.append(node)
+                        }
                     }
                 }
                 let (error, children) = children(element)
@@ -308,17 +366,25 @@ private final class AXInsertionProbe: @unchecked Sendable {
                 for child in children { walk(child, depth: depth + 1) }
             }
             walk(window ?? app, depth: 0)
-            return (focusedFields, inferable, incomplete)
+            return (focusedFields, inferable, hasWebArea, incomplete)
         }
-        var (focusedFields, inferable, incomplete) = collect()
-        if enableAccessibility, focusedFields.isEmpty, inferable.isEmpty {
-            // VS Code-family editors keep their AX tree off until an
-            // accessibility client announces itself. Only the initial capture
-            // pays for this: strict re-validation runs before every typed chunk.
-            _ = AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)
-            usleep(500_000)
-            (focusedFields, inferable, incomplete) = collect()
-        }
+        // Electron/VS Code-family apps keep their AX tree off until an
+        // accessibility client announces itself, and Electron on macOS 14+
+        // delays `enableScreenReaderCompleteMode` by 2.0s. Only the initial
+        // capture pays for this: strict re-validation runs before every chunk.
+        let (focusedFields, inferable, hasWebArea, incomplete) = TargetRecovery.collectWithAccessibilityActivation(
+            enableAccessibility: recovery,
+            collect: collect,
+            isEmpty: { $0.focusedFields.isEmpty && $0.inferable.isEmpty },
+            activate: { _ = AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue) },
+            wait: { usleep(TargetRecovery.accessibilityActivationIntervalMicroseconds) }
+        )
+        let allowInference = TargetRecovery.canInfer(
+            recovery: recovery,
+            hasFocusedElement: hasFocusedElement,
+            containerEditable: containerEditable,
+            hasWebArea: hasWebArea
+        )
         func makeTarget(_ node: RecoveredField, inferred: Bool, selection: NSRange? = nil) -> InsertionTarget {
             .init(pid: pid, bundleID: bundleID, element: node.element, window: window,
                   selection: selection ?? node.selection, editable: true, secure: false, axWritable: node.writable,
