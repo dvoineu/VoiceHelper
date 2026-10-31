@@ -214,16 +214,31 @@ struct HUDView: View {
             .frame(width: isCard ? Self.cardWidth : nil)
             .fixedSize()
             .background(
-                HUDBackground()
-                    .clipShape(RoundedRectangle(cornerRadius: isCard ? 14 : 16, style: .continuous))
+                ZStack {
+                    HUDBackground()
+                    // Cards carry text the user must read: an opaque surface
+                    // keeps it legible over any window, dark IDEs included.
+                    if isCard { Color(nsColor: .windowBackgroundColor) }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: isCard ? 14 : 16, style: .continuous))
             )
             .overlay(
                 RoundedRectangle(cornerRadius: isCard ? 14 : 16, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(contrast == .increased ? 0.45 : 0.1), lineWidth: 1)
+                    .strokeBorder(borderColor, lineWidth: isAttentionCard ? 1.5 : 1)
             )
             .background(GeometryReader { Color.clear.preference(key: HUDSizeKey.self, value: $0.size) })
             .onPreferenceChange(HUDSizeKey.self) { size in Task { @MainActor in HUDPanel.shared.resize(to: size) } }
             .accessibilityElement(children: .contain)
+    }
+
+    private var isAttentionCard: Bool {
+        if case .needsAction = state.hudResult { return true }
+        return false
+    }
+
+    private var borderColor: Color {
+        if isAttentionCard { return Tone.attention.color.opacity(contrast == .increased ? 1 : 0.7) }
+        return Color.primary.opacity(contrast == .increased ? 0.45 : 0.1)
     }
 
     private var isCard: Bool {
@@ -353,40 +368,66 @@ struct HUDView: View {
     }
 
     /// Amber card that keeps the text until the user acts or presses Esc.
+    /// Everything readable sits on an opaque surface in label colours; amber
+    /// marks only the icon and the border, never body text.
     private func actionCard(_ action: AppState.NeedsAction) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .top, spacing: 8) {
-                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Tone.attention.color)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(action.title).font(.system(size: 12, weight: .semibold))
-                    Text(action.detail).font(.system(size: 11)).foregroundStyle(Tone.attention.color)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Tone.attention.color)
+                    .frame(width: 26, height: 26)
+                    .background(Circle().fill(Tone.attention.fill))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(action.title).font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(.primary)
+                    Text(action.detail).font(.system(size: 12))
+                        .foregroundColor(.primary.opacity(contrast == .increased ? 0.9 : 0.72))
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
                 HUDButton(systemImage: "xmark", label: String(localized: "Close")) { state.dismissHUD() }
             }
             Text(action.text)
-                .font(.system(size: 12))
-                .foregroundColor(.secondary)
-                .lineLimit(2)
+                .font(.system(size: 13))
+                .foregroundColor(.primary)
+                .lineLimit(3)
                 .truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .background(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(Color(nsColor: .textBackgroundColor))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1)
+                )
+                .accessibilityLabel(Text(action.text))
             if let warning = action.warning {
-                Text(warning).font(.system(size: 11)).foregroundStyle(Tone.attention.color)
-                    .fixedSize(horizontal: false, vertical: true)
+                Label {
+                    Text(warning).font(.system(size: 11)).foregroundColor(.primary.opacity(0.8))
+                        .fixedSize(horizontal: false, vertical: true)
+                } icon: {
+                    Image(systemName: "exclamationmark.circle").foregroundStyle(Tone.attention.color)
+                }
             }
             HStack(spacing: 8) {
                 if action.opensAccessibilitySettings {
                     Button(String(localized: "Open Accessibility Settings")) { state.pasteFromCard() }
+                        .buttonStyle(.borderedProminent)
                         .keyboardShortcut(.defaultAction)
                 } else if !action.partial {
                     Button(pasteHereTitle) { state.pasteFromCard() }
+                        .buttonStyle(.borderedProminent)
                         .keyboardShortcut(.defaultAction)
                 }
                 Button(action.partial ? String(localized: "Copy All") : String(localized: "Copy")) { state.copyFromCard() }
+                    .buttonStyle(.bordered)
                 Spacer(minLength: 0)
             }
-            .controlSize(.small)
+            .controlSize(.regular)
         }
         .accessibilityElement(children: .contain)
     }

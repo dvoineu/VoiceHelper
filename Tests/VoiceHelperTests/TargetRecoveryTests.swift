@@ -4,6 +4,35 @@ import ApplicationServices
 @testable import VoiceHelper
 
 final class TargetRecoveryTests: XCTestCase {
+    func testSecureInputOwnerIsClassifiedAgainstTheTarget() {
+        XCTAssertEqual(TargetRecovery.secureInputOwner(enabled: false, ownerPID: 42, targetPID: 42), .off)
+        XCTAssertEqual(TargetRecovery.secureInputOwner(enabled: true, ownerPID: 7, targetPID: 42), .otherApp)
+        XCTAssertEqual(TargetRecovery.secureInputOwner(enabled: true, ownerPID: 42, targetPID: 42), .targetApp)
+        XCTAssertEqual(TargetRecovery.secureInputOwner(enabled: true, ownerPID: nil, targetPID: 42), .unknown)
+        XCTAssertEqual(TargetRecovery.secureInputOwner(enabled: true, ownerPID: 0, targetPID: 42), .unknown)
+    }
+
+    func testSecureInputHeldByAnotherAppDoesNotBlockInsertion() {
+        // A password manager or a browser password field elsewhere turns on
+        // the system-wide flag; Antigravity's own field is still deliverable.
+        let policy = TargetRecovery.secureInputPolicy(.otherApp)
+        XCTAssertFalse(policy.refuse)
+        XCTAssertTrue(policy.allowInference)
+    }
+
+    func testSecureInputHeldByTargetAllowsOnlyItsReportedFocusedField() {
+        let policy = TargetRecovery.secureInputPolicy(.targetApp)
+        XCTAssertFalse(policy.refuse)
+        XCTAssertFalse(policy.allowInference)
+    }
+
+    func testSecureInputWithUnknownOwnerStillRefuses() {
+        let policy = TargetRecovery.secureInputPolicy(.unknown)
+        XCTAssertTrue(policy.refuse)
+        XCTAssertFalse(policy.allowInference)
+        XCTAssertFalse(TargetRecovery.secureInputPolicy(.off).refuse)
+    }
+
     func testFocusedFieldWinsOverSeveralCandidates() {
         XCTAssertEqual(TargetRecovery.decide(focused: 1, candidates: 4), .focusedTarget)
     }
