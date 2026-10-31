@@ -365,127 +365,279 @@ private struct InsertionTab: View {
 private struct RecognitionTab: View {
     @ObservedObject var state: AppState
     @ObservedObject private var models = ModelStore.shared
+    @State private var useCustomURL = false
+    @State private var pendingSelectionModelID: String?
+
+    private enum ServerPreset: String, CaseIterable, Identifiable {
+        case openAI
+        case groq
+        case custom
+
+        var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .openAI: return "OpenAI"
+            case .groq: return "Groq"
+            case .custom: return String(localized: "Custom URL…")
+            }
+        }
+    }
 
     var body: some View {
         Form {
-            Section {
-                Picker("Speech to text", selection: $state.provider) {
-                    ForEach(STTProvider.allCases) { provider in
-                        Text(provider.label).tag(provider)
+            Section(String(localized: "Engine")) {
+                HStack(alignment: .top, spacing: 10) {
+                    ForEach(STTProvider.cardOrder) { provider in
+                        ChoiceCard(
+                            title: provider.cardTitle,
+                            subtitle: provider.cardSubtitle,
+                            detail: provider.cardDetail,
+                            isOn: state.provider == provider
+                        ) {
+                            state.provider = provider
+                        }
                     }
                 }
-                .pickerStyle(.segmented)
-
-                Picker("Language", selection: $state.languageCode) {
+                Picker(String(localized: "Dictation language"), selection: $state.languageCode) {
                     ForEach(LanguageChoice.all) { language in
                         Text(language.name).tag(language.code)
                     }
                 }
+                SettingCaption(String(localized: "Auto-detect can misidentify short phrases."))
             }
 
             switch state.provider {
             case .local:
                 localSection
             case .openai:
-                openAISection
+                cloudSection(for: .openai)
             case .deepgram:
-                deepgramSection
+                cloudSection(for: .deepgram)
             }
         }
         .formStyle(.grouped)
+        .onAppear {
+            useCustomURL = currentPreset == .custom
+        }
     }
 
     private var localSection: some View {
-        Section {
-            ForEach(models.rows) { row in
-                HStack(spacing: 12) {
-                    Button {
-                        if row.isDownloaded {
-                            state.localModelID = row.model.id
-                        }
-                    } label: {
-                        HStack {
-                            Image(systemName: state.localModelID == row.model.id
-                                  ? (row.isDownloaded ? "checkmark.circle.fill" : "circle.dashed")
-                                  : "circle")
-                                .foregroundColor(state.localModelID == row.model.id ? .accentColor : .secondary)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(row.model.displayName).foregroundColor(.primary)
-                                HStack(spacing: 6) {
-                                    meter(label: "Speed", value: row.model.speed)
-                                    meter(label: "Accuracy", value: row.model.accuracy)
-                                    Text("\(row.model.sizeMB) MB")
-                                        .foregroundColor(.secondary)
-                                }
-                                .font(.caption2)
-                                if let error = row.error {
-                                    Text(error).font(.caption).foregroundStyle(Tone.failure.color).fixedSize(horizontal: false, vertical: true)
+        let recommendedID = ModelStore.LocalModel.recommended(for: state.languageCode)
+        return Section {
+            ForEach(models.orderedRows(for: state.languageCode)) { row in
+                let isSelected = state.localModelID == row.model.id && row.isDownloaded
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 12) {
+                        Button {
+                            if row.isDownloaded {
+                                state.localModelID = row.model.id
+                            } else if !models.isDownloading {
+                                selectAndDownload(row.model)
+                            }
+                        } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: isSelected ? "checkmark.circle.fill" : (row.isDownloading ? "arrow.down.circle" : "circle"))
+                                    .foregroundStyle(isSelected ? Tone.accent.color : .secondary)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    HStack(spacing: 6) {
+                                        Text(row.model.displayName)
+                                            .fontWeight(.medium)
+                                            .foregroundStyle(.primary)
+                                        if row.model.id == recommendedID {
+                                            StatusBadge(String(localized: "Recommended"), tone: .accent)
+                                        }
+                                    }
+                                    SettingCaption("\(row.model.summary) · \(row.model.sizeMB) MB")
                                 }
                             }
                         }
-                    }
-                    .buttonStyle(.plain)
+                        .buttonStyle(.plain)
 
-                    Spacer()
+                        Spacer()
 
-                    if row.isDownloading {
-                        ProgressView(value: row.progress)
-                            .frame(width: 110)
-                        Button("Cancel") { models.cancelDownload(row.model) }
-                    } else if row.isDownloaded {
-                        Button("Delete") { models.delete(row.model) }
-                        Button {
-                            models.revealInFinder(row.model)
-                        } label: {
-                            Image(systemName: "folder")
+                        if row.isDownloading {
+                            ProgressView(value: row.progress)
+                                .frame(width: 90)
+                            Text("\(Int((row.progress * 100).rounded()))%")
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                            Button(String(localized: "Cancel")) { models.cancelDownload(row.model) }
+                                .controlSize(.small)
+                        } else if isSelected {
+                            StatusBadge(String(localized: "In use"), tone: .success)
+                        } else if row.isDownloaded {
+                            Button(String(localized: "Select")) { state.localModelID = row.model.id }
+                                .controlSize(.small)
+                        } else {
+                            Button(String(localized: "Download")) { selectAndDownload(row.model) }
+                                .controlSize(.small)
+                                .disabled(models.isDownloading)
                         }
-                        .buttonStyle(.borderless)
-                    } else {
-                        Button("Download") { models.download(row.model) }
-                            .disabled(models.isDownloading)
+                    }
+                    if let error = row.error {
+                        InlineNotice(
+                            tone: .failure,
+                            text: error,
+                            action: (String(localized: "Retry"), { selectAndDownload(row.model) })
+                        )
+                    }
+                }
+                .contextMenu {
+                    if row.isDownloaded {
+                        Button(String(localized: "Show in Finder")) { models.revealInFinder(row.model) }
+                        Button(String(localized: "Delete"), role: .destructive) { models.delete(row.model) }
                     }
                 }
             }
+        } header: {
+            Text(String(localized: "Model on this Mac"))
         } footer: {
-            Text("Models run fully offline via whisper.cpp (Metal on Apple Silicon). Russian works best with Small or larger. Files live in ~/Library/Application Support/VoiceHelper/Models.")
-                .font(.caption)
-                .foregroundColor(.secondary)
-        }
-    }
-
-    private func meter(label: String, value: Int) -> some View {
-        HStack(spacing: 2) {
-            Text(label).foregroundColor(.secondary)
-            ForEach(1...5, id: \.self) { i in
-                Circle()
-                    .fill(i <= value ? Color.accentColor : Color.secondary.opacity(0.25))
-                    .frame(width: 4, height: 4)
+            HStack {
+                SettingCaption(String(localized: "Downloaded \(models.totalDownloadedMB) MB"))
+                Spacer()
+                Button(String(localized: "Show in Finder")) { models.revealDirectoryInFinder() }
+                    .buttonStyle(.link)
+                    .font(.caption)
             }
         }
     }
 
-    private var openAISection: some View {
-        Section {
-            TextField("Base URL", text: $state.openAIBaseURL)
-            SecureField("API key", text: $state.openAIKey)
-            if let error = state.openAIKeyError { Text(error).font(.caption).foregroundStyle(Tone.failure.color) }
-            TextField("Model", text: $state.openAIModel)
-        } footer: {
-            Text("Any OpenAI-compatible endpoint (OpenAI, Groq, OpenRouter, local server): POST {base}/audio/transcriptions. Keys are stored in the macOS Keychain.")
-                .font(.caption)
-                .foregroundColor(.secondary)
+    private func selectAndDownload(_ model: ModelStore.LocalModel) {
+        pendingSelectionModelID = model.id
+        let previous = models.onDownloadCompleted
+        models.onDownloadCompleted = { id in
+            previous?(id)
+            if pendingSelectionModelID == id {
+                state.localModelID = id
+                pendingSelectionModelID = nil
+            }
+        }
+        models.download(model)
+    }
+
+    private var currentPreset: ServerPreset {
+        let trimmed = state.openAIBaseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        if useCustomURL { return .custom }
+        switch trimmed {
+        case "https://api.openai.com/v1": return .openAI
+        case "https://api.groq.com/openai/v1": return .groq
+        default: return .custom
         }
     }
 
-    private var deepgramSection: some View {
-        Section {
-            SecureField("API key", text: $state.deepgramKey)
-            if let error = state.deepgramKeyError { Text(error).font(.caption).foregroundStyle(Tone.failure.color) }
-            TextField("Model", text: $state.deepgramModel)
-        } footer: {
-            Text("Streams audio live to Deepgram (nova-3 by default), so the transcript appears word by word while you speak.")
-                .font(.caption)
-                .foregroundColor(.secondary)
+    private var presetBinding: Binding<ServerPreset> {
+        Binding(
+            get: { currentPreset },
+            set: { preset in
+                switch preset {
+                case .openAI:
+                    useCustomURL = false
+                    state.openAIBaseURL = "https://api.openai.com/v1"
+                    if state.openAIModel == "whisper-large-v3-turbo" {
+                        state.openAIModel = "gpt-4o-mini-transcribe"
+                    }
+                case .groq:
+                    useCustomURL = false
+                    state.openAIBaseURL = "https://api.groq.com/openai/v1"
+                    if state.openAIModel == "whisper-1" || state.openAIModel == "gpt-4o-mini-transcribe" {
+                        state.openAIModel = "whisper-large-v3-turbo"
+                    }
+                case .custom:
+                    useCustomURL = true
+                }
+            }
+        )
+    }
+
+    private func cloudSection(for provider: STTProvider) -> some View {
+        let keyBinding = provider == .deepgram ? $state.deepgramKey : $state.openAIKey
+        let modelBinding = provider == .deepgram ? $state.deepgramModel : $state.openAIModel
+        let keyError = provider == .deepgram ? state.deepgramKeyError : state.openAIKeyError
+        let currentKey = keyBinding.wrappedValue
+
+        return Section(provider == .deepgram ? "Deepgram" : "OpenAI / Groq") {
+            if provider == .openai {
+                Picker(String(localized: "Server"), selection: presetBinding) {
+                    ForEach(ServerPreset.allCases) { preset in
+                        Text(preset.title).tag(preset)
+                    }
+                }
+                if presetBinding.wrappedValue == .custom {
+                    TextField(String(localized: "Server URL"), text: $state.openAIBaseURL)
+                }
+            }
+            HStack {
+                SecureField(String(localized: "API key"), text: keyBinding)
+                Button(String(localized: "Check")) {
+                    Task { await state.checkKey() }
+                }
+                .disabled(currentKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || state.keyCheck == .checking)
+            }
+            keyStatusView(keyError: keyError, provider: provider)
+            TextField(String(localized: "Model"), text: modelBinding)
+            HStack(spacing: 6) {
+                Image(systemName: "lock.fill")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                SettingCaption(privacyCaption(for: provider))
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func keyStatusView(keyError: String?, provider: STTProvider) -> some View {
+        switch state.keyCheck {
+        case .idle:
+            if let keyError {
+                InlineNotice(tone: .failure, text: keyError)
+            }
+        case .checking:
+            SettingCaption(String(localized: "Checking key…"))
+        case .ok(let model, _):
+            StatusBadge(String(localized: "Key works · \(model)"), tone: .success)
+        case .rejected:
+            InlineNotice(
+                tone: .failure,
+                text: String(localized: "The server rejected the key (401). Check your key or balance."),
+                action: (String(localized: "Open Console"), { openConsole(for: provider) })
+            )
+        case .offline(let host):
+            InlineNotice(
+                tone: .attention,
+                text: String(localized: "Cannot reach \(host). Check your internet connection.")
+            )
+        }
+    }
+
+    private func privacyCaption(for provider: STTProvider) -> String {
+        switch provider {
+        case .local:
+            return String(localized: "Works without internet. Audio never leaves this Mac.")
+        case .deepgram:
+            return String(localized: "Audio is sent to Deepgram while you speak. Your API key is stored in the macOS Keychain.")
+        case .openai:
+            let host = URL(string: state.openAIBaseURL)?.host ?? state.openAIBaseURL
+            return String(localized: "Audio is sent to \(host) for transcription. Your API key is stored in the macOS Keychain.")
+        }
+    }
+
+    private func openConsole(for provider: STTProvider) {
+        let urlString: String
+        switch provider {
+        case .deepgram:
+            urlString = "https://console.deepgram.com"
+        case .openai:
+            if state.openAIBaseURL.contains("groq.com") {
+                urlString = "https://console.groq.com/keys"
+            } else {
+                urlString = "https://platform.openai.com/api-keys"
+            }
+        case .local:
+            return
+        }
+        if let url = URL(string: urlString) {
+            NSWorkspace.shared.open(url)
         }
     }
 }

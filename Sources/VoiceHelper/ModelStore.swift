@@ -21,6 +21,21 @@ final class ModelStore: ObservableObject {
         var url: URL {
             URL(string: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/\(fileName)")!
         }
+
+        static func recommended(for language: String) -> String {
+            language == "en" ? "base" : "small"
+        }
+
+        var summary: String {
+            switch id {
+            case "tiny": return String(localized: "Fastest, best for clear English")
+            case "base": return String(localized: "Fast and light for English")
+            case "small": return String(localized: "Balanced for Russian and multilingual speech")
+            case "medium": return String(localized: "Higher accuracy, slower on older Macs")
+            case "large-v3-turbo": return String(localized: "Highest accuracy for complex speech")
+            default: return ""
+            }
+        }
     }
 
     struct Row: Identifiable {
@@ -51,6 +66,24 @@ final class ModelStore: ObservableObject {
     private var activeID: UUID?
     private var activeModelID: String?
     var isDownloading: Bool { activeID != nil }
+    var onDownloadCompleted: ((String) -> Void)?
+    var onDownloadEnded: ((String, Bool) -> Void)?
+
+    var totalDownloadedMB: Int {
+        rows.filter(\.isDownloaded).reduce(0) { $0 + $1.model.sizeMB }
+    }
+
+    func orderedRows(for language: String) -> [Row] {
+        let recommendedID = LocalModel.recommended(for: language)
+        return rows.sorted { lhs, rhs in
+            if lhs.model.id == recommendedID { return true }
+            if rhs.model.id == recommendedID { return false }
+            if lhs.model.accuracy != rhs.model.accuracy {
+                return lhs.model.accuracy > rhs.model.accuracy
+            }
+            return lhs.model.sizeMB > rhs.model.sizeMB
+        }
+    }
 
     init(directory: URL? = nil, configuration: URLSessionConfiguration = .default) {
         self.directory = directory ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -105,6 +138,7 @@ final class ModelStore: ObservableObject {
                     try? FileManager.default.removeItem(at: temporary)
                     return
                 }
+                var completed = false
                 do {
                     try FileManager.default.createDirectory(at: self.directory, withIntermediateDirectories: true)
                     let destination = self.path(for: model)
@@ -112,11 +146,16 @@ final class ModelStore: ObservableObject {
                         _ = try FileManager.default.replaceItemAt(destination, withItemAt: temporary)
                     } else { try FileManager.default.moveItem(at: temporary, to: destination) }
                     self.update(model.id) { $0.isDownloading = false; $0.progress = 1; $0.isDownloaded = true }
+                    completed = true
                 } catch {
                     try? FileManager.default.removeItem(at: temporary)
                     self.update(model.id) { $0.isDownloading = false; $0.progress = 0; $0.error = error.localizedDescription }
                 }
                 self.clearDownload()
+                if completed {
+                    self.onDownloadCompleted?(model.id)
+                }
+                self.onDownloadEnded?(model.id, completed)
             }
         }, onError: { [weak self] error, session in
             Task { @MainActor in
@@ -124,6 +163,7 @@ final class ModelStore: ObservableObject {
                 guard let self, self.activeID == id else { return }
                 self.update(model.id) { $0.isDownloading = false; $0.progress = 0; $0.error = error.localizedDescription }
                 self.clearDownload()
+                self.onDownloadEnded?(model.id, false)
             }
         })
         let session = URLSession(configuration: configuration, delegate: observer, delegateQueue: nil)
@@ -139,6 +179,7 @@ final class ModelStore: ObservableObject {
         activeSession?.invalidateAndCancel()
         clearDownload()
         update(model.id) { $0.isDownloading = false; $0.progress = 0 }
+        onDownloadEnded?(model.id, false)
     }
 
     private func clearDownload() {
@@ -157,6 +198,11 @@ final class ModelStore: ObservableObject {
 
     func revealInFinder(_ model: LocalModel) {
         NSWorkspace.shared.activateFileViewerSelecting([path(for: model)])
+    }
+
+    func revealDirectoryInFinder() {
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        NSWorkspace.shared.open(directory)
     }
 
     private func update(_ id: String, _ mutate: (inout Row) -> Void) {

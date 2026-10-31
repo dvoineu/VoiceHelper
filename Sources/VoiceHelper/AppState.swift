@@ -68,6 +68,95 @@ enum STTProvider: String, CaseIterable, Identifiable, Codable, Sendable {
         case .deepgram: return "Deepgram"
         }
     }
+
+    static var cardOrder: [STTProvider] { [.local, .deepgram, .openai] }
+
+    var cardTitle: String {
+        switch self {
+        case .local: return String(localized: "On this Mac")
+        case .deepgram: return "Deepgram"
+        case .openai: return "OpenAI / Groq"
+        }
+    }
+
+    var cardSubtitle: String {
+        switch self {
+        case .local: return "Whisper"
+        case .deepgram: return String(localized: "Streaming")
+        case .openai: return String(localized: "Cloud API")
+        }
+    }
+
+    var cardDetail: String {
+        switch self {
+        case .local: return String(localized: "Works without internet. Audio never leaves this Mac.")
+        case .deepgram: return String(localized: "Recognizes while you speak. Requires an API key.")
+        case .openai: return String(localized: "Transcribes after you stop. Requires an API key.")
+        }
+    }
+}
+
+enum KeyCheck: Equatable, Sendable {
+    case idle
+    case checking
+    case ok(model: String, at: Date)
+    case rejected(code: Int)
+    case offline(host: String)
+}
+
+enum ProviderProbe {
+    static func check(
+        provider: STTProvider,
+        key: String,
+        baseURL: String = "https://api.openai.com/v1",
+        model: String,
+        session: URLSession = .shared,
+        now: Date = Date()
+    ) async -> KeyCheck {
+        let trimmedKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedKey.isEmpty, provider != .local else { return .idle }
+
+        let endpointURL: URL?
+        let authValue: String
+        let fallbackHost: String
+        switch provider {
+        case .local:
+            return .idle
+        case .deepgram:
+            endpointURL = URL(string: "https://api.deepgram.com/v1/projects")
+            authValue = "Token \(trimmedKey)"
+            fallbackHost = "api.deepgram.com"
+        case .openai:
+            let base = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+                .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            endpointURL = URL(string: "\(base)/models")
+            authValue = "Bearer \(trimmedKey)"
+            fallbackHost = URL(string: base)?.host ?? base
+        }
+
+        guard let url = endpointURL, let scheme = url.scheme?.lowercased(),
+              scheme == "https" || scheme == "http", let host = url.host, !host.isEmpty else {
+            return .offline(host: fallbackHost)
+        }
+
+        var request = URLRequest(url: url, timeoutInterval: 5)
+        request.httpMethod = "GET"
+        request.setValue(authValue, forHTTPHeaderField: "Authorization")
+
+        do {
+            let (_, response) = try await session.data(for: request)
+            guard let http = response as? HTTPURLResponse else {
+                return .offline(host: host)
+            }
+            if (200..<300).contains(http.statusCode) {
+                let trimmedModel = model.trimmingCharacters(in: .whitespacesAndNewlines)
+                return .ok(model: trimmedModel.isEmpty ? provider.shortLabel : trimmedModel, at: now)
+            }
+            return .rejected(code: http.statusCode)
+        } catch {
+            return .offline(host: host)
+        }
+    }
 }
 
 struct LanguageChoice: Identifiable, Hashable {
@@ -206,7 +295,13 @@ final class AppState: ObservableObject {
 
     // MARK: Settings (persisted)
 
-    @Published var provider: STTProvider = .local { didSet { persist(provider.rawValue, "provider") } }
+    @Published var provider: STTProvider = .local {
+        didSet {
+            persist(provider.rawValue, "provider")
+            keyCheckWork?.cancel()
+            keyCheck = .idle
+        }
+    }
     @Published var languageCode: String = "auto" { didSet { persist(languageCode, "language") } }
     @Published var insertMethod: TextInjector.Method = .paste { didSet { persist(insertMethod.rawValue, "insertMethod") } }
     @Published var restoreClipboard = true { didSet { persist(restoreClipboard, "restoreClipboard") } }
@@ -273,16 +368,29 @@ final class AppState: ObservableObject {
 
     @Published var localModelID: String = "base" { didSet { persist(localModelID, "localModelID") } }
 
-    @Published var openAIBaseURL: String = "https://api.openai.com/v1" { didSet { persist(openAIBaseURL, "openAIBaseURL") } }
+    @Published var openAIBaseURL: String = "https://api.openai.com/v1" {
+        didSet {
+            persist(openAIBaseURL, "openAIBaseURL")
+            if !suppressPersist, systemIntegration { scheduleKeyCheck() }
+        }
+    }
     @Published var openAIModel: String = "whisper-1" { didSet { persist(openAIModel, "openAIModel") } }
     @Published var deepgramModel: String = "nova-3" { didSet { persist(deepgramModel, "deepgramModel") } }
 
     @Published var openAIKey: String = "" {
-        didSet { openAIKeyError = saveKey(openAIKey, key: "openai_api_key") }
+        didSet {
+            openAIKeyError = saveKey(openAIKey, key: "openai_api_key")
+            if !suppressPersist, systemIntegration { scheduleKeyCheck() }
+        }
     }
     @Published var deepgramKey: String = "" {
-        didSet { deepgramKeyError = saveKey(deepgramKey, key: "deepgram_api_key") }
+        didSet {
+            deepgramKeyError = saveKey(deepgramKey, key: "deepgram_api_key")
+            if !suppressPersist, systemIntegration { scheduleKeyCheck() }
+        }
     }
+    @Published var keyCheck: KeyCheck = .idle
+    private var keyCheckWork: Task<Void, Never>?
 
     // MARK: Internals
 
@@ -395,7 +503,49 @@ final class AppState: ObservableObject {
         reregisterHotkeys()
     }
 
-    // MARK: - Hotkey handlers
+    // MARK: - Key Probe & Microphone
+
+    func scheduleKeyCheck() {
+        keyCheckWork?.cancel()
+        let activeProvider = provider
+        let key = activeProvider == .deepgram ? deepgramKey : openAIKey
+        if key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || activeProvider == .local {
+            keyCheck = .idle
+            return
+        }
+        keyCheckWork = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(800))
+            guard !Task.isCancelled else { return }
+            await self?.checkKey()
+        }
+    }
+
+    func checkKey(session: URLSession = .shared) async {
+        keyCheckWork?.cancel()
+        let activeProvider = provider
+        guard activeProvider != .local else {
+            keyCheck = .idle
+            return
+        }
+        let key = activeProvider == .deepgram ? deepgramKey : openAIKey
+        let model = activeProvider == .deepgram ? deepgramModel : openAIModel
+        let baseURL = openAIBaseURL
+        guard !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            keyCheck = .idle
+            return
+        }
+        keyCheck = .checking
+        let result = await ProviderProbe.check(
+            provider: activeProvider,
+            key: key,
+            baseURL: baseURL,
+            model: model,
+            session: session
+        )
+        if provider == activeProvider {
+            keyCheck = result
+        }
+    }
 
     func startMicrophoneMonitor() {
         startMicrophoneCapture(duration: nil)
