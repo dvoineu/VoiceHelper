@@ -76,8 +76,9 @@ final class ModelStore: ObservableObject {
     func orderedRows(for language: String) -> [Row] {
         let recommendedID = LocalModel.recommended(for: language)
         return rows.sorted { lhs, rhs in
-            if lhs.model.id == recommendedID { return true }
-            if rhs.model.id == recommendedID { return false }
+            let lhsRecommended = lhs.model.id == recommendedID
+            let rhsRecommended = rhs.model.id == recommendedID
+            if lhsRecommended != rhsRecommended { return lhsRecommended }
             if lhs.model.accuracy != rhs.model.accuracy {
                 return lhs.model.accuracy > rhs.model.accuracy
             }

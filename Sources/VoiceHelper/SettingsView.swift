@@ -7,6 +7,7 @@ import SwiftUI
 /// top of every section, one-line explanations under each setting.
 struct SettingsView: View {
     @ObservedObject var state: AppState
+    @StateObject private var permissions = PermissionMonitor()
 
     var body: some View {
         NavigationSplitView {
@@ -29,7 +30,7 @@ struct SettingsView: View {
             detail
                 .safeAreaInset(edge: .top, spacing: 0) {
                     if state.settingsTab != .general {
-                        PermissionBanner(state: state)
+                        PermissionBanner(state: state, permissions: permissions)
                     }
                 }
                 .navigationTitle(state.settingsTab.title)
@@ -39,7 +40,7 @@ struct SettingsView: View {
 
     @ViewBuilder private var detail: some View {
         switch state.settingsTab {
-        case .general: GeneralTab(state: state)
+        case .general: GeneralTab(state: state, permissions: permissions)
         case .microphone: MicrophoneTab(state: state)
         case .recognition: RecognitionTab(state: state)
         case .insertion: InsertionTab(state: state)
@@ -112,13 +113,31 @@ private struct SectionIcon: View {
     }
 }
 
+/// Polls Microphone and Accessibility once a second while Settings is open,
+/// so granting access needs no restart. Shared by the banner and General.
+private final class PermissionMonitor: ObservableObject {
+    @Published private(set) var micGranted = Permissions.microphoneAuthorized
+    @Published private(set) var axGranted = Permissions.accessibilityTrusted
+    private var timer: AnyCancellable?
+
+    init() {
+        timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+            .sink { [weak self] _ in self?.refresh() }
+    }
+
+    func refresh() {
+        let mic = Permissions.microphoneAuthorized, ax = Permissions.accessibilityTrusted
+        if mic != micGranted { micGranted = mic }
+        if ax != axGranted { axGranted = ax }
+    }
+}
+
 /// Shown above non-General sections while Microphone or Accessibility is missing.
-/// Polls once a second while visible, so granting access needs no restart.
 private struct PermissionBanner: View {
     @ObservedObject var state: AppState
-    @State private var micGranted = Permissions.microphoneAuthorized
-    @State private var axGranted = Permissions.accessibilityTrusted
-    private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+    @ObservedObject var permissions: PermissionMonitor
+    private var micGranted: Bool { permissions.micGranted }
+    private var axGranted: Bool { permissions.axGranted }
 
     var body: some View {
         Group {
@@ -133,8 +152,6 @@ private struct PermissionBanner: View {
                 .background(Tone.attention.fill)
             }
         }
-        .onReceive(timer) { _ in refresh() }
-        .onAppear(perform: refresh)
     }
 
     private var message: String {
@@ -149,10 +166,7 @@ private struct PermissionBanner: View {
         (!micGranted && !axGranted) ? String(localized: "Open General") : String(localized: "Allow…")
     }
 
-    private func refresh() {
-        micGranted = Permissions.microphoneAuthorized
-        axGranted = Permissions.accessibilityTrusted
-    }
+    private func refresh() { permissions.refresh() }
 
     private func allow() {
         if !micGranted && !axGranted {
@@ -174,13 +188,14 @@ private struct PermissionBanner: View {
 
 private struct GeneralTab: View {
     @ObservedObject var state: AppState
+    @ObservedObject var permissions: PermissionMonitor
     @State private var interfaceLanguage = InterfaceLanguage.current()
     @State private var initialLanguage = InterfaceLanguage.current()
     @State private var loginStatus = SMAppService.mainApp.status
 
     var body: some View {
         Form {
-            PermissionStatusSection()
+            PermissionStatusSection(permissions: permissions)
             Section(String(localized: "Startup")) {
                 Toggle(String(localized: "Open at login"), isOn: $state.launchAtLogin)
                     .onChange(of: state.launchAtLogin) { _ in loginStatus = SMAppService.mainApp.status }
@@ -273,31 +288,23 @@ private struct GeneralTab: View {
 }
 
 private struct PermissionStatusSection: View {
-    @State private var micGranted = Permissions.microphoneAuthorized
-    @State private var axGranted = Permissions.accessibilityTrusted
-    private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+    @ObservedObject var permissions: PermissionMonitor
+    private var micGranted: Bool { permissions.micGranted }
+    private var axGranted: Bool { permissions.axGranted }
 
     var body: some View {
         Section(String(localized: "Access")) {
             row(title: String(localized: "Microphone"), subtitle: String(localized: "To record your speech"), granted: micGranted) {
                 Task {
                     _ = await Permissions.requestMicrophone()
-                    micGranted = Permissions.microphoneAuthorized
-                    if !micGranted { Permissions.openSystemSettings(.microphone) }
+                    permissions.refresh()
+                    if !Permissions.microphoneAuthorized { Permissions.openSystemSettings(.microphone) }
                 }
             }
             row(title: String(localized: "Accessibility"), subtitle: String(localized: "To insert text where the cursor is"), granted: axGranted) {
                 Permissions.promptForAccessibility()
                 Permissions.openSystemSettings(.accessibility)
             }
-        }
-        .onReceive(timer) { _ in
-            micGranted = Permissions.microphoneAuthorized
-            axGranted = Permissions.accessibilityTrusted
-        }
-        .onAppear {
-            micGranted = Permissions.microphoneAuthorized
-            axGranted = Permissions.accessibilityTrusted
         }
     }
 
@@ -658,7 +665,7 @@ private struct RecognitionTab: View {
         let keyError = provider == .deepgram ? state.deepgramKeyError : state.openAIKeyError
         let currentKey = keyBinding.wrappedValue
 
-        return Section(provider == .deepgram ? "Deepgram" : "OpenAI / Groq") {
+        return Section(provider.cardTitle) {
             if provider == .openai {
                 Picker(String(localized: "Server"), selection: presetBinding) {
                     ForEach(ServerPreset.allCases) { preset in

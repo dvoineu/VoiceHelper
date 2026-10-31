@@ -69,13 +69,13 @@ enum STTProvider: String, CaseIterable, Identifiable, Codable, Sendable {
         }
     }
 
-    static var cardOrder: [STTProvider] { [.local, .deepgram, .openai] }
+    static var cardOrder: [STTProvider] { [.local, .openai, .deepgram] }
 
     var cardTitle: String {
         switch self {
         case .local: return String(localized: "On this Mac")
         case .deepgram: return "Deepgram"
-        case .openai: return "OpenAI / Groq"
+        case .openai: return String(localized: "OpenAI-compatible API")
         }
     }
 
@@ -134,8 +134,8 @@ enum ProviderProbe {
             fallbackHost = URL(string: base)?.host ?? base
         }
 
-        guard let url = endpointURL, let scheme = url.scheme?.lowercased(),
-              scheme == "https" || scheme == "http", let host = url.host, !host.isEmpty else {
+        guard let url = endpointURL, provider == .deepgram || isProbeableBaseURL(baseURL),
+              let host = url.host, !host.isEmpty else {
             return .offline(host: fallbackHost)
         }
 
@@ -155,6 +155,24 @@ enum ProviderProbe {
             return .rejected(code: http.statusCode)
         } catch {
             return .offline(host: host)
+        }
+    }
+
+    /// The key goes only to a complete https address; plain http is allowed
+    /// for a server on this Mac.
+    static func isProbeableBaseURL(_ baseURL: String) -> Bool {
+        let trimmed = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let components = URLComponents(string: trimmed),
+              let scheme = components.scheme?.lowercased(),
+              let host = components.host?.lowercased(), !host.isEmpty else { return false }
+        let isLoopback = host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "[::1]"
+        switch scheme {
+        case "https":
+            return isLoopback || (host.contains(".") && !host.hasSuffix(".") && !host.hasPrefix("."))
+        case "http":
+            return isLoopback
+        default:
+            return false
         }
     }
 }
@@ -266,11 +284,27 @@ final class AppState: ObservableObject {
 
         var kind: Kind
 
+        /// Setup problems wait for the user (amber); a download in progress is
+        /// informational (accent). Red stays for real failures.
         var tone: Tone {
             switch kind {
-            case .noSpeech, .modelDownloading: return .attention
-            case .microphoneDenied, .modelMissing: return .failure
+            case .noSpeech, .microphoneDenied, .modelMissing: return .attention
+            case .modelDownloading: return .accent
             }
+        }
+
+        var symbol: String {
+            switch kind {
+            case .noSpeech: return "mic.fill"
+            case .microphoneDenied: return "mic.slash.fill"
+            case .modelDownloading: return "arrow.down.circle.fill"
+            case .modelMissing: return "exclamationmark.triangle.fill"
+            }
+        }
+
+        var isModelDownloading: Bool {
+            if case .modelDownloading = kind { return true }
+            return false
         }
 
         var title: String {
@@ -280,7 +314,7 @@ final class AppState: ObservableObject {
             case .microphoneDenied:
                 return String(localized: "Microphone access is not allowed")
             case .modelDownloading(_, let model):
-                return String(localized: "Downloading model \(model)…")
+                return String(localized: "Downloading model \(model)")
             case .modelMissing(let model):
                 return String(localized: "Model \(model) is not downloaded")
             }
@@ -492,7 +526,7 @@ final class AppState: ObservableObject {
     /// Test hook for simulating an in-progress local model download.
     var simulatedDownloadingModel: (id: String, progress: Double)?
 
-    private func downloadingProgress(for modelID: String) -> Double? {
+    func downloadingProgress(for modelID: String) -> Double? {
         if let sim = simulatedDownloadingModel, sim.id == modelID {
             return sim.progress
         }
@@ -607,6 +641,11 @@ final class AppState: ObservableObject {
             keyCheck = .idle
             return
         }
+        // Never send the key to a half-typed server address.
+        if activeProvider == .openai, !ProviderProbe.isProbeableBaseURL(openAIBaseURL) {
+            keyCheck = .idle
+            return
+        }
         keyCheckWork = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(800))
             guard !Task.isCancelled else { return }
@@ -614,8 +653,9 @@ final class AppState: ObservableObject {
         }
     }
 
+    /// The Check button calls this directly; it must not cancel `keyCheckWork`,
+    /// because the debounced check runs inside that very task.
     func checkKey(session: URLSession = .shared) async {
-        keyCheckWork?.cancel()
         let activeProvider = provider
         guard activeProvider != .local else {
             keyCheck = .idle
@@ -970,6 +1010,11 @@ final class AppState: ObservableObject {
                 try checkSession(id)
                 stoppedRecording = nil
                 if config.provider == .local, let progress = downloadingProgress(for: config.modelID) {
+                    // Only one dictation waits for the model; an earlier one stays
+                    // in History with its audio so it can be recognized from there.
+                    if let earlier = pendingModelSession {
+                        Task { await dictations.finish(earlier.id, insertionRequested: false, lease: earlier.lease) }
+                    }
                     pendingModelSession = PendingModelSession(
                         id: id,
                         recording: recording,
@@ -1448,12 +1493,13 @@ final class AppState: ObservableObject {
         }
         guard let pending = pendingModelSession, pending.config.modelID == modelID else { return }
         pendingModelSession = nil
-        guard completed else {
-            dismissHUD()
+        // A failed download, or a new dictation already under way: keep the
+        // recording in History instead of dropping it with its lease open.
+        guard completed, phase == .idle, !isShuttingDown else {
+            if hudResult.problem?.isModelDownloading == true { dismissHUD() }
             Task { await dictations.finish(pending.id, insertionRequested: false, lease: pending.lease) }
             return
         }
-        guard phase == .idle, !isShuttingDown else { return }
         let operation = UUID()
         sessionID = operation
         savedSessionID = pending.id
