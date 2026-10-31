@@ -18,9 +18,36 @@ enum VoiceHelperMain {
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    struct SetupEnvironment {
+        var microphoneDenied: () -> Bool
+        var accessibilityTrusted: () -> Bool
+        var isLocalModelDownloaded: (String) -> Bool
+
+        @MainActor
+        static let live = Self(
+            microphoneDenied: { Permissions.microphoneDenied },
+            accessibilityTrusted: { Permissions.accessibilityTrusted },
+            isLocalModelDownloaded: { ModelStore.shared.isDownloaded($0) }
+        )
+
+        static let clean = Self(
+            microphoneDenied: { false },
+            accessibilityTrusted: { true },
+            isLocalModelDownloaded: { _ in true }
+        )
+    }
+
     private let state: AppState
-    init(state: AppState? = nil) {
-        self.state = state ?? AppState.shared
+    private let setupEnvironment: SetupEnvironment
+
+    init(state: AppState? = nil, setupEnvironment: SetupEnvironment? = nil) {
+        let resolvedState = state ?? AppState.shared
+        self.state = resolvedState
+        if let setupEnvironment {
+            self.setupEnvironment = setupEnvironment
+        } else {
+            self.setupEnvironment = resolvedState === AppState.shared ? .live : .clean
+        }
         super.init()
     }
     private var statusItem: NSStatusItem?
@@ -41,30 +68,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             .sink { [weak self] in self?.updateStatusItem() }
     }
 
+    func statusItemAppearance() -> (symbol: String, label: String) {
+        switch state.phase {
+        case .idle:
+            if let problem = setupProblem {
+                return ("waveform.badge.exclamationmark", "VoiceHelper — \(problem.title)")
+            }
+            return ("waveform", "VoiceHelper")
+        case .recording:
+            return ("waveform.circle.fill", "VoiceHelper, \(String(localized: "recording"))")
+        case .transcribing:
+            return ("ellipsis.circle", "VoiceHelper, \(String(localized: "recognizing"))")
+        case .inserting:
+            return ("ellipsis.circle", "VoiceHelper, \(String(localized: "inserting text"))")
+        }
+    }
+
     /// Icon only: the label made VoiceHelper (and its neighbours) disappear
     /// behind the notch. State is in the symbol, tooltip and accessibility label.
     private func updateStatusItem() {
         guard let button = statusItem?.button else { return }
-        let symbol: String
-        let status: String
-        switch state.phase {
-        case .idle: symbol = "waveform"; status = ""
-        case .recording: symbol = "waveform.circle.fill"; status = String(localized: "recording")
-        case .transcribing: symbol = "ellipsis.circle"; status = String(localized: "recognizing")
-        case .inserting: symbol = "ellipsis.circle"; status = String(localized: "inserting text")
-        }
-        let label = status.isEmpty ? "VoiceHelper" : "VoiceHelper, \(status)"
-        button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
+        let appearance = statusItemAppearance()
+        button.image = NSImage(systemSymbolName: appearance.symbol, accessibilityDescription: appearance.label)
         button.image?.isTemplate = true
         button.imagePosition = .imageOnly
         button.title = ""
-        button.toolTip = label
-        button.setAccessibilityLabel(label)
+        button.toolTip = appearance.label
+        button.setAccessibilityLabel(appearance.label)
     }
 
     func menuWillOpen(_ menu: NSMenu) {
         menu.autoenablesItems = false
         menu.removeAllItems()
+        if let problem = setupProblem {
+            let fix = menu.addItem(withTitle: problem.title, action: #selector(fixSetup(_:)), keyEquivalent: "")
+            fix.target = self
+            fix.representedObject = problem.section
+            let config = NSImage.SymbolConfiguration(paletteColors: [.systemOrange])
+            fix.image = NSImage(systemSymbolName: "exclamationmark.triangle.fill", accessibilityDescription: nil)?
+                .withSymbolConfiguration(config)
+            menu.addItem(.separator())
+        }
+
         let title: String
         switch state.phase {
         case .idle: title = String(localized: "Start Dictation")
@@ -108,13 +153,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         microphone.isEnabled = state.phase == .idle
         menu.addItem(.separator())
 
-        if let problem = setupProblem {
-            let fix = menu.addItem(withTitle: problem.title, action: #selector(fixSetup(_:)), keyEquivalent: "")
-            fix.target = self; fix.representedObject = problem.section
-        }
         menu.addItem(withTitle: String(localized: "History…"), action: #selector(openDictations), keyEquivalent: "").target = self
-        menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self
-        menu.addItem(withTitle: "Quit VoiceHelper", action: #selector(quit), keyEquivalent: "q").target = self
+        menu.addItem(withTitle: String(localized: "Settings…"), action: #selector(openSettings), keyEquivalent: ",").target = self
+        menu.addItem(withTitle: String(localized: "Quit VoiceHelper"), action: #selector(quit), keyEquivalent: "q").target = self
     }
 
     /// Shortcuts are shown for reference; the status menu only sees key presses while it is open.
@@ -124,11 +165,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         item.keyEquivalentModifierMask = equivalent.modifiers
     }
 
-    static func preview(_ text: String) -> String {
-        let flat = text.split(whereSeparator: { $0.isNewline }).joined(separator: " ")
-        let first = String(flat.prefix(48)), rest = String(flat.dropFirst(48).prefix(48))
-        let second = rest.isEmpty ? "" : "\n" + rest + (flat.count > 96 ? "…" : "")
-        return "“" + first + second + "”"
+    static func preview(_ text: String, maxLineLength: Int = 48) -> String {
+        let words = text.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+        guard !words.isEmpty else { return "“”" }
+        var lines: [String] = [""]
+        var truncated = false
+        for word in words {
+            let clippedWord = word.count > maxLineLength ? String(word.prefix(maxLineLength)) : word
+            let current = lines[lines.count - 1]
+            let candidate = current.isEmpty ? clippedWord : "\(current) \(clippedWord)"
+            if candidate.count <= maxLineLength {
+                lines[lines.count - 1] = candidate
+                if word.count > maxLineLength {
+                    truncated = true
+                    break
+                }
+            } else if lines.count < 2 {
+                lines.append(clippedWord)
+                if word.count > maxLineLength {
+                    truncated = true
+                    break
+                }
+            } else {
+                truncated = true
+                break
+            }
+        }
+        var body = lines.filter { !$0.isEmpty }.joined(separator: "\n")
+        if truncated {
+            body += "…"
+        }
+        return "“" + body + "”"
     }
 
     private var engineTitle: String {
@@ -179,7 +246,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         automatic.target = self; automatic.representedObject = ""
         automatic.state = devices.selectedUID.isEmpty ? .on : .off
         menu.addItem(.separator())
-        for input in devices.snapshot.inputs {
+        for input in devices.snapshot.orderedForPicker {
             let item = menu.addItem(withTitle: input.displayName, action: #selector(selectMicrophone(_:)), keyEquivalent: "")
             item.target = self; item.representedObject = input.uid
             item.state = input.uid == devices.selectedUID ? .on : .off
@@ -194,18 +261,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     /// One actionable line for the first thing that stops dictation from working.
-    private var setupProblem: (title: String, section: AppState.SettingsTab)? {
-        if Permissions.microphoneDenied { return (String(localized: "Microphone access needed — Fix…"), .general) }
-        if !Permissions.accessibilityTrusted { return (String(localized: "Accessibility access needed — Fix…"), .general) }
-        if state.shortcutError != nil { return (String(localized: "Shortcut problem — Fix…"), .shortcuts) }
+    var setupProblem: (title: String, section: AppState.SettingsTab)? {
+        if setupEnvironment.microphoneDenied() {
+            return (String(localized: "Microphone access needed — Fix…"), .general)
+        }
+        if !setupEnvironment.accessibilityTrusted() {
+            return (String(localized: "Accessibility access needed — Fix…"), .general)
+        }
+        if state.provider == .local, !setupEnvironment.isLocalModelDownloaded(state.localModelID) {
+            return (String(localized: "Model \(state.localModelID) is not downloaded — Download…"), .recognition)
+        }
+        if state.shortcutError != nil || !state.shortcutConflicts.isEmpty {
+            return (String(localized: "Shortcut problem — Fix…"), .shortcuts)
+        }
         return nil
     }
 
     func makeMainMenu() -> NSMenu {
         let root = NSMenu()
         let application = NSMenu(title: "VoiceHelper")
-        application.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self
-        application.addItem(withTitle: "Quit VoiceHelper", action: #selector(quit), keyEquivalent: "q").target = self
+        application.addItem(withTitle: String(localized: "Settings…"), action: #selector(openSettings), keyEquivalent: ",").target = self
+        application.addItem(withTitle: String(localized: "Quit VoiceHelper"), action: #selector(quit), keyEquivalent: "q").target = self
         root.addItem(withTitle: "VoiceHelper", action: nil, keyEquivalent: "").submenu = application
         let edit = NSMenu(title: "Edit")
         edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")

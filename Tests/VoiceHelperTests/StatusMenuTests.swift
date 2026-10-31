@@ -48,5 +48,57 @@ final class StatusMenuTests: XCTestCase {
         let preview = AppDelegate.preview(text)
         XCTAssertEqual(preview.split(separator: "\n").count, 2)
         XCTAssertTrue(preview.hasSuffix("…”"))
+
+        let wrapped = AppDelegate.preview("первое второе третье четвёртое пятое шестое седьмое восьмое девятое десятое")
+        let inner = wrapped.trimmingCharacters(in: CharacterSet(charactersIn: "“”"))
+        for line in inner.split(separator: "\n") {
+            let clean = line.hasSuffix("…") ? line.dropLast() : line[...]
+            for word in clean.split(separator: " ") {
+                XCTAssertTrue(["первое", "второе", "третье", "четвёртое", "пятое", "шестое", "седьмое", "восьмое", "девятое", "десятое"].contains(String(word)), "word was split: \(word)")
+            }
+        }
+    }
+
+    @MainActor
+    func testSetupProblemIsFirstMenuItemAndUpdatesStatusAppearance() {
+        let state = AppState(
+            recorder: EpicRecorder(),
+            requestMicrophone: { true },
+            systemIntegration: false,
+            recognize: { _, _ in "" },
+            insertText: { _, _, _, _, _ in .inserted },
+            sessionStore: temporaryStore()
+        )
+        state.provider = .local
+        state.localModelID = "small"
+
+        let envMissingModel = AppDelegate.SetupEnvironment(
+            microphoneDenied: { false },
+            accessibilityTrusted: { true },
+            isLocalModelDownloaded: { _ in false }
+        )
+        let delegate = AppDelegate(state: state, setupEnvironment: envMissingModel)
+        let menu = NSMenu()
+        delegate.menuWillOpen(menu)
+
+        XCTAssertEqual(menu.items.first?.title, "Model small is not downloaded — Download…")
+        XCTAssertEqual(menu.items.first?.representedObject as? AppState.SettingsTab, .recognition)
+        XCTAssertTrue(menu.items[1].isSeparatorItem)
+        XCTAssertEqual(menu.items[2].title, "Start Dictation")
+
+        let appearance = delegate.statusItemAppearance()
+        XCTAssertEqual(appearance.symbol, "waveform.badge.exclamationmark")
+        XCTAssertTrue(appearance.label.contains("Model small is not downloaded"))
+
+        let envMicDenied = AppDelegate.SetupEnvironment(
+            microphoneDenied: { true },
+            accessibilityTrusted: { false },
+            isLocalModelDownloaded: { _ in false }
+        )
+        let micDelegate = AppDelegate(state: state, setupEnvironment: envMicDenied)
+        XCTAssertEqual(micDelegate.setupProblem?.section, .general)
+        XCTAssertEqual(micDelegate.setupProblem?.title, "Microphone access needed — Fix…")
+
+        state.shutdown()
     }
 }
