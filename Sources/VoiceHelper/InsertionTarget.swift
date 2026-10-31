@@ -227,6 +227,22 @@ enum TargetRecovery: Equatable {
         }
     }
 
+    /// A point inside the field that none of `covered` overlaps: the centre
+    /// first, then points along the vertical middle and the top and bottom
+    /// thirds. Nil when the field is fully covered.
+    static func clickPoint(in field: CGRect, avoiding covered: [CGRect]) -> CGPoint? {
+        guard field.width > 1, field.height > 1 else { return nil }
+        let xs: [CGFloat] = [0.5, 0.15, 0.85, 0.3, 0.7, 0.05, 0.95]
+        let ys: [CGFloat] = [0.5, 0.25, 0.75]
+        for y in ys {
+            for x in xs {
+                let point = CGPoint(x: field.minX + field.width * x, y: field.minY + field.height * y)
+                if !covered.contains(where: { $0.contains(point) }) { return point }
+            }
+        }
+        return nil
+    }
+
     static func decide(focused: Int, candidates: Int) -> Decision {
         if focused == 1 { return .focusedTarget }
         if focused == 0 && candidates == 1 { return .onlyCandidate }
@@ -449,7 +465,13 @@ private final class AXInsertionProbe: @unchecked Sendable {
         AXValueGetValue(position as! AXValue, .cgPoint, &point)
         AXValueGetValue(size as! AXValue, .cgSize, &extent)
         guard extent.width > 1, extent.height > 1, let source = CGEventSource(stateID: .hidSystemState) else { return fallback }
-        let center = CGPoint(x: point.x + extent.width / 2, y: point.y + extent.height / 2)
+        // The click must land on the field, never on VoiceHelper's own overlay:
+        // a click on it activates VoiceHelper and the paste then has no target.
+        guard let center = TargetRecovery.clickPoint(in: CGRect(origin: point, size: extent),
+                                                     avoiding: ownWindowFrames()) else {
+            if ProcessInfo.processInfo.environment["VH_INSERTION_TRACE"] == "1" { log("insertion AX: field covered by own window, no click") }
+            return fallback
+        }
         CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: center, mouseButton: .left)?.post(tap: .cghidEventTap)
         usleep(60_000)
         CGEvent(mouseEventSource: source, mouseType: .leftMouseDown, mouseCursorPosition: center, mouseButton: .left)?.post(tap: .cghidEventTap)
@@ -488,6 +510,17 @@ private final class AXInsertionProbe: @unchecked Sendable {
             previous = current
         }
         return selection(element) ?? fallback
+    }
+    /// On-screen windows of this process in global top-left coordinates
+    /// (the overlay panel, a settings window).
+    private static func ownWindowFrames() -> [CGRect] {
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return [] }
+        let me = getpid()
+        return list.compactMap { info in
+            guard (info[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == me,
+                  let bounds = info[kCGWindowBounds as String] as? NSDictionary else { return nil }
+            return CGRect(dictionaryRepresentation: bounds as CFDictionary)
+        }
     }
     private static func children(_ element: AXUIElement) -> (AXError, [AXUIElement]) {
         var value: CFTypeRef?

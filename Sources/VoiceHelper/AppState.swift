@@ -1221,6 +1221,7 @@ final class AppState: ObservableObject {
         verificationLease = consent
         let currentlyAllowed = verify && verifyInsertedText
         if !currentlyAllowed { consent.cancel() }
+        if systemIntegration, case .target(let destination) = target { await reclaimFocus(for: destination.pid) }
         let outcome: InsertionOutcome
         if let insertText { outcome = try await insertText(text, method, restore, target, currentlyAllowed) }
         else {
@@ -1247,6 +1248,24 @@ final class AppState: ObservableObject {
         }
         if insertionLease === execution { insertionLease = nil; typingProgress = nil }
         return outcome
+    }
+
+    /// VoiceHelper itself may have become frontmost during the dictation (a
+    /// click on the overlay). That is not the user choosing another app, so
+    /// hand focus back to the original target; strict validation of the field
+    /// and caret still runs afterwards. A key settings window or any other
+    /// app in front is left alone.
+    private func reclaimFocus(for pid: pid_t) async {
+        let me = ProcessInfo.processInfo.processIdentifier
+        guard pid != me, NSWorkspace.shared.frontmostApplication?.processIdentifier == me,
+              !NSApp.windows.contains(where: { $0.isKeyWindow && $0.isVisible && !($0 is NSPanel) }),
+              let app = NSRunningApplication(processIdentifier: pid) else { return }
+        log("insertion: VoiceHelper was frontmost, returning focus to \(app.bundleIdentifier ?? "target")")
+        app.activate()
+        for _ in 0..<10 {
+            if NSWorkspace.shared.frontmostApplication?.processIdentifier == pid { return }
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
     }
 
     // MARK: - Paste Last Dictation

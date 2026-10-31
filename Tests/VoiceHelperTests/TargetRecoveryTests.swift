@@ -28,6 +28,18 @@ final class TargetRecoveryTests: XCTestCase {
         XCTAssertTrue(policy.requireCompleteTree)
     }
 
+    func testCaretClickAvoidsTheOverlay() {
+        let field = CGRect(x: 100, y: 800, width: 600, height: 40)
+        XCTAssertEqual(TargetRecovery.clickPoint(in: field, avoiding: []), CGPoint(x: 400, y: 820))
+        // The overlay capsule sits over the field's centre.
+        let overlay = CGRect(x: 300, y: 790, width: 200, height: 60)
+        let point = TargetRecovery.clickPoint(in: field, avoiding: [overlay])
+        XCTAssertNotNil(point)
+        XCTAssertTrue(field.contains(point!))
+        XCTAssertFalse(overlay.contains(point!))
+        XCTAssertNil(TargetRecovery.clickPoint(in: field, avoiding: [field.insetBy(dx: -10, dy: -10)]))
+    }
+
     func testSecureInputWithUnknownOwnerStillRefuses() {
         XCTAssertTrue(TargetRecovery.secureInputPolicy(.unknown).refuse)
         XCTAssertFalse(TargetRecovery.secureInputPolicy(.off).refuse)
