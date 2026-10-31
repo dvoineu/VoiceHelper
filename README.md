@@ -62,6 +62,10 @@ Issue → ветка → pull request → проверка → merge в `main`.
 
 ## Сборка и запуск
 
+Бесплатный выпуск для загрузки с сайта готовится отдельно: [Developer ID,
+notarization и DMG/ZIP](docs/direct-release.md). Команда ниже собирает локальный
+development-вариант; сама по себе она не создаёт notarized публичный релиз.
+
 Нужны: macOS 13+, Xcode (Command Line Tools) и `cmake` (`brew install cmake`).
 
 ```bash

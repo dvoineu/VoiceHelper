@@ -23,6 +23,7 @@ class PackagingTests(unittest.TestCase):
         (self.root / "fake-bin/VoiceHelper").write_text("new fixture")
         self.command("cmake", "exit 0")
         revision = (ROOT / "whisper-revision.txt").read_text().strip()
+        (self.root / "Vendor/whisper.cpp/LICENSE").write_text("MIT fixture license\n")
         self.command("git", f'case "$*" in *rev-parse*) printf "%s\\n" "${{VH_FIXTURE_REV:-{revision}}}";; esac')
         self.command("swift", 'case "$*" in *--show-bin-path*) printf "%s\\n" "$VH_FIXTURE_BIN";; esac')
         self.command("security", 'printf "0 valid identities found\\n"')
@@ -74,6 +75,7 @@ class PackagingTests(unittest.TestCase):
         self.assertEqual((app / "Contents/Resources/SpeechDetection/silero-v6.2.0.bin").read_bytes(),
                          (ROOT / "Sources/VoiceHelper/Resources/SpeechDetection/silero-v6.2.0.bin").read_bytes())
         self.assertTrue((app / "Contents/Resources/SpeechDetection/LICENSE").exists())
+        self.assertEqual((app / "Contents/Resources/ThirdPartyNotices/whisper.cpp-LICENSE.txt").read_text(), "MIT fixture license\n")
         self.assertTrue((app / "Contents/Resources/en.lproj/Localizable.strings").exists())
         self.assertTrue((app / "Contents/Resources/ru.lproj/Localizable.strings").exists())
         self.assertTrue((app / "Contents/Resources/ru.lproj/Localizable.stringsdict").exists())

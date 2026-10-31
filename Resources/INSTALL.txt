@@ -1,0 +1,27 @@
+VoiceHelper — free local dictation for Mac
+
+1. Quit an older VoiceHelper before replacing it.
+2. Drag VoiceHelper.app to Applications, then open it from Applications.
+3. Allow Microphone and Accessibility when you choose to use dictation and insertion.
+4. Open Settings, choose local recognition, and download a suitable model.
+5. Focus a text field, press Option-Space, speak, then press it again to insert.
+
+Local recognition works offline after the model download. Optional cloud providers
+use your own API key and may charge separately. No purchase or API key is needed
+for local recognition. User data and downloaded models are kept outside the app;
+replacing the app is not a data reset. Use History to manage saved dictations.
+
+If a new version has a problem, quit it and restore your previous trusted copy
+of VoiceHelper.app. This package does not install an automatic updater.
+
+Русский
+
+Закройте предыдущую версию VoiceHelper. Перетащите VoiceHelper.app в «Программы»
+и запустите оттуда. Для диктовки разрешите микрофон и «Универсальный доступ».
+В настройках выберите локальное распознавание и скачайте подходящую модель.
+Установите курсор в текстовое поле. Option-Пробел запускает и останавливает запись.
+
+После загрузки модели локальная диктовка работает без интернета и оплаты.
+Облачные сервисы необязательны; они используют ваш API-ключ и могут взимать плату.
+Замена приложения сохраняет пользовательские данные и модели. Историей диктовок
+можно управлять в приложении. Автоматическое обновление в пакет не включено.
