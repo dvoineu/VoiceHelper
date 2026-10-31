@@ -71,6 +71,57 @@ final class NeedsActionTests: XCTestCase {
         let state = await refusedState()
         state.copyFromCard()
         XCTAssertEqual(state.hudResult, .copied)
+        XCTAssertEqual(AppState.HUDResult.copied.displayDuration, 0.9)
+        XCTAssertEqual(AppState.HUDResult.copied(noField: true).displayDuration, 2.0)
+        XCTAssertEqual(AppState.HUDResult.copied(noField: true).message, "Copied · ⌘V to paste")
+        state.shutdown()
+    }
+
+    @MainActor
+    func testProblemCardsWaitForUserAndCloseOnEscape() async {
+        let state = AppState(
+            recorder: EpicRecorder(),
+            requestMicrophone: { false },
+            systemIntegration: false,
+            recognize: { _, _ in "unused" },
+            insertText: { _, _, _, _, _ in .inserted },
+            sessionStore: temporaryStore()
+        )
+        state.overlayMode = .nearText
+        state.startDictation()
+        await state.waitForStartup()
+        XCTAssertEqual(state.hudResult, .problem(.init(kind: .microphoneDenied)))
+        XCTAssertNil(state.hudResult.displayDuration)
+        XCTAssertTrue(state.hudResult.dismissibleByEscape)
+        state.cancelDictation()
+        XCTAssertEqual(state.hudResult, .none)
+        state.shutdown()
+    }
+
+    @MainActor
+    func testDownloadingModelQueuesDictationAndTranscribesWhenFinished() async {
+        var inserted: [String] = []
+        let state = AppState(
+            recorder: EpicRecorder(),
+            requestMicrophone: { true },
+            systemIntegration: false,
+            recognize: { _, _ in "queued result" },
+            insertText: { text, _, _, _, _ in inserted.append(text); return .inserted },
+            sessionStore: temporaryStore()
+        )
+        state.overlayMode = .nearText
+        state.provider = .local
+        state.localModelID = "small"
+        state.simulatedDownloadingModel = (id: "small", progress: 0.42)
+
+        await runDictation(state)
+        XCTAssertEqual(state.hudResult, .problem(.init(kind: .modelDownloading(progress: 0.42, model: "small"))))
+        XCTAssertEqual(inserted, [])
+
+        state.handleModelDownloadEnded(modelID: "small", completed: true)
+        await state.waitForCompletion()
+        XCTAssertEqual(inserted, ["queued result"])
+        XCTAssertEqual(state.hudResult, .inserted(words: 2))
         state.shutdown()
     }
 }

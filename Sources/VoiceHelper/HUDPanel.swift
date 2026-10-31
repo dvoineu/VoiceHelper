@@ -226,7 +226,7 @@ struct HUDView: View {
 
     private var isCard: Bool {
         switch state.hudResult {
-        case .failure, .needsAction: return true
+        case .failure, .needsAction, .problem: return true
         default: break
         }
         return state.phase == .recording && !state.interimText.isEmpty
@@ -238,8 +238,14 @@ struct HUDView: View {
             failureCard(message)
         case .needsAction(let action):
             actionCard(action)
-        case .copied:
-            capsule { Image(systemName: "doc.on.doc").foregroundColor(.secondary) } label: { Text("Copied") }
+        case .problem(let problem):
+            problemCard(problem)
+        case .copied(let noField):
+            capsule {
+                Image(systemName: "doc.on.doc").foregroundStyle(Tone.accent.color)
+            } label: {
+                Text(noField ? String(localized: "Copied · ⌘V to paste") : String(localized: "Copied"))
+            }
         case .inserted:
             capsule { Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundStyle(Tone.success.color) } label: {
                 Text(state.hudMessage)
@@ -287,7 +293,17 @@ struct HUDView: View {
                     .foregroundColor(.secondary)
             }
             if !state.recordingHint.isEmpty, !interaction.hovering {
-                Text(state.recordingHint).font(.system(size: 11)).foregroundColor(.secondary).lineLimit(1)
+                if state.recordingHintShowsKeyCap, let key = state.toggleHotkey {
+                    HStack(spacing: 4) {
+                        KeyCap(key.keyCapDisplay)
+                        Text(String(localized: "to stop"))
+                            .font(.system(size: 11))
+                            .foregroundColor(.secondary)
+                            .lineLimit(1)
+                    }
+                } else {
+                    Text(state.recordingHint).font(.system(size: 11)).foregroundColor(.secondary).lineLimit(1)
+                }
             }
             if let remaining = state.autoStopProgress {
                 // Shrinks during the last 0.7 s before an auto-stop; speech resets it.
@@ -301,7 +317,7 @@ struct HUDView: View {
                 Text("↩ send").font(.system(size: 11, weight: .medium)).foregroundColor(.secondary)
             }
             if interaction.hovering {
-                HUDButton(systemImage: "stop.fill", label: String(localized: "Stop")) { state.finishDictation() }
+                HUDButton(systemImage: "stop.fill", label: String(localized: "Stop and insert")) { state.finishDictation() }
                 HUDButton(systemImage: "xmark", label: String(localized: "Cancel")) { state.cancelDictation() }
             }
         }
@@ -373,6 +389,75 @@ struct HUDView: View {
         .accessibilityElement(children: .contain)
     }
 
+    private func problemCard(_ problem: AppState.Problem) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(problem.tone.color)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(problem.title)
+                        .font(.system(size: 12, weight: .semibold))
+                    Text(problem.detail)
+                        .font(.system(size: 11))
+                        .foregroundColor(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                HUDButton(systemImage: "xmark", label: String(localized: "Close")) { state.dismissHUD() }
+            }
+
+            switch problem.kind {
+            case .noSpeech:
+                HStack(spacing: 8) {
+                    Button(String(localized: "Check Microphone")) {
+                        state.openSettings(tab: .microphone)
+                    }
+                    .keyboardShortcut(.defaultAction)
+                    Menu(String(localized: "Change Microphone")) {
+                        Button(AppDelegate.autoMicrophoneTitle(state.audioDevices)) {
+                            state.audioDevices.selectedUID = ""
+                            state.dismissHUD()
+                        }
+                        ForEach(state.audioDevices.snapshot.orderedForPicker) { input in
+                            Button(input.displayName) {
+                                state.audioDevices.selectedUID = input.uid
+                                state.dismissHUD()
+                            }
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+                .controlSize(.small)
+            case .microphoneDenied:
+                HStack(spacing: 8) {
+                    Button(String(localized: "Open Settings")) {
+                        Permissions.openSystemSettings(.microphone)
+                        state.dismissHUD()
+                    }
+                    .keyboardShortcut(.defaultAction)
+                    Spacer(minLength: 0)
+                }
+                .controlSize(.small)
+            case .modelDownloading(let progress, _):
+                ProgressView(value: progress)
+                    .controlSize(.small)
+            case .modelMissing(let model):
+                HStack(spacing: 8) {
+                    Button(String(localized: "Download \(model)")) {
+                        state.downloadMissingModelFromHUD(model)
+                    }
+                    .keyboardShortcut(.defaultAction)
+                    Button(String(localized: "Use Cloud")) {
+                        state.openSettings(tab: .recognition)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .controlSize(.small)
+            }
+        }
+        .accessibilityElement(children: .contain)
+    }
+
     private var pasteHereTitle: String {
         let base = String(localized: "Paste Here")
         guard let key = state.pasteLastHotkey else { return base }
@@ -393,7 +478,7 @@ struct HUDButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: systemImage).font(.system(size: 10, weight: .bold))
-                .frame(width: 18, height: 18)
+                .frame(width: 22, height: 22)
         }
         .buttonStyle(.borderless)
         .help(label)

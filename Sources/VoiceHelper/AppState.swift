@@ -256,33 +256,89 @@ final class AppState: ObservableObject {
         }
     }
 
+    struct Problem: Equatable, Sendable {
+        enum Kind: Equatable, Sendable {
+            case noSpeech(microphone: String, quiet: Bool)
+            case microphoneDenied
+            case modelDownloading(progress: Double, model: String)
+            case modelMissing(model: String)
+        }
+
+        var kind: Kind
+
+        var tone: Tone {
+            switch kind {
+            case .noSpeech, .modelDownloading: return .attention
+            case .microphoneDenied, .modelMissing: return .failure
+            }
+        }
+
+        var title: String {
+            switch kind {
+            case .noSpeech(_, let quiet):
+                return quiet ? String(localized: "Sound is too quiet") : String(localized: "No speech detected")
+            case .microphoneDenied:
+                return String(localized: "Microphone access is not allowed")
+            case .modelDownloading(_, let model):
+                return String(localized: "Downloading model \(model)…")
+            case .modelMissing(let model):
+                return String(localized: "Model \(model) is not downloaded")
+            }
+        }
+
+        var detail: String {
+            switch kind {
+            case .noSpeech(let microphone, _):
+                return String(localized: "Input: \(microphone)")
+            case .microphoneDenied:
+                return String(localized: "Allow access so VoiceHelper can hear you.")
+            case .modelDownloading:
+                return String(localized: "Your recording is saved and will be recognized when the download finishes.")
+            case .modelMissing:
+                return String(localized: "Download the model or switch to a cloud engine.")
+            }
+        }
+    }
+
     enum HUDResult: Equatable {
         case none
         case inserted(words: Int, submitted: Bool = false)
-        case copied
+        case copied(noField: Bool)
         case notice(String)
         case failure(String)
         case needsAction(NeedsAction)
+        case problem(Problem)
 
-        var isFailure: Bool { if case .failure = self { return true }; return false }
+        static var copied: Self { .copied(noField: false) }
+
+        var isFailure: Bool {
+            switch self {
+            case .failure, .problem: return true
+            default: return false
+            }
+        }
         var needsAction: NeedsAction? { if case .needsAction(let value) = self { return value }; return nil }
+        var problem: Problem? { if case .problem(let value) = self { return value }; return nil }
         /// Results that wait for the user keep Esc registered so it can close them.
-        var dismissibleByEscape: Bool { isFailure || needsAction != nil }
+        var dismissibleByEscape: Bool { isFailure || needsAction != nil || problem != nil }
         var message: String {
             switch self {
             case .none: return ""
             case .inserted(let words, let submitted):
                 return submitted ? String(localized: "Inserted and sent") : String(localized: "Inserted · \(words) words")
-            case .copied: return String(localized: "Copied")
+            case .copied(let noField):
+                return noField ? String(localized: "Copied · ⌘V to paste") : String(localized: "Copied")
             case .notice(let message), .failure(let message): return message
             case .needsAction(let action): return action.title
+            case .problem(let problem): return problem.title
             }
         }
         /// How long the result stays; nil keeps it until it is dismissed.
         var displayDuration: TimeInterval? {
             switch self {
-            case .none, .needsAction: return nil
-            case .inserted, .copied: return 0.9
+            case .none, .needsAction, .problem: return nil
+            case .inserted: return 0.9
+            case .copied(let noField): return noField ? 2.0 : 0.9
             case .notice: return 2.5
             case .failure: return 6
             }
@@ -421,6 +477,33 @@ final class AppState: ObservableObject {
     @Published var shortcutConflicts: [ShortcutAction: ShortcutConflict] = [:]
     @Published var openAIKeyError: String?
 
+    private struct PendingModelSession {
+        let id: UUID
+        let recording: AudioRecorder.Recording
+        let config: TranscriptionConfig
+        let lease: SessionLease?
+        let method: TextInjector.Method
+        let restore: Bool
+        let target: InsertionDestination
+        let verify: Bool
+        let submit: Bool
+    }
+    private var pendingModelSession: PendingModelSession?
+    /// Test hook for simulating an in-progress local model download.
+    var simulatedDownloadingModel: (id: String, progress: Double)?
+
+    private func downloadingProgress(for modelID: String) -> Double? {
+        if let sim = simulatedDownloadingModel, sim.id == modelID {
+            return sim.progress
+        }
+        if systemIntegration,
+           let row = ModelStore.shared.rows.first(where: { $0.model.id == modelID }),
+           row.isDownloading {
+            return row.progress
+        }
+        return nil
+    }
+
     func conflict(for action: ShortcutAction) -> ShortcutConflict? {
         shortcutConflicts[action]
     }
@@ -506,6 +589,12 @@ final class AppState: ObservableObject {
         hotkeys.onEscPressed = { [weak self] in self?.cancelDictation() }
         hotkeys.onPasteLastPressed = { [weak self] in self?.pasteLastDictation() }
         reregisterHotkeys()
+
+        let previousDownloadEnded = ModelStore.shared.onDownloadEnded
+        ModelStore.shared.onDownloadEnded = { [weak self] modelID, completed in
+            previousDownloadEnded?(modelID, completed)
+            self?.handleModelDownloadEnded(modelID: modelID, completed: completed)
+        }
     }
 
     // MARK: - Key Probe & Microphone
@@ -677,6 +766,11 @@ final class AppState: ObservableObject {
         }
     }
 
+    var recordingHintShowsKeyCap: Bool {
+        guard let key = toggleHotkey, !recordingHint.isEmpty else { return false }
+        return recordingHint == String(localized: "Press \(key.display) to stop")
+    }
+
     private func computeRecordingHint(at now: Date) -> String {
         if !microphoneNotice.isEmpty, now.timeIntervalSince(recordingStartedAt) < 1 { return microphoneNotice }
         if hotkeyMode == .pressAndHold, pressAndHold.isHolding(at: now) { return String(localized: "Release to insert") }
@@ -753,16 +847,23 @@ final class AppState: ObservableObject {
                 guard !Task.isCancelled, sessionID == id else { return }
                 log("microphone access: \(micGranted ? "granted" : "denied")")
                 guard micGranted else {
-                    fail("Microphone access is denied. Enable it in System Settings → Privacy → Microphone.")
+                    fail(
+                        "Microphone access is denied. Enable it in System Settings → Privacy → Microphone.",
+                        problem: .init(kind: .microphoneDenied)
+                    )
                     return
                 }
 
                 if selectedProvider == .local, systemIntegration {
-                    guard let modelPath = ModelStore.shared.modelPath(for: selectedModel) else {
-                        fail("Whisper model is not downloaded yet — open Settings → Recognition.")
+                    if let modelPath = ModelStore.shared.modelPath(for: selectedModel) {
+                        log("model ready: \(modelPath)")
+                    } else if downloadingProgress(for: selectedModel) == nil {
+                        fail(
+                            "Whisper model is not downloaded yet — open Settings → Recognition.",
+                            problem: .init(kind: .modelMissing(model: selectedModel))
+                        )
                         return
                     }
-                    log("model ready: \(modelPath)")
                 }
 
                 if manageAudioInput {
@@ -868,6 +969,30 @@ final class AppState: ObservableObject {
                 try await dictations.finishAudio(id, recording: recording, lease: lease)
                 try checkSession(id)
                 stoppedRecording = nil
+                if config.provider == .local, let progress = downloadingProgress(for: config.modelID) {
+                    pendingModelSession = PendingModelSession(
+                        id: id,
+                        recording: recording,
+                        config: config,
+                        lease: lease,
+                        method: insertion,
+                        restore: restore,
+                        target: insertionTarget,
+                        verify: verify,
+                        submit: submit
+                    )
+                    deepgram?.abort()
+                    deepgram = nil
+                    interimText = ""
+                    level = 0
+                    sessionID = nil
+                    savedSessionID = nil
+                    activeConfig = nil
+                    phase = .idle
+                    let problem = Problem(kind: .modelDownloading(progress: progress, model: config.modelID))
+                    show(overlayMode == .hidden ? .failure(problem.title) : .problem(problem))
+                    return
+                }
                 try await recognizeAndSave(recording, config: config, operation: id, saved: id,
                                            insert: true, method: insertion, restore: restore, target: insertionTarget, verify: verify,
                                            submit: submit)
@@ -877,8 +1002,15 @@ final class AppState: ObservableObject {
             } catch {
                 guard sessionID == id, !Task.isCancelled else { return }
                 var message = error.localizedDescription
-                if error is SpeechRecognitionFailure, let hint = Self.inputHint(lastUsedInput) { message += " " + hint }
-                fail(message, code: DictationLibrary.failureCode(error, inserting: phase == .inserting))
+                var problem: Problem?
+                if let speech = error as? SpeechRecognitionFailure {
+                    if let hint = Self.inputHint(lastUsedInput) { message += " " + hint }
+                    let micName = lastUsedInput?.displayName ?? audioDevices.currentInput?.displayName ?? String(localized: "Default microphone")
+                    problem = .init(kind: .noSpeech(microphone: micName, quiet: speech == .lowSignal))
+                } else if case TranscriptionError.modelMissing(let missingID) = error {
+                    problem = .init(kind: .modelMissing(model: missingID))
+                }
+                fail(message, code: DictationLibrary.failureCode(error, inserting: phase == .inserting), problem: problem)
             }
             guard sessionID == id else { return }
             deepgram?.abort()
@@ -1310,7 +1442,73 @@ final class AppState: ObservableObject {
         fail(reason.message + " " + String(localized: "Available audio is in Dictations. Use Recognize Again to recover it."), code: reason.code, interrupted: true)
     }
 
-    private func fail(_ message: String, code: String = "recognition", interrupted: Bool = false) {
+    func handleModelDownloadEnded(modelID: String, completed: Bool) {
+        if simulatedDownloadingModel?.id == modelID {
+            simulatedDownloadingModel = nil
+        }
+        guard let pending = pendingModelSession, pending.config.modelID == modelID else { return }
+        pendingModelSession = nil
+        guard completed else {
+            dismissHUD()
+            Task { await dictations.finish(pending.id, insertionRequested: false, lease: pending.lease) }
+            return
+        }
+        guard phase == .idle, !isShuttingDown else { return }
+        let operation = UUID()
+        sessionID = operation
+        savedSessionID = pending.id
+        recoveryLease = pending.lease
+        activeConfig = pending.config
+        phase = .transcribing
+        hudWork?.cancel()
+        hudResult = .none
+        finishWork = Task { [self] in
+            do {
+                try await recognizeAndSave(
+                    pending.recording,
+                    config: pending.config,
+                    operation: operation,
+                    saved: pending.id,
+                    insert: true,
+                    method: pending.method,
+                    restore: pending.restore,
+                    target: pending.target,
+                    verify: pending.verify,
+                    submit: pending.submit
+                )
+            } catch is CancellationError {
+                guard sessionID == operation else { return }
+                cancelDictation()
+            } catch {
+                guard sessionID == operation, !Task.isCancelled else { return }
+                fail(error.localizedDescription, code: DictationLibrary.failureCode(error, inserting: phase == .inserting))
+            }
+            guard sessionID == operation else { return }
+            sessionID = nil
+            savedSessionID = nil
+            activeConfig = nil
+            recoveryLease = nil
+            phase = .idle
+        }
+    }
+
+    func openSettings(tab: SettingsTab) {
+        settingsTab = tab
+        dismissHUD()
+        if systemIntegration {
+            (NSApp.delegate as? AppDelegate)?.showSettingsWindow()
+        }
+    }
+
+    func downloadMissingModelFromHUD(_ modelID: String) {
+        dismissHUD()
+        if let model = ModelStore.shared.catalog.first(where: { $0.id == modelID }) {
+            ModelStore.shared.download(model)
+        }
+        openSettings(tab: .recognition)
+    }
+
+    private func fail(_ message: String, code: String = "recognition", interrupted: Bool = false, problem: Problem? = nil) {
         pressAndHold.reset()
         insertionLease?.cancel(); insertionLease = nil; typingProgress = nil
         verificationLease?.cancel(); verificationLease = nil
@@ -1335,7 +1533,11 @@ final class AppState: ObservableObject {
         level = 0
         interimText = ""
         phase = .idle
-        transient(message, isError: true)
+        if let problem {
+            show(overlayMode == .hidden ? .failure(message) : .problem(problem))
+        } else {
+            transient(message, isError: true)
+        }
     }
 
     private func transient(_ message: String, isError: Bool = false) {
