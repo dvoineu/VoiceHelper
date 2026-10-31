@@ -58,7 +58,7 @@ struct ModelRecommendation: Equatable {
 
     static func make(for hardware: MacHardware, language: String) -> ModelRecommendation {
         let english = language == "en"
-        let mac = "\(hardware.chipName), \(hardware.memoryGB) GB"
+        let mac = String(localized: "\(hardware.chipName), \(hardware.memoryGB) GB")
         guard hardware.isAppleSilicon else {
             return .init(
                 modelID: "base",

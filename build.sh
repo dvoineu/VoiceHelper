@@ -64,6 +64,9 @@ if [[ "${VAD_SHA%% *}" != 2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6
   exit 1
 fi
 cp -R Sources/VoiceHelper/Resources/SpeechDetection "$APP/Contents/Resources/SpeechDetection"
+for catalog in Sources/VoiceHelper/Resources/*.xcstrings; do
+  xcrun xcstringstool compile "$catalog" --output-directory "$APP/Contents/Resources"
+done
 plutil -lint "$APP/Contents/Info.plist"
 
 print '==> [4/4] sign, verify, and replace'

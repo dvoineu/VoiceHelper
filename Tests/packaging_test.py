@@ -18,6 +18,8 @@ class PackagingTests(unittest.TestCase):
         for name in ["build.sh", "whisper-revision.txt", "Scripts/sign-app.sh", "Resources/Info.plist", "Resources/AppIcon.icns"]:
             shutil.copy2(ROOT / name, self.root / name)
         shutil.copytree(ROOT / "Sources/VoiceHelper/Resources/SpeechDetection", self.root / "Sources/VoiceHelper/Resources/SpeechDetection")
+        for catalog in (ROOT / "Sources/VoiceHelper/Resources").glob("*.xcstrings"):
+            shutil.copy2(catalog, self.root / "Sources/VoiceHelper/Resources" / catalog.name)
         (self.root / "fake-bin/VoiceHelper").write_text("new fixture")
         self.command("cmake", "exit 0")
         revision = (ROOT / "whisper-revision.txt").read_text().strip()
@@ -72,6 +74,10 @@ class PackagingTests(unittest.TestCase):
         self.assertEqual((app / "Contents/Resources/SpeechDetection/silero-v6.2.0.bin").read_bytes(),
                          (ROOT / "Sources/VoiceHelper/Resources/SpeechDetection/silero-v6.2.0.bin").read_bytes())
         self.assertTrue((app / "Contents/Resources/SpeechDetection/LICENSE").exists())
+        self.assertTrue((app / "Contents/Resources/en.lproj/Localizable.strings").exists())
+        self.assertTrue((app / "Contents/Resources/ru.lproj/Localizable.strings").exists())
+        self.assertTrue((app / "Contents/Resources/ru.lproj/Localizable.stringsdict").exists())
+        self.assertTrue((app / "Contents/Resources/ru.lproj/InfoPlist.strings").exists())
         backups = list((self.root / "build/backups").glob("*.app"))
         self.assertEqual(len(backups), 1)
         self.assertEqual((backups[0] / "original").read_text(), "previous fixture")

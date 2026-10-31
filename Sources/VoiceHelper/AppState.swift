@@ -43,6 +43,7 @@ enum InterfaceLanguage: String, CaseIterable, Identifiable, Sendable {
             defaults.set(language.rawValue, forKey: "interfaceLanguage")
             defaults.set([language.rawValue], forKey: "AppleLanguages")
         }
+        defaults.synchronize()
     }
 }
 
@@ -55,16 +56,16 @@ enum STTProvider: String, CaseIterable, Identifiable, Codable, Sendable {
 
     var label: String {
         switch self {
-        case .local: return "Local Whisper"
-        case .openai: return "OpenAI-compatible API"
-        case .deepgram: return "Deepgram (streaming)"
+        case .local: return String(localized: "Local Whisper")
+        case .openai: return String(localized: "OpenAI-compatible API")
+        case .deepgram: return String(localized: "Deepgram (streaming)")
         }
     }
 
     var shortLabel: String {
         switch self {
-        case .local: return "Local Whisper"
-        case .openai: return "OpenAI API"
+        case .local: return String(localized: "Local Whisper")
+        case .openai: return String(localized: "OpenAI API")
         case .deepgram: return "Deepgram"
         }
     }
@@ -182,23 +183,25 @@ struct LanguageChoice: Identifiable, Hashable {
     let name: String
     var id: String { code }
 
-    static let all: [LanguageChoice] = [
-        .init(code: "auto", name: "Auto-detect"),
-        .init(code: "ru", name: "Russian"),
-        .init(code: "en", name: "English"),
-        .init(code: "uk", name: "Ukrainian"),
-        .init(code: "de", name: "German"),
-        .init(code: "fr", name: "French"),
-        .init(code: "es", name: "Spanish"),
-        .init(code: "it", name: "Italian"),
-        .init(code: "pt", name: "Portuguese"),
-        .init(code: "pl", name: "Polish"),
-        .init(code: "tr", name: "Turkish"),
-        .init(code: "zh", name: "Chinese"),
-        .init(code: "ja", name: "Japanese"),
-        .init(code: "ko", name: "Korean"),
-        .init(code: "ar", name: "Arabic"),
-    ]
+    static var all: [LanguageChoice] {
+        [
+            .init(code: "auto", name: String(localized: "Auto-detect")),
+            .init(code: "ru", name: String(localized: "Russian")),
+            .init(code: "en", name: String(localized: "English")),
+            .init(code: "uk", name: String(localized: "Ukrainian")),
+            .init(code: "de", name: String(localized: "German")),
+            .init(code: "fr", name: String(localized: "French")),
+            .init(code: "es", name: String(localized: "Spanish")),
+            .init(code: "it", name: String(localized: "Italian")),
+            .init(code: "pt", name: String(localized: "Portuguese")),
+            .init(code: "pl", name: String(localized: "Polish")),
+            .init(code: "tr", name: String(localized: "Turkish")),
+            .init(code: "zh", name: String(localized: "Chinese")),
+            .init(code: "ja", name: String(localized: "Japanese")),
+            .init(code: "ko", name: String(localized: "Korean")),
+            .init(code: "ar", name: String(localized: "Arabic")),
+        ]
+    }
 }
 
 @MainActor
@@ -888,7 +891,7 @@ final class AppState: ObservableObject {
                 log("microphone access: \(micGranted ? "granted" : "denied")")
                 guard micGranted else {
                     fail(
-                        "Microphone access is denied. Enable it in System Settings → Privacy → Microphone.",
+                        String(localized: "Microphone access is denied. Enable it in System Settings → Privacy → Microphone."),
                         problem: .init(kind: .microphoneDenied)
                     )
                     return
@@ -899,7 +902,7 @@ final class AppState: ObservableObject {
                         log("model ready: \(modelPath)")
                     } else if downloadingProgress(for: selectedModel) == nil {
                         fail(
-                            "Whisper model is not downloaded yet — open Settings → Recognition.",
+                            String(localized: "Whisper model is not downloaded yet — open Settings → Recognition."),
                             problem: .init(kind: .modelMissing(model: selectedModel))
                         )
                         return

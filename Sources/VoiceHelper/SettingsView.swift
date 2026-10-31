@@ -557,7 +557,7 @@ private struct RecognitionTab: View {
                                             StatusBadge(String(localized: "Recommended for your Mac"), tone: .accent)
                                         }
                                     }
-                                    SettingCaption("\(row.model.summary) · \(row.model.sizeMB) MB")
+                                    SettingCaption(String(localized: "\(row.model.summary) · \(row.model.sizeMB) MB"))
                                     if row.model.id == recommendedID {
                                         SettingCaption(recommendation.reason)
                                     }

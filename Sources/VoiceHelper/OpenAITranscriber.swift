@@ -20,7 +20,7 @@ enum OpenAITranscriber {
                            deadlines: NetworkDeadlines = .init()) async throws -> String {
         try Task.checkCancellation()
         guard !recording.samples.isEmpty else { throw TranscriptionError.emptyAudio }
-        guard !config.apiKey.isEmpty else { throw TranscriptionError.missingAPIKey("the transcription API") }
+        guard !config.apiKey.isEmpty else { throw TranscriptionError.missingAPIKey(String(localized: "the transcription API")) }
 
         var base = config.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
         while base.hasSuffix("/") { base.removeLast() }

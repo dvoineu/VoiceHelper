@@ -277,7 +277,7 @@ struct HUDView: View {
                 capsule { ThinkingDots() } label: {
                     TimelineView(.periodic(from: state.phaseChangedAt, by: 1)) { context in
                         HStack(spacing: 6) {
-                            Text("Recognizing…")
+                            Text(String(localized: "Recognizing…"))
                             if context.date.timeIntervalSince(state.phaseChangedAt) >= 3 {
                                 Text(state.activeEngineLabel).foregroundColor(.secondary).lineLimit(1)
                             }
@@ -286,7 +286,7 @@ struct HUDView: View {
                     }
                 }
             case .inserting:
-                capsule { ProgressView().controlSize(.small) } label: { Text("Inserting text…") }
+                capsule { ProgressView().controlSize(.small) } label: { Text(String(localized: "Inserting text…")) }
             case .idle:
                 EmptyView()
             }
@@ -328,10 +328,10 @@ struct HUDView: View {
                     .stroke(Color.secondary, style: StrokeStyle(lineWidth: 2, lineCap: .round))
                     .rotationEffect(.degrees(-90))
                     .frame(width: 12, height: 12)
-                    .accessibilityLabel(Text("Stopping after the pause"))
+                    .accessibilityLabel(Text(String(localized: "Stopping after the pause")))
             }
             if state.submitArmed {
-                Text("↩ send").font(.system(size: 11, weight: .medium)).foregroundColor(.secondary)
+                Text(String(localized: "↩ send")).font(.system(size: 11, weight: .medium)).foregroundColor(.secondary)
             }
             if interaction.hovering {
                 HUDButton(systemImage: "stop.fill", label: String(localized: "Stop and insert")) { state.finishDictation() }
@@ -339,7 +339,7 @@ struct HUDView: View {
             }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(Text("Recording"))
+        .accessibilityLabel(Text(String(localized: "Recording")))
     }
 
     private var liveTextCard: some View {
@@ -360,7 +360,7 @@ struct HUDView: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(message).font(.system(size: 12, weight: .semibold)).lineLimit(3)
                     .fixedSize(horizontal: false, vertical: true)
-                Text("Press esc to close").font(.system(size: 11)).foregroundColor(.secondary)
+                Text(String(localized: "Press esc to close")).font(.system(size: 11)).foregroundColor(.secondary)
             }
             Spacer(minLength: 0)
             HUDButton(systemImage: "xmark", label: String(localized: "Close")) { state.dismissHUD() }
