@@ -241,7 +241,7 @@ struct HUDView: View {
         case .copied:
             capsule { Image(systemName: "doc.on.doc").foregroundColor(.secondary) } label: { Text("Copied") }
         case .inserted:
-            capsule { Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundColor(.green) } label: {
+            capsule { Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundStyle(Tone.success.color) } label: {
                 Text(state.hudMessage)
             }
         case .notice(let message):
@@ -258,7 +258,7 @@ struct HUDView: View {
                             if context.date.timeIntervalSince(state.phaseChangedAt) >= 3 {
                                 Text(state.activeEngineLabel).foregroundColor(.secondary).lineLimit(1)
                             }
-                            KeyHint("esc")
+                            KeyCap("esc")
                         }
                     }
                 }
@@ -323,7 +323,7 @@ struct HUDView: View {
 
     private func failureCard(_ message: String) -> some View {
         HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "exclamationmark.circle.fill").foregroundColor(.red)
+            Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Tone.failure.color)
             VStack(alignment: .leading, spacing: 3) {
                 Text(message).font(.system(size: 12, weight: .semibold)).lineLimit(3)
                     .fixedSize(horizontal: false, vertical: true)
@@ -338,10 +338,10 @@ struct HUDView: View {
     private func actionCard(_ action: AppState.NeedsAction) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 8) {
-                Image(systemName: "exclamationmark.triangle.fill").foregroundColor(.orange)
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Tone.attention.color)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(action.title).font(.system(size: 12, weight: .semibold))
-                    Text(action.detail).font(.system(size: 11)).foregroundColor(.orange)
+                    Text(action.detail).font(.system(size: 11)).foregroundStyle(Tone.attention.color)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
@@ -354,7 +354,7 @@ struct HUDView: View {
                 .truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let warning = action.warning {
-                Text(warning).font(.system(size: 11)).foregroundColor(.orange)
+                Text(warning).font(.system(size: 11)).foregroundStyle(Tone.attention.color)
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack(spacing: 8) {
@@ -385,18 +385,6 @@ struct HUDView: View {
     }
 }
 
-private struct KeyHint: View {
-    let key: String
-    init(_ key: String) { self.key = key }
-    var body: some View {
-        Text(key)
-            .font(.system(size: 10, weight: .medium, design: .monospaced))
-            .foregroundColor(.secondary)
-            .padding(.horizontal, 4).padding(.vertical, 1)
-            .background(RoundedRectangle(cornerRadius: 4).stroke(Color.secondary.opacity(0.4)))
-    }
-}
-
 struct HUDButton: View {
     let systemImage: String
     let label: String
@@ -416,7 +404,7 @@ struct HUDButton: View {
 private struct RecordingDot: View {
     @State private var pulse = false
     var body: some View {
-        Circle().fill(Color.red).frame(width: 8, height: 8)
+        Circle().fill(Tone.recording.color).frame(width: 8, height: 8)
             .opacity(pulse ? 0.45 : 1)
             .onAppear {
                 guard !HUDPanel.reduceMotion else { return }

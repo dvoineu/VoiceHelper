@@ -18,8 +18,8 @@ struct DictationsTab: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             header
-            if let error = library.error { Text(error).font(.caption).foregroundColor(.red) }
-            if let warning = library.warning { Text(warning).font(.caption).foregroundColor(.orange) }
+            if let error = library.error { Text(error).font(.caption).foregroundStyle(Tone.failure.color) }
+            if let warning = library.warning { Text(warning).font(.caption).foregroundStyle(Tone.attention.color) }
             if let notice = library.notice { Text(notice).font(.caption).foregroundColor(.secondary) }
             if library.records.isEmpty {
                 emptyState
@@ -162,19 +162,19 @@ struct DictationsTab: View {
             }
             Text("\(record.config.provider.shortLabel) · \(record.config.model) · \(record.config.language)").font(.caption).foregroundColor(.secondary).textSelection(.enabled)
             if let endpoint = record.config.endpoint { Text(endpoint).font(.caption).foregroundColor(.secondary).textSelection(.enabled) }
-            if record.isPartial { Text("Only the last confirmed portion of the audio is available.").font(.caption).foregroundColor(.orange) }
+            if record.isPartial { Text("Only the last confirmed portion of the audio is available.").font(.caption).foregroundStyle(Tone.attention.color) }
             if let code = record.failureCode, let speech = SpeechRecognitionFailure(code: code) {
-                Text(speech.localizedDescription).font(.caption).foregroundColor(.orange)
+                Text(speech.localizedDescription).font(.caption).foregroundStyle(Tone.attention.color)
                 Text(speech.recoveryHint).font(.caption).foregroundColor(.secondary)
                 Button("Check Microphone") { state.settingsTab = .recognition }
             }
             if record.failureCode == "speech-review" {
-                Text(SpeechRecognition.reviewMessage).font(.caption).foregroundColor(.orange)
+                Text(SpeechRecognition.reviewMessage).font(.caption).foregroundStyle(Tone.attention.color)
                 Button("Check Microphone") { state.settingsTab = .recognition }
             }
             if let code = record.failureCode,
                code.hasPrefix("audio-"), let reason = AudioInterruption(rawValue: String(code.dropFirst(6))) {
-                Text(reason.message).font(.caption).foregroundColor(.orange)
+                Text(reason.message).font(.caption).foregroundStyle(Tone.attention.color)
                 Text("Recorded audio: \(record.duration, specifier: "%.1f") seconds. Use Recognize Again to recover the available portion.")
                     .font(.caption).foregroundColor(.secondary)
             }
@@ -216,25 +216,6 @@ private struct HistoryRow: View {
         if let app = record.targetApp?.name { parts.append(app) }
         if let text = record.bestText { parts.append(String(localized: "\(AppState.wordCount(text)) words")) }
         return parts.joined(separator: " · ")
-    }
-}
-
-private struct StatusBadge: View {
-    let status: SavedDictation.HistoryStatus
-    var body: some View {
-        Text(status.title)
-            .font(.caption2.weight(.medium))
-            .foregroundColor(color)
-            .padding(.horizontal, 6).padding(.vertical, 2)
-            .background(Capsule().fill(color.opacity(0.12)))
-    }
-    private var color: Color {
-        switch status {
-        case .inserted: return .green
-        case .notInserted: return .orange
-        case .interrupted, .failed: return .red
-        case .unconfirmed, .inProgress, .ready: return .secondary
-        }
     }
 }
 

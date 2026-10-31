@@ -61,7 +61,7 @@ extension AppState.SettingsTab {
         case .general: return .gray
         case .recognition: return .purple
         case .insertion: return .blue
-        case .history: return .orange
+        case .history: return Tone.attention.color
         case .shortcuts: return .pink
         }
     }
@@ -90,13 +90,13 @@ private struct PermissionBanner: View {
         Group {
             if !micGranted || !axGranted {
                 HStack(spacing: 10) {
-                    Image(systemName: "exclamationmark.triangle.fill").foregroundColor(.orange)
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Tone.attention.color)
                     Text(message).font(.callout).fixedSize(horizontal: false, vertical: true)
                     Spacer()
                     Button("Allow…") { allow() }
                 }
                 .padding(10)
-                .background(Color.orange.opacity(0.12))
+                .background(Tone.attention.fill)
             }
         }
         .onReceive(timer) { _ in refresh() }
@@ -127,15 +127,6 @@ private struct PermissionBanner: View {
             Permissions.promptForAccessibility()
             Permissions.openSystemSettings(.accessibility)
         }
-    }
-}
-
-/// One line under a setting; details live in the README.
-private struct Caption: View {
-    let text: String
-    init(_ text: String) { self.text = text }
-    var body: some View {
-        Text(text).font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -195,7 +186,7 @@ private struct PermissionStatusSection: View {
     private func row(title: String, subtitle: String, granted: Bool, action: @escaping () -> Void) -> some View {
         HStack {
             Image(systemName: granted ? "checkmark.circle.fill" : "exclamationmark.circle")
-                .foregroundColor(granted ? .green : .orange)
+                .foregroundStyle((granted ? Tone.success : Tone.attention).color)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                 Text(subtitle).font(.caption).foregroundColor(.secondary)
@@ -219,26 +210,26 @@ private struct InsertionTab: View {
                         Text(method.label).tag(method)
                     }
                 }
-                Caption(String(localized: "Pasting is fastest and works in most apps."))
+                SettingCaption(String(localized: "Pasting is fastest and works in most apps."))
                 Picker("Reliability", selection: $state.insertionReliability) {
                     ForEach(InsertionReliability.allCases) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented)
-                Caption(state.insertionReliability.summary)
+                SettingCaption(state.insertionReliability.summary)
                 Toggle("\(SubmitKey.symbol(stoppingWith: state.toggleHotkey)) when stopping sends the message", isOn: $state.submitWithModifier)
-                Caption(String(localized: "Hold it while you stop dictation to press Return after the text is inserted."))
+                SettingCaption(String(localized: "Hold it while you stop dictation to press Return after the text is inserted."))
                 Toggle("Voice commands", isOn: $state.voiceCommandsEnabled)
                 ForEach(VoiceCommands.all) { command in
-                    Caption(command.phrases.map { "«\($0)»" }.joined(separator: ", ") + " — " + command.title)
+                    SettingCaption(command.phrases.map { "«\($0)»" }.joined(separator: ", ") + " — " + command.title)
                 }
                 Toggle("Restore my clipboard", isOn: $state.restoreClipboard)
-                Caption(String(localized: "Your previous clipboard comes back after pasting."))
+                SettingCaption(String(localized: "Your previous clipboard comes back after pasting."))
             }
             Section {
                 Picker("Dictation window", selection: $state.overlayMode) {
                     ForEach(OverlayMode.allCases) { Text($0.label).tag($0) }
                 }
-                Caption(String(localized: "Where the recording overlay appears."))
+                SettingCaption(String(localized: "Where the recording overlay appears."))
             }
         }
         .formStyle(.grouped)
@@ -305,7 +296,7 @@ private struct RecognitionTab: View {
                                 }
                                 .font(.caption2)
                                 if let error = row.error {
-                                    Text(error).font(.caption).foregroundColor(.red).fixedSize(horizontal: false, vertical: true)
+                                    Text(error).font(.caption).foregroundStyle(Tone.failure.color).fixedSize(horizontal: false, vertical: true)
                                 }
                             }
                         }
@@ -354,7 +345,7 @@ private struct RecognitionTab: View {
         Section {
             TextField("Base URL", text: $state.openAIBaseURL)
             SecureField("API key", text: $state.openAIKey)
-            if let error = state.openAIKeyError { Text(error).font(.caption).foregroundColor(.red) }
+            if let error = state.openAIKeyError { Text(error).font(.caption).foregroundStyle(Tone.failure.color) }
             TextField("Model", text: $state.openAIModel)
         } footer: {
             Text("Any OpenAI-compatible endpoint (OpenAI, Groq, OpenRouter, local server): POST {base}/audio/transcriptions. Keys are stored in the macOS Keychain.")
@@ -366,7 +357,7 @@ private struct RecognitionTab: View {
     private var deepgramSection: some View {
         Section {
             SecureField("API key", text: $state.deepgramKey)
-            if let error = state.deepgramKeyError { Text(error).font(.caption).foregroundColor(.red) }
+            if let error = state.deepgramKeyError { Text(error).font(.caption).foregroundStyle(Tone.failure.color) }
             TextField("Model", text: $state.deepgramModel)
         } footer: {
             Text("Streams audio live to Deepgram (nova-3 by default), so the transcript appears word by word while you speak.")
@@ -395,13 +386,13 @@ private struct MicrophoneSection: View {
                 if devices.autoSubstituted {
                     Text("The system input is a virtual device, so Auto uses this microphone instead.").font(.caption).foregroundColor(.secondary)
                 } else if input.isVirtual {
-                    Text("Virtual devices often record silence. Choose a physical microphone if recognition comes back empty.").font(.caption).foregroundColor(.orange)
+                    Text("Virtual devices often record silence. Choose a physical microphone if recognition comes back empty.").font(.caption).foregroundStyle(Tone.attention.color)
                 }
             } else {
                 Text("The selected microphone is unavailable. Choose an available microphone.")
-                    .font(.caption).foregroundColor(.orange)
+                    .font(.caption).foregroundStyle(Tone.attention.color)
             }
-            if let error = devices.error { Text(error).font(.caption).foregroundColor(.red) }
+            if let error = devices.error { Text(error).font(.caption).foregroundStyle(Tone.failure.color) }
             HStack {
                 Button(state.isTestingMicrophone ? "Stop Test" : "Test Microphone") {
                     if state.isTestingMicrophone { state.stopMicrophoneTest() }
@@ -447,7 +438,7 @@ private struct ShortcutsTab: View {
                 Picker("Stop after a pause", selection: $state.autoStopDelay) {
                     ForEach(AutoStopDelay.allCases) { Text($0.title).tag($0) }
                 }
-                Caption(String(localized: "Ends a recording you started with a tap once you stop speaking. Ignored while you hold the key."))
+                SettingCaption(String(localized: "Ends a recording you started with a tap once you stop speaking. Ignored while you hold the key."))
                 if state.hotkeyMode == .separateKeys {
                     HotkeyRow(
                         title: "Push to talk",
@@ -464,7 +455,7 @@ private struct ShortcutsTab: View {
                 )
                 if state.pasteLastHotkeyNeedsChoice {
                     Text("⌥⇧V is already used by another VoiceHelper shortcut. Choose a shortcut for Paste last dictation.")
-                        .font(.caption).foregroundColor(.orange)
+                        .font(.caption).foregroundStyle(Tone.attention.color)
                 }
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
@@ -474,15 +465,11 @@ private struct ShortcutsTab: View {
                             .foregroundColor(.secondary)
                     }
                     Spacer()
-                    Text("esc")
-                        .font(.system(.body, design: .monospaced))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.15)))
+                    KeyCap("esc")
                 }
             } footer: {
                 if let error = state.shortcutError {
-                    Text(error).foregroundColor(.red)
+                    Text(error).foregroundStyle(Tone.failure.color)
                 }
                 Text("Shortcuts work system-wide and do not steal focus from the frontmost app.")
                     .font(.caption)
