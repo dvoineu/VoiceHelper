@@ -17,19 +17,19 @@ final class TargetRecoveryTests: XCTestCase {
         // the system-wide flag; Antigravity's own field is still deliverable.
         let policy = TargetRecovery.secureInputPolicy(.otherApp)
         XCTAssertFalse(policy.refuse)
-        XCTAssertTrue(policy.allowInference)
+        XCTAssertFalse(policy.requireCompleteTree)
     }
 
-    func testSecureInputHeldByTargetAllowsOnlyItsReportedFocusedField() {
+    func testSecureInputHeldByTargetDefersToItsAccessibilityTree() {
+        // Antigravity keeps secure input on while its chat field is focused:
+        // insertion proceeds unless the tree shows a focused password field.
         let policy = TargetRecovery.secureInputPolicy(.targetApp)
         XCTAssertFalse(policy.refuse)
-        XCTAssertFalse(policy.allowInference)
+        XCTAssertTrue(policy.requireCompleteTree)
     }
 
     func testSecureInputWithUnknownOwnerStillRefuses() {
-        let policy = TargetRecovery.secureInputPolicy(.unknown)
-        XCTAssertTrue(policy.refuse)
-        XCTAssertFalse(policy.allowInference)
+        XCTAssertTrue(TargetRecovery.secureInputPolicy(.unknown).refuse)
         XCTAssertFalse(TargetRecovery.secureInputPolicy(.off).refuse)
     }
 
