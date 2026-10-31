@@ -61,19 +61,48 @@ final class SettingsKitTests: XCTestCase {
 
     @MainActor
     func testRecommendedModelAndOrderingFollowLanguage() {
-        XCTAssertEqual(ModelStore.LocalModel.recommended(for: "en"), "base")
-        XCTAssertEqual(ModelStore.LocalModel.recommended(for: "ru"), "small")
-        XCTAssertEqual(ModelStore.LocalModel.recommended(for: "auto"), "small")
+        let air = MacHardware(chipName: "Apple M1", isAppleSilicon: true, memoryGB: 8)
+        XCTAssertEqual(ModelStore.LocalModel.recommended(for: "en", hardware: air), "base")
+        XCTAssertEqual(ModelStore.LocalModel.recommended(for: "ru", hardware: air), "small")
+        XCTAssertEqual(ModelStore.LocalModel.recommended(for: "auto", hardware: air), "small")
 
         let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("voicehelper-models-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: tempDir) }
         let store = ModelStore(directory: tempDir)
 
-        let ruOrder = store.orderedRows(for: "ru").map(\.id)
+        let ruOrder = store.orderedRows(for: "ru", hardware: air).map(\.id)
         XCTAssertEqual(ruOrder, ["small", "large-v3-turbo", "medium", "base", "tiny"])
 
-        let enOrder = store.orderedRows(for: "en").map(\.id)
+        let enOrder = store.orderedRows(for: "en", hardware: air).map(\.id)
         XCTAssertEqual(enOrder, ["base", "large-v3-turbo", "medium", "small", "tiny"])
+
+        let pro = MacHardware(chipName: "Apple M3 Pro", isAppleSilicon: true, memoryGB: 18)
+        XCTAssertEqual(store.orderedRows(for: "ru", hardware: pro).first?.id, "large-v3-turbo")
+    }
+
+    func testRecommendationFollowsChipAndMemory() {
+        func pick(_ silicon: Bool, _ gb: Int, _ lang: String) -> String {
+            ModelRecommendation.make(for: MacHardware(chipName: "X", isAppleSilicon: silicon, memoryGB: gb), language: lang).modelID
+        }
+        // Apple Silicon with 16 GB or more: most accurate model, any language.
+        XCTAssertEqual(pick(true, 16, "ru"), "large-v3-turbo")
+        XCTAssertEqual(pick(true, 64, "en"), "large-v3-turbo")
+        // Apple Silicon under 16 GB: small, or base for English.
+        XCTAssertEqual(pick(true, 8, "ru"), "small")
+        XCTAssertEqual(pick(true, 8, "auto"), "small")
+        XCTAssertEqual(pick(true, 8, "en"), "base")
+        // Intel: light model regardless of memory, reason mentions cloud.
+        XCTAssertEqual(pick(false, 32, "ru"), "base")
+        let intel = ModelRecommendation.make(for: MacHardware(chipName: "Intel Core i7", isAppleSilicon: false, memoryGB: 16), language: "ru")
+        XCTAssertTrue(intel.reason.contains("Intel Core i7, 16 GB"))
+        XCTAssertTrue(intel.reason.contains("Cloud"))
+    }
+
+    func testChipDisplayName() {
+        XCTAssertEqual(MacHardware.displayName(brand: "Apple M2 Pro", isAppleSilicon: true), "Apple M2 Pro")
+        XCTAssertEqual(MacHardware.displayName(brand: "", isAppleSilicon: true), "Apple Silicon")
+        XCTAssertEqual(MacHardware.displayName(brand: "Intel(R) Core(TM) i7-8850H CPU @ 2.60GHz", isAppleSilicon: false), "Intel Core i7")
+        XCTAssertEqual(MacHardware.displayName(brand: "Intel(R) Xeon(R) W-3245", isAppleSilicon: false), "Intel")
     }
 
     func testProbeSendsKeyOnlyToCompleteAddresses() {
