@@ -159,7 +159,7 @@ const WORKBENCH_TARGETS = {
         },
         {
           label: 'Статус по нотаризации Apple DMG',
-          spoken: 'Developer ID подпись и notarization прошли успешно, SHA256SUMS проверен на чистом профиле.',
+          spoken: 'Developer ID подпись и notarization прошли успешно. Контрольные суммы SHA-256 опубликованы вместе с архивами.',
           words: 12,
         },
         {
@@ -177,7 +177,7 @@ const WORKBENCH_TARGETS = {
         },
         {
           label: 'Apple notarization DMG status update',
-          spoken: 'Developer ID signature and Apple notarization passed; SHA256SUMS verified on a clean profile.',
+          spoken: 'Developer ID signature and Apple notarization passed; SHA-256 checksums are published alongside the downloads.',
           words: 13,
         },
         {
@@ -308,7 +308,6 @@ class VoiceHelperApp {
     this.bindEngines();
     this.bindModelRecommender();
     this.bindStorageInspector();
-    this.bindDownloadActions();
     this.bindGlobalShortcuts();
     this.bindScrollTracking();
     this.startAudioSimulationLoop();
@@ -904,22 +903,6 @@ class VoiceHelperApp {
     const modeObj = STORAGE_MODES[this.storageMode] || STORAGE_MODES.off;
     readout.textContent = modeObj[this.lang] || modeObj.ru;
     readout.style.whiteSpace = 'pre-line';
-  }
-
-  bindDownloadActions() {
-    const copyCmdBtn = document.getElementById('copy-build-cmd-btn');
-    if (copyCmdBtn) {
-      copyCmdBtn.addEventListener('click', () => {
-        const cmd = 'git clone https://github.com/dvoineu/VoiceHelper.git && cd VoiceHelper && ./build.sh';
-        if (navigator.clipboard) {
-          navigator.clipboard.writeText(cmd).catch(() => {});
-        }
-        copyCmdBtn.textContent = I18N[this.lang].dlCopiedCmdBtn;
-        setTimeout(() => {
-          copyCmdBtn.textContent = I18N[this.lang].dlCopyCmdBtn;
-        }, 2000);
-      });
-    }
   }
 
   bindGlobalShortcuts() {

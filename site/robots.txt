@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://voicehelper.dev/sitemap.xml
+Sitemap: https://dvoineu.github.io/VoiceHelper-downloads/sitemap.xml

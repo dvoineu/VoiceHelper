@@ -4,6 +4,16 @@
 Приложение **VoiceHelper** с иконкой и названием в строке меню: нажали хоткей → говорите → текст вставляется в активное поле (терминал,
 редактор, браузер, мессенджер — куда бы ни был направлен фокус).
 
+## Скачать приложение
+
+[Сайт VoiceHelper](https://dvoineu.github.io/VoiceHelper-downloads/) ·
+[DMG / ZIP и история версий](https://github.com/dvoineu/VoiceHelper-downloads/releases)
+
+Готовая версия 1.1 (3): Apple Silicon (arm64), macOS 13+. Приложение подписано
+Developer ID и прошло нотарификацию Apple. Сайт и установочные файлы размещены
+в отдельном публичном репозитории; исходники приложения остаются приватными.
+Процесс обновления сайта и ссылок описан в [docs/github-pages.md](docs/github-pages.md).
+
 ## Разработка
 
 [Репозиторий](https://github.com/dvoineu/VoiceHelper) ·

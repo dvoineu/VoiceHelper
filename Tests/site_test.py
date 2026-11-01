@@ -3,9 +3,13 @@ import unittest
 import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
 from pathlib import Path
+from urllib.parse import urljoin, urlparse
 
 ROOT = Path(__file__).resolve().parent.parent
 SITE_DIR = ROOT / "site"
+PUBLIC_SITE = "https://dvoineu.github.io/VoiceHelper-downloads/"
+PUBLIC_REPO = "https://github.com/dvoineu/VoiceHelper-downloads"
+RELEASE = PUBLIC_REPO + "/releases/download/v1.1-build.3/"
 
 
 class SemanticHTMLInspector(HTMLParser):
@@ -17,12 +21,18 @@ class SemanticHTMLInspector(HTMLParser):
         self.scroll_progress_attrs = None
         self.meta_tags = []
         self.link_tags = []
+        self.anchors = []
+        self.local_resources = []
         self.in_json_ld = False
         self.json_ld_blocks = []
         self._current_json_ld = []
 
     def handle_starttag(self, tag, attrs):
         attr_dict = dict(attrs)
+        if tag == "a":
+            self.anchors.append(attr_dict)
+        if attr_dict.get("src"):
+            self.local_resources.append(attr_dict["src"])
         if tag in {"h1", "h2", "h3", "h4", "h5", "h6"}:
             self.headings.append(int(tag[1]))
         elif tag == "img":
@@ -141,6 +151,57 @@ class VoiceHelperSiteTests(unittest.TestCase):
 
         tree = ET.fromstring((SITE_DIR / "sitemap.xml").read_text(encoding="utf-8"))
         self.assertTrue(tree.tag.endswith("urlset"))
+
+    def test_public_downloads_and_project_site_urls(self):
+        inspector = SemanticHTMLInspector()
+        html = (SITE_DIR / "index.html").read_text(encoding="utf-8")
+        inspector.feed(html)
+        buttons = {a.get("data-i18n"): a for a in inspector.anchors}
+        for key, filename in {
+            "dlBtnDmg": "VoiceHelper-1.1-3-arm64.dmg",
+            "dlBtnZip": "VoiceHelper-1.1-3-arm64.zip",
+            "dlInstall": "INSTALL.txt",
+            "dlChecksums": "SHA256SUMS",
+        }.items():
+            self.assertEqual(buttons[key]["href"], RELEASE + filename)
+        for anchor in inspector.anchors:
+            href = anchor.get("href", "")
+            if href.startswith("https://github.com/"):
+                self.assertTrue(href == PUBLIC_REPO or href.startswith(PUBLIC_REPO + "/"), href)
+        canonical = next(link["href"] for link in inspector.link_tags if link.get("rel") == "canonical")
+        self.assertEqual(canonical, PUBLIC_SITE)
+        for link in inspector.link_tags:
+            if link.get("rel") == "alternate":
+                self.assertTrue(link["href"].startswith(PUBLIC_SITE))
+        graph = json.loads(inspector.json_ld_blocks[0])["@graph"]
+        software = next(item for item in graph if item["@type"] == "SoftwareApplication")
+        self.assertEqual(software["downloadUrl"], buttons["dlBtnDmg"]["href"])
+        self.assertNotIn("codeRepository", software)
+        for meta in inspector.meta_tags:
+            if meta.get("property") in {"og:url", "og:image"} or meta.get("name") == "twitter:image":
+                self.assertTrue(meta["content"].startswith(PUBLIC_SITE))
+        sitemap = ET.fromstring((SITE_DIR / "sitemap.xml").read_text())
+        ns = {"s": "http://www.sitemaps.org/schemas/sitemap/0.9"}
+        self.assertEqual(sitemap.find("s:url/s:loc", ns).text, PUBLIC_SITE)
+        self.assertIn("Sitemap: " + PUBLIC_SITE + "sitemap.xml", (SITE_DIR / "robots.txt").read_text())
+        for path in [SITE_DIR / "index.html", *sorted((SITE_DIR / "js").glob("*.js"))]:
+            self.assertNotIn("git clone", path.read_text())
+            self.assertNotIn("voicehelper.dev", path.read_text())
+
+    def test_local_assets_resolve_under_pages_project_path(self):
+        inspector = SemanticHTMLInspector()
+        inspector.feed((SITE_DIR / "index.html").read_text())
+        resources = inspector.local_resources + [
+            link["href"] for link in inspector.link_tags
+            if link.get("rel") in {"stylesheet", "icon", "apple-touch-icon", "manifest"}
+        ]
+        manifest = json.loads((SITE_DIR / "site.webmanifest").read_text())
+        resources.extend(icon["src"] for icon in manifest["icons"])
+        for resource in resources:
+            resolved = urljoin(PUBLIC_SITE, resource)
+            self.assertTrue(resolved.startswith(PUBLIC_SITE), resolved)
+            relative = urlparse(resolved).path.removeprefix(urlparse(PUBLIC_SITE).path)
+            self.assertTrue((SITE_DIR / relative).is_file(), relative)
 
 
 if __name__ == "__main__":
