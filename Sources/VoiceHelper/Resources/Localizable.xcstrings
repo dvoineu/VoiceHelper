@@ -7220,6 +7220,518 @@
           }
         }
       }
+    },
+    "Accessibility access is needed.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accessibility access is needed."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нужен универсальный доступ."
+          }
+        }
+      }
+    },
+    "Allow Accessibility access so VoiceHelper can insert dictation into the focused text field.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow Accessibility access so VoiceHelper can insert dictation into the focused text field."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Разрешите универсальный доступ, чтобы VoiceHelper мог вставлять диктовку в активное текстовое поле."
+          }
+        }
+      }
+    },
+    "Allow Microphone…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow Microphone…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Разрешить микрофон…"
+          }
+        }
+      }
+    },
+    "Available disk space: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Available disk space: %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Свободно на диске: %@"
+          }
+        }
+      }
+    },
+    "Back": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Back"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Назад"
+          }
+        }
+      }
+    },
+    "Choose a downloaded model or check your API key before trying dictation.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a downloaded model or check your API key before trying dictation."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Перед пробной диктовкой выберите скачанную модель или проверьте API-ключ."
+          }
+        }
+      }
+    },
+    "Click the field below. Tap your dictation shortcut to start, speak a phrase, then tap it again to insert.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Click the field below. Tap your dictation shortcut to start, speak a phrase, then tap it again to insert."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нажмите на поле ниже. Нажмите клавиши диктовки, произнесите фразу и нажмите их ещё раз для вставки."
+          }
+        }
+      }
+    },
+    "Continue": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continue"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Продолжить"
+          }
+        }
+      }
+    },
+    "Dictation may need more setup. You can return from Settings → General.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dictation may need more setup. You can return from Settings → General."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Для диктовки может потребоваться настройка. Вернуться можно в «Настройки → Основное»."
+          }
+        }
+      }
+    },
+    "Dictation storage": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dictation storage"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Хранение диктовок"
+          }
+        }
+      }
+    },
+    "Done": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Done"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Готово"
+          }
+        }
+      }
+    },
+    "Enable VoiceHelper in System Settings → Privacy & Security → Accessibility. This window checks access automatically.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enable VoiceHelper in System Settings → Privacy & Security → Accessibility. This window checks access automatically."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Включите VoiceHelper в «Системные настройки → Конфиденциальность и безопасность → Универсальный доступ». Это окно проверяет доступ автоматически."
+          }
+        }
+      }
+    },
+    "First, allow microphone access and check that your voice reaches the green zone.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "First, allow microphone access and check that your voice reaches the green zone."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сначала разрешите доступ к микрофону и проверьте, что ваш голос достигает зелёной зоны."
+          }
+        }
+      }
+    },
+    "If access is denied or restricted, allow VoiceHelper in System Settings → Privacy & Security → Microphone.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "If access is denied or restricted, allow VoiceHelper in System Settings → Privacy & Security → Microphone."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Если доступ запрещён или ограничен, разрешите VoiceHelper использовать микрофон в «Системные настройки → Конфиденциальность и безопасность → Микрофон»."
+          }
+        }
+      }
+    },
+    "Insert text where you are typing": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Insert text where you are typing"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вставляйте текст в нужное поле"
+          }
+        }
+      }
+    },
+    "Microphone access is needed.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Microphone access is needed."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нужен доступ к микрофону."
+          }
+        }
+      }
+    },
+    "Not enough disk space for this model. Free up space or choose a smaller model.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not enough disk space for this model. Free up space or choose a smaller model."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Недостаточно места для этой модели. Освободите место или выберите модель поменьше."
+          }
+        }
+      }
+    },
+    "Open Accessibility Settings…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Accessibility Settings…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Открыть настройки доступа…"
+          }
+        }
+      }
+    },
+    "Set Up VoiceHelper Again…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set Up VoiceHelper Again…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Настроить VoiceHelper заново…"
+          }
+        }
+      }
+    },
+    "Set Up VoiceHelper…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set Up VoiceHelper…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Настроить VoiceHelper…"
+          }
+        }
+      }
+    },
+    "Skip setup": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skip setup"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Пропустить настройку"
+          }
+        }
+      }
+    },
+    "The trial checks only this field. Your insertion and storage settings stay unchanged. No Return key is sent after the trial.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The trial checks only this field. Your insertion and storage settings stay unchanged. No Return key is sent after the trial."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверка читает только это поле. Настройки вставки и хранения сохраняются. После пробной диктовки клавиша Return не нажимается."
+          }
+        }
+      }
+    },
+    "Trial dictation field": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trial dictation field"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Поле для пробной диктовки"
+          }
+        }
+      }
+    },
+    "Try dictation": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Try dictation"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Пробная диктовка"
+          }
+        }
+      }
+    },
+    "VoiceHelper types what you say": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VoiceHelper types what you say"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VoiceHelper печатает за вас"
+          }
+        }
+      }
+    },
+    "Welcome to VoiceHelper": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Welcome to VoiceHelper"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Добро пожаловать в VoiceHelper"
+          }
+        }
+      }
+    },
+    "You can also hold the shortcut while speaking and release it to insert.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You can also hold the shortcut while speaking and release it to insert."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Можно также удерживать клавиши во время речи и отпустить для вставки."
+          }
+        }
+      }
+    },
+    "You can close this window and resume later. Skip setup leaves dictation unconfigured.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You can close this window and resume later. Skip setup leaves dictation unconfigured."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Можно закрыть окно и продолжить позже. Если пропустить настройку, диктовка может быть ещё не готова к работе."
+          }
+        }
+      }
+    },
+    "Your current storage choice also applies to the trial. Change it in Settings → History.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your current storage choice also applies to the trial. Change it in Settings → History."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Текущий режим хранения действует и для пробной диктовки. Изменить его можно в «Настройки → История»."
+          }
+        }
+      }
+    },
+    "Your trial phrase was inserted. You are ready to dictate in other apps.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your trial phrase was inserted. You are ready to dictate in other apps."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Пробная фраза вставлена. Теперь можно диктовать в других приложениях."
+          }
+        }
+      }
+    },
+    "Choose a model. You can try dictation while a download is in progress.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a model. You can try dictation while a download is in progress."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выберите модель. Пробную диктовку можно начать во время загрузки."
+          }
+        }
+      }
+    },
+    "With memory-only storage, dictations are removed when VoiceHelper quits. Cloud processing follows the provider’s policy.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "With memory-only storage, dictations are removed when VoiceHelper quits. Cloud processing follows the provider’s policy."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "При хранении только в памяти диктовки удаляются после выхода из VoiceHelper. Обработка в облаке регулируется правилами выбранного сервиса."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

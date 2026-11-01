@@ -220,6 +220,10 @@ private struct GeneralTab: View {
                 }
             }
             Section(String(localized: "About")) {
+                Button(String(localized: "Set Up VoiceHelper Again…")) {
+                    (NSApp.delegate as? AppDelegate)?.showOnboardingWindow(restart: true)
+                }
+                .disabled(state.phase != .idle)
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("VoiceHelper \(versionString)")
@@ -472,8 +476,9 @@ private struct OverlayModeDiagram: View {
 
 // MARK: - Recognition
 
-private struct RecognitionTab: View {
+struct RecognitionTab: View {
     @ObservedObject var state: AppState
+    var isOnboarding = false
     @ObservedObject private var models = ModelStore.shared
     @State private var useCustomURL = false
     @State private var pendingSelectionModelID: String?
@@ -524,6 +529,13 @@ private struct RecognitionTab: View {
             case .deepgram:
                 cloudSection(for: .deepgram)
             }
+            if isOnboarding {
+                Section(String(localized: "Dictation storage")) {
+                    SettingCaption(String(localized: "Your current storage choice also applies to the trial. Change it in Settings → History."))
+                    Text(state.dictations.retention.title)
+                    SettingCaption(String(localized: "With memory-only storage, dictations are removed when VoiceHelper quits. Cloud processing follows the provider’s policy."))
+                }
+            }
         }
         .formStyle(.grouped)
         .onAppear {
@@ -535,6 +547,12 @@ private struct RecognitionTab: View {
         let recommendation = ModelRecommendation.current(language: state.languageCode)
         let recommendedID = recommendation.modelID
         return Section {
+            if isOnboarding {
+                if let available = models.availableBytes {
+                    SettingCaption(String(localized: "Available disk space: \(ByteCountFormatter.string(fromByteCount: available, countStyle: .file))"))
+                }
+                SettingCaption(String(localized: "Choose a model. You can try dictation while a download is in progress."))
+            }
             ForEach(models.orderedRows(for: state.languageCode)) { row in
                 let isSelected = state.localModelID == row.model.id && row.isDownloaded
                 VStack(alignment: .leading, spacing: 6) {
@@ -617,6 +635,11 @@ private struct RecognitionTab: View {
     }
 
     private func selectAndDownload(_ model: ModelStore.LocalModel) {
+        if isOnboarding {
+            state.localModelID = model.id
+            models.download(model)
+            return
+        }
         pendingSelectionModelID = model.id
         let previous = models.onDownloadCompleted
         models.onDownloadCompleted = { id in
@@ -768,7 +791,7 @@ private struct MicrophoneTab: View {
     }
 }
 
-private struct MicrophoneSection: View {
+struct MicrophoneSection: View {
     @ObservedObject var state: AppState
     @ObservedObject var devices: AudioDeviceManager
 
@@ -980,7 +1003,7 @@ private struct ShortcutsTab: View {
     }
 }
 
-private struct HotkeyRow: View {
+struct HotkeyRow: View {
     let title: String
     let subtitle: String
     let action: ShortcutAction

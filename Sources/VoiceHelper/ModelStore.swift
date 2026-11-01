@@ -66,6 +66,14 @@ final class ModelStore: ObservableObject {
     private var activeID: UUID?
     private var activeModelID: String?
     var isDownloading: Bool { activeID != nil }
+    var availableBytes: Int64? {
+        var existing = directory
+        while !FileManager.default.fileExists(atPath: existing.path), existing.path != "/" {
+            existing.deleteLastPathComponent()
+        }
+        let attributes = try? FileManager.default.attributesOfFileSystem(forPath: existing.path)
+        return (attributes?[.systemFreeSize] as? NSNumber)?.int64Value
+    }
     var onDownloadCompleted: ((String) -> Void)?
     var onDownloadEnded: ((String, Bool) -> Void)?
 
@@ -123,6 +131,10 @@ final class ModelStore: ObservableObject {
 
     func download(_ model: LocalModel) {
         guard !isDownloaded(model.id), activeID == nil else { return }
+        if let availableBytes, availableBytes < model.expectedBytes + 64 * 1024 * 1024 {
+            update(model.id) { $0.error = String(localized: "Not enough disk space for this model. Free up space or choose a smaller model.") }
+            return
+        }
         let id = UUID()
         activeID = id
         activeModelID = model.id
