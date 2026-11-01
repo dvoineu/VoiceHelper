@@ -382,6 +382,7 @@ final class AppState: ObservableObject {
         }
     }
     @Published var hudResult: HUDResult = .none { didSet { syncCancelHotkey() } }
+    var onboardingTrial: OnboardingTrial?
     var hudMessage: String { hudResult.message }
     var hudIsError: Bool { hudResult.isFailure }
     @Published var recordingStartedAt = Date()
@@ -638,6 +639,7 @@ final class AppState: ObservableObject {
 
     func scheduleKeyCheck() {
         keyCheckWork?.cancel()
+        keyCheck = .idle
         let activeProvider = provider
         let key = activeProvider == .deepgram ? deepgramKey : openAIKey
         if key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || activeProvider == .local {
@@ -679,7 +681,8 @@ final class AppState: ObservableObject {
             model: model,
             session: session
         )
-        if provider == activeProvider {
+        let currentKey = provider == .deepgram ? deepgramKey : openAIKey
+        if !Task.isCancelled, provider == activeProvider, currentKey == key, openAIBaseURL == baseURL {
             keyCheck = result
         }
     }
@@ -846,6 +849,7 @@ final class AppState: ObservableObject {
         stopMicrophoneTest()
         isAudioCaptureActive = true
         let id = UUID()
+        onboardingTrial?.begin(recording: id)
         hudWork?.cancel()
         sessionID = id
         savedSessionID = id
@@ -1194,13 +1198,16 @@ final class AppState: ObservableObject {
             phase = .inserting
             try await dictations.recordInsertion(saved, outcome: .attemptedUnverified, lease: lease)
             try checkSession(operation)
-            let outcome = try await deliver(text, method: method, restore: restore, target: target, verify: verify, operation: operation)
+            let isTrial = onboardingTrial?.permitsVerification(recording: saved, target: target) == true
+            let outcome = try await deliver(text, method: method, restore: restore, target: target, verify: verify,
+                                            operation: operation, trialRecording: saved)
             try await dictations.recordInsertion(saved, outcome: outcome, lease: lease)
             try checkSession(operation)
+            onboardingTrial?.accept(text: text, outcome: outcome, recording: saved, target: target)
             // An unconfirmed paste is not a warning: the overlay says it is inserted,
             // and the unconfirmed status stays in Dictations history.
             var submitted = false
-            if submit, !outcome.isFailure, case .target(let destination) = target {
+            if submit, !isTrial, !outcome.isFailure, case .target(let destination) = target {
                 // Give the app a moment to take the paste before Return.
                 try await Task.sleep(nanoseconds: SubmitKey.delayNanoseconds)
                 try checkSession(operation)
@@ -1216,13 +1223,14 @@ final class AppState: ObservableObject {
     /// One insertion attempt with the session's leases; shared by dictation and
     /// Paste Last Dictation.
     private func deliver(_ text: String, method: TextInjector.Method, restore: Bool, target: InsertionDestination,
-                         verify: Bool, operation: UUID) async throws -> InsertionOutcome {
+                         verify: Bool, operation: UUID, trialRecording: UUID? = nil) async throws -> InsertionOutcome {
         let execution = SessionLease()
         insertionLease = execution
         typingProgress = method == .type ? .init(sentUTF16: 0, totalUTF16: text.utf16.count) : nil
         let consent = SessionLease()
         verificationLease = consent
-        let currentlyAllowed = verify && verifyInsertedText
+        let trialVerification = trialRecording.map { onboardingTrial?.permitsVerification(recording: $0, target: target) == true } ?? false
+        let currentlyAllowed = (verify && verifyInsertedText) || trialVerification
         if !currentlyAllowed { consent.cancel() }
         if systemIntegration, case .target(let destination) = target { await reclaimFocus(for: destination.pid) }
         let outcome: InsertionOutcome

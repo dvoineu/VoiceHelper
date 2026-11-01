@@ -17,7 +17,7 @@ enum VoiceHelperMain {
 }
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate {
     struct SetupEnvironment {
         var microphoneDenied: () -> Bool
         var accessibilityTrusted: () -> Bool
@@ -39,10 +39,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private let state: AppState
     private let setupEnvironment: SetupEnvironment
+    private let onboarding: OnboardingState
 
-    init(state: AppState? = nil, setupEnvironment: SetupEnvironment? = nil) {
+    init(state: AppState? = nil, setupEnvironment: SetupEnvironment? = nil, onboarding: OnboardingState? = nil) {
         let resolvedState = state ?? AppState.shared
         self.state = resolvedState
+        self.onboarding = onboarding ?? OnboardingState()
         if let setupEnvironment {
             self.setupEnvironment = setupEnvironment
         } else {
@@ -155,6 +157,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         menu.addItem(withTitle: String(localized: "History…"), action: #selector(openDictations), keyEquivalent: "").target = self
         menu.addItem(withTitle: String(localized: "Settings…"), action: #selector(openSettings), keyEquivalent: ",").target = self
+        let setup = menu.addItem(withTitle: String(localized: "Set Up VoiceHelper…"), action: #selector(openOnboarding), keyEquivalent: "")
+        setup.target = self
+        setup.isEnabled = state.phase == .idle
         menu.addItem(withTitle: String(localized: "Quit VoiceHelper"), action: #selector(quit), keyEquivalent: "q").target = self
     }
 
@@ -317,10 +322,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func pasteLast() { state.pasteLastDictation() }
     @objc private func copyLast() { state.copyLastDictation() }
     @objc private func openSettings() { showSettingsWindow() }
+    @objc private func openOnboarding() { showOnboardingWindow(restart: !onboarding.needsPresentation) }
     @objc private func openDictations() { state.settingsTab = .history; showSettingsWindow() }
     @objc private func quit() { NSApp.terminate(nil) }
 
     private var settingsWindow: NSWindow?
+    private var onboardingWindow: NSWindow?
     private var terminating = false
     private var terminationApproved = false
     private let shutdownCoordinator = ShutdownCoordinator()
@@ -342,9 +349,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         settingsWindow?.makeKeyAndOrderFront(nil)
     }
 
+    func showOnboardingWindow(restart: Bool = false) {
+        guard state.phase == .idle else { return }
+        if onboardingWindow == nil {
+            if restart { onboarding.restart() }
+            state.stopMicrophoneTest()
+            settingsWindow?.close()
+            let host = NSHostingController(rootView: OnboardingView(state: state, onboarding: onboarding) { [weak self] in
+                self?.onboardingWindow?.close()
+            })
+            let window = NSWindow(contentViewController: host)
+            window.title = String(localized: "Welcome to VoiceHelper")
+            window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
+            window.setContentSize(NSSize(width: 720, height: 540))
+            window.contentMinSize = NSSize(width: 720, height: 540)
+            window.isReleasedWhenClosed = false
+            window.delegate = self
+            window.center()
+            onboardingWindow = window
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        onboardingWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow, window === onboardingWindow else { return }
+        if state.onboardingTrial?.hasRecording == true, state.phase != .idle { state.cancelDictation() }
+        state.stopMicrophoneTest()
+        state.onboardingTrial = nil
+        // Destroy the host, so polling and trial-field closures end on close.
+        window.contentViewController = nil
+        onboardingWindow = nil
+    }
+
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         statusItem?.isVisible = true
-        showSettingsWindow()
+        if onboarding.needsPresentation { showOnboardingWindow() }
+        else { showSettingsWindow() }
         return true
     }
 
@@ -545,12 +586,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             return
         }
-        // `--settings` opens the settings window at launch (also handy for QA).
-        let firstLaunch = !UserDefaults.standard.bool(forKey: "hasShownSettings")
-        guard firstLaunch || CommandLine.arguments.contains("--settings") else { return }
+        // Explicit destinations remain available for QA and support. Legacy
+        // hasShownSettings never marks the new onboarding as completed.
+        let forceSettings = CommandLine.arguments.contains("--settings")
+        let forceOnboarding = CommandLine.arguments.contains("--onboarding")
+        guard onboarding.needsPresentation || forceSettings || forceOnboarding else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-            self.showSettingsWindow()
-            UserDefaults.standard.set(true, forKey: "hasShownSettings")
+            if forceOnboarding { self.showOnboardingWindow(restart: true) }
+            else if forceSettings { self.showSettingsWindow() }
+            else { self.showOnboardingWindow() }
         }
     }
 }
