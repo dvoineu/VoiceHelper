@@ -432,6 +432,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     func applicationDidFinishLaunching(_ notification: Notification) {
         let diagnostic = CommandLine.arguments.contains("--transcribe-test") || CommandLine.arguments.contains("--insert-test") || CommandLine.arguments.contains("--record-test") || CommandLine.arguments.contains("--list-audio-inputs")
         if !diagnostic { installStatusItem() }
+        if !diagnostic && state === AppState.shared { AnalyticsClient.shared.resume(installClass: .unknown) }
         if CommandLine.arguments.contains("--list-audio-inputs") {
             do {
                 let snapshot = try CoreAudioInputs.snapshot()

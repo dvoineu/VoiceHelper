@@ -193,6 +193,7 @@ private struct GeneralTab: View {
     @State private var interfaceLanguage = InterfaceLanguage.current()
     @State private var initialLanguage = InterfaceLanguage.current()
     @State private var loginStatus = SMAppService.mainApp.status
+    @AppStorage("analytics.allowed") private var analyticsEnabled = false
 
     var body: some View {
         Form {
@@ -218,6 +219,17 @@ private struct GeneralTab: View {
                             .controlSize(.small)
                     }
                 }
+            }
+            Section(String(localized: "Analytics")) {
+                Toggle(String(localized: "Share usage analytics"), isOn: Binding(
+                    get: { state === AppState.shared && analyticsEnabled },
+                    set: { enabled in
+                        guard state === AppState.shared else { return }
+                        if enabled { AnalyticsClient.shared.enable(installClass: .unknown) }
+                        else { AnalyticsClient.shared.disable() }
+                    }
+                ))
+                SettingCaption(String(localized: "Send limited usage events to PostHog to help improve Frazia. Audio and dictation text are not included."))
             }
             Section(String(localized: "About")) {
                 Button(String(localized: "Set Up Frazia Again…")) {

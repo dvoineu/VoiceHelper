@@ -1,82 +1,124 @@
 import Foundation
-import PostHog
 
-/// Explicit event collection. No SDK is initialized until the user opts in.
+/// A bounded, explicitly controlled PostHog queue. No SDK-owned queue is used:
+/// withdrawing consent cancels the active request and removes unsent events.
 @MainActor
 final class AnalyticsClient {
+    static let shared = AnalyticsClient()
     enum InstallClass: String { case new, existing, unknown }
-
-    private let defaults: UserDefaults
-    private let startSDK: @MainActor () -> Void
-    private let captureEvent: @MainActor (String, [String: Any]) -> Void
-    private let stopSDK: @MainActor () -> Void
-    private let resumeSDK: @MainActor () -> Void
-    private var started = false
-    private let consentKey = "analytics.allowed"
-    private let observedKey = "analytics.firstObserved"
-
-    init(defaults: UserDefaults = .standard,
-         startSDK: @escaping @MainActor () -> Void = AnalyticsClient.configureSDK,
-         captureEvent: @escaping @MainActor (String, [String: Any]) -> Void = { PostHogSDK.shared.capture($0, properties: $1) },
-         stopSDK: @escaping @MainActor () -> Void = { PostHogSDK.shared.optOut() },
-         resumeSDK: @escaping @MainActor () -> Void = { PostHogSDK.shared.optIn() }) {
-        self.defaults = defaults
-        self.startSDK = startSDK
-        self.captureEvent = captureEvent
-        self.stopSDK = stopSDK
-        self.resumeSDK = resumeSDK
+    struct Event: Codable, Sendable {
+        let uuid: String
+        let timestamp: String
+        let name: String
+        let distinctID: String
+        let properties: [String: String]
     }
 
-    var isEnabled: Bool { defaults.bool(forKey: consentKey) }
+    nonisolated private static let token = "phc_p7Qa9Q6PK4WoNhAgPx8S6gEJf655xJoMrV6VMpzjiEGc"
+    nonisolated private static let endpoint = URL(string: "https://eu.i.posthog.com/i/v0/e/")!
+    private static let consentKey = "analytics.allowed"
+    private static let idKey = "analytics.installationID"
+    private static let queueKey = "analytics.queue"
+    private static let observedKey = "analytics.firstObserved"
+    private let defaults: UserDefaults
+    private let send: @Sendable (Event) async -> Bool
+    private var worker: Task<Void, Never>?
+    private var generation = 0
+    private var queue: [Event]
+    private let maxQueueSize = 100
+
+    init(defaults: UserDefaults = .standard,
+         send: @escaping @Sendable (Event) async -> Bool = { await AnalyticsClient.sendEvent($0) }) {
+        self.defaults = defaults
+        self.send = send
+        if defaults.bool(forKey: Self.consentKey), let data = defaults.data(forKey: Self.queueKey) {
+            queue = (try? JSONDecoder().decode([Event].self, from: data)) ?? []
+        } else {
+            queue = []
+            defaults.removeObject(forKey: Self.queueKey)
+        }
+    }
+
+    var isEnabled: Bool { defaults.bool(forKey: Self.consentKey) }
+    var pendingCount: Int { queue.count }
 
     func enable(installClass: InstallClass) {
-        defaults.set(true, forKey: consentKey)
-        startIfNeeded()
-        recordFirstObserved(installClass: installClass)
+        defaults.set(true, forKey: Self.consentKey)
+        resume(installClass: installClass)
     }
 
     func resume(installClass: InstallClass) {
         guard isEnabled else { return }
-        startIfNeeded()
-        recordFirstObserved(installClass: installClass)
+        if !defaults.bool(forKey: Self.observedKey) {
+            enqueue(name: "app_first_observed", properties: ["install_class": installClass.rawValue, "link_state": "unknown"])
+            defaults.set(true, forKey: Self.observedKey)
+        }
+        startWorker()
     }
 
     func disable() {
-        defaults.set(false, forKey: consentKey)
-        if started { stopSDK() }
+        defaults.set(false, forKey: Self.consentKey)
+        generation += 1
+        worker?.cancel()
+        worker = nil
+        queue.removeAll()
+        defaults.removeObject(forKey: Self.queueKey)
+        defaults.removeObject(forKey: Self.idKey)
     }
 
-    private func startIfNeeded() {
-        if started {
-            resumeSDK()
-            return
+    private func enqueue(name: String, properties: [String: String]) {
+        guard isEnabled else { return }
+        let id = defaults.string(forKey: Self.idKey) ?? UUID().uuidString.lowercased()
+        defaults.set(id, forKey: Self.idKey)
+        let event = Event(uuid: UUID().uuidString.lowercased(),
+                          timestamp: ISO8601DateFormatter().string(from: Date()),
+                          name: name, distinctID: id, properties: properties)
+        queue.append(event)
+        if queue.count > maxQueueSize { queue.removeFirst(queue.count - maxQueueSize) }
+        persist()
+        startWorker()
+    }
+
+    private func persist() {
+        if let data = try? JSONEncoder().encode(queue) { defaults.set(data, forKey: Self.queueKey) }
+    }
+
+    private func startWorker() {
+        guard isEnabled, worker == nil, !queue.isEmpty else { return }
+        let currentGeneration = generation
+        worker = Task { [weak self] in
+            guard let self else { return }
+            while !Task.isCancelled, self.isEnabled, currentGeneration == self.generation, let event = self.queue.first {
+                let delivered = await self.send(event)
+                guard !Task.isCancelled, self.isEnabled, currentGeneration == self.generation else { return }
+                if delivered {
+                    if self.queue.first?.uuid == event.uuid { self.queue.removeFirst(); self.persist() }
+                } else {
+                    do { try await Task.sleep(nanoseconds: 30_000_000_000) } catch { return }
+                }
+            }
+            if currentGeneration == self.generation { self.worker = nil }
         }
-        startSDK()
-        started = true
     }
 
-    private func recordFirstObserved(installClass: InstallClass) {
-        guard !defaults.bool(forKey: observedKey) else { return }
-        captureEvent("app_first_observed", [
-            "schema_version": 1,
-            "source": "app",
-            "environment": "production",
-            "install_class": installClass.rawValue,
-            "link_state": "unknown",
-            "$geoip_disable": true,
-        ])
-        defaults.set(true, forKey: observedKey)
-    }
-
-    private static func configureSDK() {
-        let config = PostHogConfig(projectToken: "phc_p7Qa9Q6PK4WoNhAgPx8S6gEJf655xJoMrV6VMpzjiEGc", host: "https://eu.i.posthog.com")
-        config.captureApplicationLifecycleEvents = false
-        config.captureScreenViews = false
-        config.enableSwizzling = false
-        config.preloadFeatureFlags = false
-        config.sendFeatureFlagEvent = false
-        config.maxQueueSize = 1000
-        PostHogSDK.shared.setup(config)
-        PostHogSDK.shared.optIn()
+    nonisolated private static func sendEvent(_ event: Event) async -> Bool {
+        var properties: [String: Any] = event.properties
+        properties["distinct_id"] = event.distinctID
+        properties["schema_version"] = 1
+        properties["source"] = "app"
+        properties["environment"] = "production"
+        properties["$geoip_disable"] = true
+        let payload: [String: Any] = ["token": token, "event": event.name, "uuid": event.uuid,
+                                     "timestamp": event.timestamp, "properties": properties]
+        guard let body = try? JSONSerialization.data(withJSONObject: payload) else { return false }
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = body
+        request.timeoutInterval = 10
+        do {
+            let (_, response) = try await URLSession.shared.data(for: request)
+            return (response as? HTTPURLResponse).map { (200..<300).contains($0.statusCode) } ?? false
+        } catch { return false }
     }
 }
