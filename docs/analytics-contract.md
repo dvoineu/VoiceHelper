@@ -4,6 +4,13 @@ Issue #119; epic #118. This is a proposed contract, not a description of
 implemented telemetry. PostHog setup, identity linking and consent remain to be
 verified before collection is enabled.
 
+Project setup observed on 2026-11-02: EU Cloud project 331823, ingest host
+`https://eu.i.posthog.com`, Free plan selected with no card requested. The
+project's public write-only token is available in its PostHog project settings.
+Web autocapture, web vitals and session replay were verified disabled in project
+settings; SDK-side defaults and heatmaps still require verification during
+integration. The project had no events at the time of setup.
+
 ## Objective
 
 Use one PostHog Cloud Free project to measure unique visitors through the ordered
