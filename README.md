@@ -6,7 +6,7 @@
 
 ## Скачать приложение
 
-[Сайт Frazia](https://dvoineu.github.io/VoiceHelper-downloads/) ·
+[Сайт Frazia](https://dvoineu.github.io/Frazia/) ·
 [DMG / ZIP и история версий](https://github.com/dvoineu/VoiceHelper-downloads/releases)
 
 Сборка Frazia 1.1 (5): Apple Silicon (arm64), macOS 13+. Приложение подписано

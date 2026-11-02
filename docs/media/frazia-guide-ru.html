@@ -204,7 +204,7 @@ S({
 S({
   id: 'install', step: 1,
   beats: ['Скачайте Frazia с сайта и перетащите приложение в папку «Программы».', 'Нужен Mac на Apple Silicon и macOS 13 или новее.', 'После запуска иконка Frazia появится в строке меню.'],
-  html: () => leftCol('Шаг 1 · Установка', 'Установите <em>приложение</em>', 'Сайт:<br><b style="color:#e0f2fe;font-size:24px;white-space:nowrap">dvoineu.github.io/VoiceHelper-downloads</b>',
+  html: () => leftCol('Шаг 1 · Установка', 'Установите <em>приложение</em>', 'Сайт:<br><b style="color:#e0f2fe;font-size:24px;white-space:nowrap">dvoineu.github.io/Frazia</b>',
       tip('1', 'Скачайте DMG с сайта') + tip('2', 'Перетащите в «Программы»') + tip('3', 'Запустите Frazia')) + `
     <div class="abs" id="n-req" style="left:110px;top:800px;display:flex;gap:14px"><span class="chip">Apple Silicon (M1 и новее)</span><span class="chip">macOS 13+</span></div>
     <div class="win" id="n-dmg" style="left:790px;top:300px;width:960px;height:470px">
@@ -530,7 +530,7 @@ S({
         <div style="width:360px;padding:30px;border-radius:24px;background:rgba(15,23,42,.75);border:1px solid rgba(148,163,184,.2);text-align:center">
           <div style="display:inline-block;padding:14px 22px;border-radius:14px;background:linear-gradient(#2a3348,#1a2133);border:1px solid rgba(148,163,184,.35);box-shadow:0 6px 0 #0b1020;font-size:34px;font-weight:650;white-space:nowrap">${k}</div>
           <div style="margin-top:26px;font-size:27px;font-weight:650">${a}</div><div style="margin-top:6px;font-size:21px;color:#94a3b8">${b}</div></div>`).join('')}</div>
-    <div class="abs" id="o-url" style="left:0;right:0;top:780px;text-align:center;font-size:30px;color:#cbd5e1"><img src="" data-icon style="width:56px;border-radius:13px;vertical-align:middle;margin-right:14px">dvoineu.github.io/VoiceHelper-downloads</div>`,
+    <div class="abs" id="o-url" style="left:0;right:0;top:780px;text-align:center;font-size:30px;color:#cbd5e1"><img src="" data-icon style="width:56px;border-radius:13px;vertical-align:middle;margin-right:14px">dvoineu.github.io/Frazia</div>`,
   update(t, B, el) {
     $$('#o-cards > div', el).forEach((c, i) => { const p = P(t, B[1] + i * .5, .5, backOut); css(c, { opacity: P(t, B[1] + i * .5, .3), transform: `translateY(${40 * (1 - p)}px)` }); });
     css($('#o-url', el), { opacity: P(t, B[2], .5) });

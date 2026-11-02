@@ -246,7 +246,7 @@ private struct GeneralTab: View {
                         Button(String(localized: "Save Report…")) {}
                     }
                 }
-                if let url = URL(string: "https://dvoineu.github.io/VoiceHelper-downloads/") {
+                if let url = URL(string: "https://dvoineu.github.io/Frazia/") {
                     Link(String(localized: "Help and tips"), destination: url)
                 }
             }
