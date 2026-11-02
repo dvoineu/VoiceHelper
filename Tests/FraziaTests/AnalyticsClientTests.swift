@@ -137,4 +137,19 @@ final class AnalyticsClientTests: XCTestCase {
         XCTAssertEqual(event.properties, ["stage": "provider", "error_code": "offline"])
         client.disable()
     }
+
+    func testUnsuccessfulDictationsNeverReportSuccessfulRecognition() throws {
+        let suite = "analytics-test-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let client = AnalyticsClient(defaults: defaults, send: { _ in false })
+        client.enable(installClass: .unknown)
+        client.recordUnsuccessfulDictation(trial: false, outcome: .empty)
+        client.recordUnsuccessfulDictation(trial: true, outcome: .cancelled)
+        let data = try XCTUnwrap(defaults.data(forKey: "analytics.queue"))
+        let events = try JSONDecoder().decode([AnalyticsClient.Event].self, from: data)
+        XCTAssertEqual(events[1].properties, ["context": "regular", "recognition": "empty", "delivery": "not_attempted"])
+        XCTAssertEqual(events[2].properties, ["context": "trial", "recognition": "cancelled", "delivery": "not_attempted"])
+        client.disable()
+    }
 }

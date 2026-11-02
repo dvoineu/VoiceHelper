@@ -506,6 +506,7 @@ final class AppState: ObservableObject {
     private var hudWork: Task<Void, Never>?
     private var sessionID: UUID?
     private var savedSessionID: UUID?
+    private var analyticsFinishedOperation: UUID?
     private var recoveryLease: SessionLease?
     private var stoppedRecording: AudioRecorder.Recording?
     private var activeConfig: TranscriptionConfig?
@@ -1082,6 +1083,16 @@ final class AppState: ObservableObject {
         switch phase {
         case .recording, .transcribing, .inserting:
             let stoppedTyping = stoppedTypingOutcome()
+            if self === AppState.shared, let saved = savedSessionID, let operation = sessionID,
+               analyticsFinishedOperation != operation {
+                analyticsFinishedOperation = operation
+                let trial = onboardingTrial?.contains(recording: saved) == true
+                if phase == .inserting {
+                    AnalyticsClient.shared.recordDictation(trial: trial, delivery: .interrupted)
+                } else {
+                    AnalyticsClient.shared.recordUnsuccessfulDictation(trial: trial, outcome: .cancelled)
+                }
+            }
             insertionLease?.cancel(); insertionLease = nil; typingProgress = nil
             verificationLease?.cancel(); verificationLease = nil
             recoveryLease?.cancel(); recoveryLease = nil
@@ -1225,7 +1236,10 @@ final class AppState: ObservableObject {
             }
             showOutcome(outcome, text: text, submitted: submitted)
         } else { transient(String(localized: "Text ready in Dictations")) }
-        if self === AppState.shared { AnalyticsClient.shared.recordDictation(trial: analyticsTrial, delivery: analyticsDelivery) }
+        if self === AppState.shared, analyticsFinishedOperation != operation {
+            analyticsFinishedOperation = operation
+            AnalyticsClient.shared.recordDictation(trial: analyticsTrial, delivery: analyticsDelivery)
+        }
         await dictations.finish(saved, insertionRequested: false, lease: lease)
         try checkSession(operation)
     }
@@ -1613,6 +1627,14 @@ final class AppState: ObservableObject {
             case .idle: stage = .other
             }
             AnalyticsClient.shared.recordDictationFailure(trial: trial, stage: stage, code: code)
+            if phase == .transcribing, let operation = sessionID, analyticsFinishedOperation != operation {
+                analyticsFinishedOperation = operation
+                let isEmpty = ["speech-empty", "speech-noSpeech", "speech-lowSignal"].contains(code)
+                AnalyticsClient.shared.recordUnsuccessfulDictation(trial: trial, outcome: isEmpty ? .empty : .failed)
+            } else if phase == .inserting, let operation = sessionID, analyticsFinishedOperation != operation {
+                analyticsFinishedOperation = operation
+                AnalyticsClient.shared.recordDictation(trial: trial, delivery: .failed)
+            }
         }
         pressAndHold.reset()
         insertionLease?.cancel(); insertionLease = nil; typingProgress = nil

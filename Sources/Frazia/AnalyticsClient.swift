@@ -14,6 +14,7 @@ final class AnalyticsClient {
     enum SetupErrorStage: String { case microphone, provider, model }
     enum SetupErrorCode: String { case permissionNotGranted = "permission_not_granted", rejected, offline, downloadFailed = "download_failed" }
     enum ErrorStage: String { case recording, recognition, insertion, other }
+    enum UnsuccessfulRecognition: String { case empty, failed, cancelled }
     enum Delivery: String { case verified, unverified, manual, failed, interrupted, notAttempted = "not_attempted" }
     struct Event: Codable, Sendable {
         let uuid: String
@@ -118,6 +119,14 @@ final class AnalyticsClient {
             "context": trial ? "trial" : "regular",
             "recognition": "success",
             "delivery": delivery.rawValue,
+        ])
+    }
+
+    func recordUnsuccessfulDictation(trial: Bool, outcome: UnsuccessfulRecognition) {
+        enqueue(name: "dictation_finished", properties: [
+            "context": trial ? "trial" : "regular",
+            "recognition": outcome.rawValue,
+            "delivery": Delivery.notAttempted.rawValue,
         ])
     }
 
