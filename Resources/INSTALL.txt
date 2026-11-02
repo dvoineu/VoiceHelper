@@ -1,14 +1,14 @@
-VoiceHelper — free local dictation for Mac
+Frazia — free local dictation for Mac
 
-1. Quit an older VoiceHelper before replacing it.
-2. Drag VoiceHelper.app to Applications, then open it from Applications.
+1. Quit Frazia or VoiceHelper. If upgrading from VoiceHelper, move the old VoiceHelper.app from Applications to the Trash before installing Frazia. Keep your Library folders.
+2. Drag Frazia.app to Applications, then open it from Applications.
 3. Follow the setup window: allow Microphone and Accessibility, then choose recognition.
 4. For free local recognition, download a suitable model. Cloud providers are optional.
 5. Try a phrase in the setup window using your displayed shortcut (Option-Space by default).
 6. After the trial, use the same shortcut in another text field to dictate.
 
 Setup resumes after you close its window. You can skip it and return using
-Set Up VoiceHelper in the menu, or Settings > General > Set Up VoiceHelper Again.
+Set Up Frazia in the menu, or Settings > General > Set Up Frazia Again.
 Existing settings, API keys and downloaded models are preserved after an update.
 
 Local recognition works offline after the model download. Optional cloud providers
@@ -17,11 +17,13 @@ for local recognition. User data and downloaded models are kept outside the app;
 replacing the app is not a data reset. Use History to manage saved dictations.
 
 If a new version has a problem, quit it and restore your previous trusted copy
-of VoiceHelper.app. This package does not install an automatic updater.
+of Frazia.app. This package does not install an automatic updater.
 
 Русский
 
-Закройте предыдущую версию VoiceHelper. Перетащите VoiceHelper.app в «Программы»
+Закройте Frazia или VoiceHelper. При переходе с VoiceHelper переместите старое
+приложение VoiceHelper.app из «Программ» в Корзину. Оставьте папки в Библиотеке
+на месте. Перетащите Frazia.app в «Программы»
 и запустите оттуда. В мастере настройки разрешите микрофон и «Универсальный
 доступ», затем выберите распознавание. Для бесплатной локальной диктовки скачайте
 подходящую модель; облачные сервисы необязательны. Продиктуйте пробную фразу
@@ -29,8 +31,8 @@ of VoiceHelper.app. This package does not install an automatic updater.
 После пробы используйте те же клавиши в текстовом поле другого приложения.
 
 Мастер продолжится после закрытия окна. Можно пропустить настройку и вернуться
-через «Настроить VoiceHelper…» в меню или «Настройки > Основное > Настроить
-VoiceHelper заново…». Обновление сохраняет настройки, API-ключи и скачанные модели.
+через «Настроить Frazia…» в меню или «Настройки > Основное > Настроить
+Frazia заново…». Обновление сохраняет настройки, API-ключи и скачанные модели.
 
 После загрузки модели локальная диктовка работает без интернета и оплаты.
 Облачные сервисы необязательны; они используют ваш API-ключ и могут взимать плату.

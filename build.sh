@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 SIGNING_MODE="${VOICEHELPER_SIGNING_MODE:-dev}"
-APP_OUTPUT="${VOICEHELPER_APP_OUTPUT:-$PWD/build/VoiceHelper.app}"
+APP_OUTPUT="${VOICEHELPER_APP_OUTPUT:-$PWD/build/Frazia.app}"
 if [[ "$SIGNING_MODE" == release ]]; then
   python3 Scripts/release.py check-signing
   if [[ -z "${VOICEHELPER_APP_OUTPUT:-}" || -z "${VOICEHELPER_VERSION:-}" || -z "${VOICEHELPER_BUILD_NUMBER:-}" || -e "$APP_OUTPUT" ]]; then
@@ -69,9 +69,9 @@ print '==> [3/4] app icon and staged bundle'
 mkdir -p build
 STAGE=$(mktemp -d "$PWD/build/.stage.XXXXXX")
 trap 'rm -rf "$STAGE"' EXIT
-APP="$STAGE/VoiceHelper.app"
+APP="$STAGE/Frazia.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$BIN_DIR/VoiceHelper" "$APP/Contents/MacOS/VoiceHelper"
+cp "$BIN_DIR/Frazia" "$APP/Contents/MacOS/Frazia"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 if [[ "$SIGNING_MODE" == release ]]; then
   plutil -replace CFBundleShortVersionString -string "$VOICEHELPER_VERSION" "$APP/Contents/Info.plist"
@@ -83,15 +83,15 @@ if [[ ! -f Resources/AppIcon.icns || Scripts/generate-icon.swift -nt Resources/A
   cp "$STAGE/AppIcon.iconset/icon_512x512@2x.png" Resources/AppIcon.png
 fi
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
-VAD_SHA=$(shasum -a 256 Sources/VoiceHelper/Resources/SpeechDetection/silero-v6.2.0.bin)
+VAD_SHA=$(shasum -a 256 Sources/Frazia/Resources/SpeechDetection/silero-v6.2.0.bin)
 if [[ "${VAD_SHA%% *}" != 2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987 ]]; then
   print -u2 'Speech detection model integrity check failed'
   exit 1
 fi
-cp -R Sources/VoiceHelper/Resources/SpeechDetection "$APP/Contents/Resources/SpeechDetection"
+cp -R Sources/Frazia/Resources/SpeechDetection "$APP/Contents/Resources/SpeechDetection"
 mkdir -p "$APP/Contents/Resources/ThirdPartyNotices"
 cp Vendor/whisper.cpp/LICENSE "$APP/Contents/Resources/ThirdPartyNotices/whisper.cpp-LICENSE.txt"
-for catalog in Sources/VoiceHelper/Resources/*.xcstrings; do
+for catalog in Sources/Frazia/Resources/*.xcstrings; do
   xcrun xcstringstool compile "$catalog" --output-directory "$APP/Contents/Resources"
 done
 plutil -lint "$APP/Contents/Info.plist"
@@ -103,7 +103,7 @@ OUTPUT_PARENT="${APP_OUTPUT:h}"
 mkdir -p "$OUTPUT_PARENT"
 if [[ -d "$APP_OUTPUT" ]]; then
   mkdir -p "$OUTPUT_PARENT/backups"
-  PREVIOUS="$OUTPUT_PARENT/backups/VoiceHelper-$(date +%Y%m%d-%H%M%S).app"
+  PREVIOUS="$OUTPUT_PARENT/backups/Frazia-$(date +%Y%m%d-%H%M%S).app"
   mv "$APP_OUTPUT" "$PREVIOUS"
 fi
 if ! mv "$APP" "$APP_OUTPUT"; then
