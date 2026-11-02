@@ -31,7 +31,7 @@ deduplicated. Verify the actual SDK ingestion semantics before shipping.
 
 | Event | When | Additional allowed properties |
 | --- | --- | --- |
-| `site_visited` | Public landing page is viewed; exclude identity handoff | `language`, sanitized referrer domain, allowlisted UTM values |
+| `site_visited` | Public landing page is viewed; exclude identity handoff | `language`, bounded `referrer_category` (`search`, `github`, `social`, `other`, `unknown`) |
 | `download_clicked` | Actual DMG or ZIP link clicked, not the link to the page section | `format` (`dmg`, `zip`), `release_version` |
 | `app_first_observed` | First launch observed by analytics on this installation | `install_class` (`new`, `existing`, `unknown`), `link_state` |
 | `setup_outcome` | Setup completed or skipped | `outcome` (`completed`, `skipped`) |
