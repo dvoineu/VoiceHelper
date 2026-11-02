@@ -40,6 +40,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private let state: AppState
     private let setupEnvironment: SetupEnvironment
     private let onboarding: OnboardingState
+    private let analyticsHandoff = AnalyticsHandoff()
 
     init(state: AppState? = nil, setupEnvironment: SetupEnvironment? = nil, onboarding: OnboardingState? = nil) {
         let resolvedState = state ?? AppState.shared
@@ -56,6 +57,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         super.init()
     }
     private var statusItem: NSStatusItem?
+
+    func beginAnalyticsLink() {
+        guard let state = analyticsHandoff.begin(consented: AnalyticsClient.shared.isEnabled),
+              var components = URLComponents(string: "https://dvoineu.github.io/Frazia/analytics-link.html") else { return }
+        components.fragment = "state=\(state.uuidString.lowercased())"
+        if let url = components.url { NSWorkspace.shared.open(url) }
+    }
+
+    func cancelAnalyticsLink() { analyticsHandoff.cancel() }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls {
+            guard let visitor = analyticsHandoff.consume(url, consented: AnalyticsClient.shared.isEnabled) else { continue }
+            _ = AnalyticsClient.shared.linkWebsiteVisitor(visitor)
+        }
+    }
     private var statusObservation: AnyCancellable?
 
     private func installStatusItem() {

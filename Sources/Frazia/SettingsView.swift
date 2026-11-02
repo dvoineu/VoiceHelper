@@ -226,10 +226,18 @@ private struct GeneralTab: View {
                     set: { enabled in
                         guard state === AppState.shared else { return }
                         if enabled { AnalyticsClient.shared.enable(installClass: .unknown) }
-                        else { AnalyticsClient.shared.disable() }
+                        else { AnalyticsClient.shared.disable(); (NSApp.delegate as? AppDelegate)?.cancelAnalyticsLink() }
                     }
                 ))
+                #if DEBUG
+                .disabled(true)
+                #endif
                 SettingCaption(String(localized: "Send limited usage events to PostHog to help improve Frazia. Audio and dictation text are not included."))
+                Button(String(localized: "Connect website visit…")) {
+                    (NSApp.delegate as? AppDelegate)?.beginAnalyticsLink()
+                }
+                .disabled(!analyticsEnabled || state !== AppState.shared)
+                SettingCaption(String(localized: "Opens your browser to connect this installation with your website visit."))
             }
             Section(String(localized: "About")) {
                 Button(String(localized: "Set Up Frazia Again…")) {

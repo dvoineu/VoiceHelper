@@ -59,4 +59,22 @@ final class AnalyticsClientTests: XCTestCase {
         XCTAssertNil(events[3].properties["text"])
         client.disable()
     }
+
+    func testLinkRequestUsesExistingInstallationAndCannotRepeat() throws {
+        let suite = "analytics-test-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let client = AnalyticsClient(defaults: defaults, send: { _ in false })
+        let visitor = UUID()
+        XCTAssertFalse(client.linkWebsiteVisitor(visitor))
+        client.enable(installClass: .unknown)
+        XCTAssertTrue(client.linkWebsiteVisitor(visitor))
+        XCTAssertFalse(client.linkWebsiteVisitor(visitor))
+        let data = try XCTUnwrap(defaults.data(forKey: "analytics.queue"))
+        let events = try JSONDecoder().decode([AnalyticsClient.Event].self, from: data)
+        XCTAssertEqual(events.last?.name, "$identify")
+        XCTAssertEqual(events.last?.properties["$anon_distinct_id"], visitor.uuidString.lowercased())
+        XCTAssertEqual(events.first?.distinctID, events.last?.distinctID)
+        client.disable()
+    }
 }

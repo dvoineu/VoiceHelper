@@ -4,7 +4,11 @@ import Foundation
 /// withdrawing consent cancels the active request and removes unsent events.
 @MainActor
 final class AnalyticsClient {
+    #if DEBUG
+    static let shared = AnalyticsClient(available: false)
+    #else
     static let shared = AnalyticsClient()
+    #endif
     enum InstallClass: String { case new, existing, unknown }
     enum SetupOutcome: String { case completed, skipped }
     enum Delivery: String { case verified, unverified, manual, failed, interrupted, notAttempted = "not_attempted" }
@@ -22,29 +26,33 @@ final class AnalyticsClient {
     private static let idKey = "analytics.installationID"
     private static let queueKey = "analytics.queue"
     private static let observedKey = "analytics.firstObserved"
+    private static let linkedKey = "analytics.linkRequested"
     private let defaults: UserDefaults
+    private let available: Bool
     private let send: @Sendable (Event) async -> Bool
     private var worker: Task<Void, Never>?
     private var generation = 0
     private var queue: [Event]
     private let maxQueueSize = 100
 
-    init(defaults: UserDefaults = .standard,
+    init(defaults: UserDefaults = .standard, available: Bool = true,
          send: @escaping @Sendable (Event) async -> Bool = { await AnalyticsClient.sendEvent($0) }) {
         self.defaults = defaults
+        self.available = available
         self.send = send
-        if defaults.bool(forKey: Self.consentKey), let data = defaults.data(forKey: Self.queueKey) {
+        if available, defaults.bool(forKey: Self.consentKey), let data = defaults.data(forKey: Self.queueKey) {
             queue = (try? JSONDecoder().decode([Event].self, from: data)) ?? []
         } else {
             queue = []
-            defaults.removeObject(forKey: Self.queueKey)
+            if available { defaults.removeObject(forKey: Self.queueKey) }
         }
     }
 
-    var isEnabled: Bool { defaults.bool(forKey: Self.consentKey) }
+    var isEnabled: Bool { available && defaults.bool(forKey: Self.consentKey) }
     var pendingCount: Int { queue.count }
 
     func enable(installClass: InstallClass) {
+        guard available else { return }
         defaults.set(true, forKey: Self.consentKey)
         resume(installClass: installClass)
     }
@@ -59,6 +67,7 @@ final class AnalyticsClient {
     }
 
     func disable() {
+        guard available else { return }
         defaults.set(false, forKey: Self.consentKey)
         generation += 1
         worker?.cancel()
@@ -66,10 +75,21 @@ final class AnalyticsClient {
         queue.removeAll()
         defaults.removeObject(forKey: Self.queueKey)
         defaults.removeObject(forKey: Self.idKey)
+        defaults.removeObject(forKey: Self.linkedKey)
     }
 
     func recordSetup(_ outcome: SetupOutcome) {
         enqueue(name: "setup_outcome", properties: ["outcome": outcome.rawValue])
+    }
+
+    @discardableResult
+    func linkWebsiteVisitor(_ visitor: UUID) -> Bool {
+        guard isEnabled, !defaults.bool(forKey: Self.linkedKey),
+              let appID = defaults.string(forKey: Self.idKey), UUID(uuidString: appID) != nil,
+              visitor.uuidString.lowercased() != appID.lowercased() else { return false }
+        enqueue(name: "$identify", properties: ["$anon_distinct_id": visitor.uuidString.lowercased()])
+        defaults.set(true, forKey: Self.linkedKey)
+        return true
     }
 
     func recordDictation(trial: Bool, delivery: Delivery) {

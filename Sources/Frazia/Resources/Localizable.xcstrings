@@ -1,6 +1,38 @@
 {
   "sourceLanguage": "en",
   "strings": {
+      "Connect website visit…": {
+        "localizations": {
+          "en": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "Connect website visit…"
+            }
+          },
+          "ru": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "Связать с посещением сайта…"
+            }
+          }
+        }
+      },
+      "Opens your browser to connect this installation with your website visit.": {
+        "localizations": {
+          "en": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "Opens your browser to connect this installation with your website visit."
+            }
+          },
+          "ru": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "Открывает браузер, чтобы связать эту установку с посещением сайта."
+            }
+          }
+        }
+      },
       "Analytics": {
         "localizations": {
           "en": {
