@@ -90,6 +90,14 @@ final class AnalyticsClientTests: XCTestCase {
         XCTAssertEqual(events.last?.name, "$identify")
         XCTAssertEqual(events.last?.properties["$anon_distinct_id"], visitor.uuidString.lowercased())
         XCTAssertEqual(events.first?.distinctID, events.last?.distinctID)
+        let linkEvent = try XCTUnwrap(events.last)
+        let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: AnalyticsClient.payload(for: linkEvent)) as? [String: Any])
+        let properties = try XCTUnwrap(payload["properties"] as? [String: Any])
+        XCTAssertEqual(payload["event"] as? String, "$identify")
+        XCTAssertEqual(properties["distinct_id"] as? String, events.first?.distinctID)
+        XCTAssertEqual(properties["$anon_distinct_id"] as? String, visitor.uuidString.lowercased())
+        XCTAssertEqual(properties["$geoip_disable"] as? Bool, true)
+        XCTAssertNil(properties["text"])
         client.disable()
     }
 }

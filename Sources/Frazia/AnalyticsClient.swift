@@ -149,7 +149,7 @@ final class AnalyticsClient {
         }
     }
 
-    nonisolated private static func sendEvent(_ event: Event) async -> Bool {
+    nonisolated static func payload(for event: Event) throws -> Data {
         var properties: [String: Any] = event.properties
         properties["distinct_id"] = event.distinctID
         properties["schema_version"] = 1
@@ -158,7 +158,11 @@ final class AnalyticsClient {
         properties["$geoip_disable"] = true
         let payload: [String: Any] = ["token": token, "event": event.name, "uuid": event.uuid,
                                      "timestamp": event.timestamp, "properties": properties]
-        guard let body = try? JSONSerialization.data(withJSONObject: payload) else { return false }
+        return try JSONSerialization.data(withJSONObject: payload)
+    }
+
+    nonisolated private static func sendEvent(_ event: Event) async -> Bool {
+        guard let body = try? payload(for: event) else { return false }
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
