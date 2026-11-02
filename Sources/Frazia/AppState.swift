@@ -506,6 +506,7 @@ final class AppState: ObservableObject {
     private var hudWork: Task<Void, Never>?
     private var sessionID: UUID?
     private var savedSessionID: UUID?
+    private var analyticsFinishedOperation: UUID?
     private var recoveryLease: SessionLease?
     private var stoppedRecording: AudioRecorder.Recording?
     private var activeConfig: TranscriptionConfig?
@@ -1082,6 +1083,16 @@ final class AppState: ObservableObject {
         switch phase {
         case .recording, .transcribing, .inserting:
             let stoppedTyping = stoppedTypingOutcome()
+            if self === AppState.shared, let saved = savedSessionID, let operation = sessionID,
+               analyticsFinishedOperation != operation {
+                analyticsFinishedOperation = operation
+                let trial = onboardingTrial?.contains(recording: saved) == true
+                if phase == .inserting {
+                    AnalyticsClient.shared.recordDictation(trial: trial, delivery: .interrupted)
+                } else {
+                    AnalyticsClient.shared.recordUnsuccessfulDictation(trial: trial, outcome: .cancelled)
+                }
+            }
             insertionLease?.cancel(); insertionLease = nil; typingProgress = nil
             verificationLease?.cancel(); verificationLease = nil
             recoveryLease?.cancel(); recoveryLease = nil
@@ -1192,6 +1203,8 @@ final class AppState: ObservableObject {
         guard !text.isEmpty else { throw SpeechRecognitionFailure.empty }
         try await dictations.save(saved, raw: raw, text: text, keepAudio: result.requiresReview, needsReview: result.requiresReview, lease: lease)
         try checkSession(operation)
+        let analyticsTrial = onboardingTrial?.contains(recording: saved) == true
+        var analyticsDelivery: AnalyticsClient.Delivery = .notAttempted
         if result.requiresReview {
             transient(SpeechRecognition.reviewMessage, isError: true)
         } else if insert {
@@ -1201,6 +1214,13 @@ final class AppState: ObservableObject {
             let isTrial = onboardingTrial?.permitsVerification(recording: saved, target: target) == true
             let outcome = try await deliver(text, method: method, restore: restore, target: target, verify: verify,
                                             operation: operation, trialRecording: saved)
+            switch outcome {
+            case .inserted: analyticsDelivery = .verified
+            case .attemptedUnverified: analyticsDelivery = .unverified
+            case .requiresManualCopy: analyticsDelivery = .manual
+            case .failed: analyticsDelivery = .failed
+            case .typingInterrupted: analyticsDelivery = .interrupted
+            }
             try await dictations.recordInsertion(saved, outcome: outcome, lease: lease)
             try checkSession(operation)
             onboardingTrial?.accept(text: text, outcome: outcome, recording: saved, target: target)
@@ -1216,6 +1236,10 @@ final class AppState: ObservableObject {
             }
             showOutcome(outcome, text: text, submitted: submitted)
         } else { transient(String(localized: "Text ready in Dictations")) }
+        if self === AppState.shared, analyticsFinishedOperation != operation {
+            analyticsFinishedOperation = operation
+            AnalyticsClient.shared.recordDictation(trial: analyticsTrial, delivery: analyticsDelivery)
+        }
         await dictations.finish(saved, insertionRequested: false, lease: lease)
         try checkSession(operation)
     }
@@ -1593,6 +1617,25 @@ final class AppState: ObservableObject {
     }
 
     private func fail(_ message: String, code: String = "recognition", interrupted: Bool = false, problem: Problem? = nil) {
+        if self === AppState.shared, let saved = savedSessionID {
+            let trial = onboardingTrial?.contains(recording: saved) == true
+            let stage: AnalyticsClient.ErrorStage
+            switch phase {
+            case .recording: stage = .recording
+            case .transcribing: stage = .recognition
+            case .inserting: stage = .insertion
+            case .idle: stage = .other
+            }
+            AnalyticsClient.shared.recordDictationFailure(trial: trial, stage: stage, code: code)
+            if phase == .transcribing, let operation = sessionID, analyticsFinishedOperation != operation {
+                analyticsFinishedOperation = operation
+                let isEmpty = ["speech-empty", "speech-noSpeech", "speech-lowSignal"].contains(code)
+                AnalyticsClient.shared.recordUnsuccessfulDictation(trial: trial, outcome: isEmpty ? .empty : .failed)
+            } else if phase == .inserting, let operation = sessionID, analyticsFinishedOperation != operation {
+                analyticsFinishedOperation = operation
+                AnalyticsClient.shared.recordDictation(trial: trial, delivery: .failed)
+            }
+        }
         pressAndHold.reset()
         insertionLease?.cancel(); insertionLease = nil; typingProgress = nil
         verificationLease?.cancel(); verificationLease = nil

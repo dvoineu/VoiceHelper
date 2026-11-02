@@ -7,6 +7,12 @@ import Darwin
 @MainActor
 enum FraziaMain {
     static func main() {
+        #if !DEBUG
+        let diagnosticFlags = ["--transcribe-test", "--insert-test", "--record-test", "--list-audio-inputs", "--onboarding", "--settings"]
+        if !CommandLine.arguments.contains(where: { diagnosticFlags.contains($0) }) {
+            AnalyticsClient.classifyAtLaunch()
+        }
+        #endif
         let application = NSApplication.shared
         let delegate = AppDelegate()
         application.delegate = delegate
@@ -40,11 +46,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private let state: AppState
     private let setupEnvironment: SetupEnvironment
     private let onboarding: OnboardingState
+    private let analyticsHandoff = AnalyticsHandoff()
 
     init(state: AppState? = nil, setupEnvironment: SetupEnvironment? = nil, onboarding: OnboardingState? = nil) {
         let resolvedState = state ?? AppState.shared
         self.state = resolvedState
-        self.onboarding = onboarding ?? OnboardingState()
+        self.onboarding = onboarding ?? OnboardingState(onOutcome: { outcome in
+            guard resolvedState === AppState.shared else { return }
+            AnalyticsClient.shared.recordSetup(outcome == .completed ? .completed : .skipped)
+        })
         if let setupEnvironment {
             self.setupEnvironment = setupEnvironment
         } else {
@@ -53,6 +63,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         super.init()
     }
     private var statusItem: NSStatusItem?
+
+    func beginAnalyticsLink() {
+        guard let state = analyticsHandoff.begin(consented: AnalyticsClient.shared.isEnabled),
+              var components = URLComponents(string: "https://dvoineu.github.io/Frazia/analytics-link.html") else { return }
+        components.fragment = "state=\(state.uuidString.lowercased())"
+        if let url = components.url { NSWorkspace.shared.open(url) }
+    }
+
+    func cancelAnalyticsLink() { analyticsHandoff.cancel() }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls {
+            guard let visitor = analyticsHandoff.consume(url, consented: AnalyticsClient.shared.isEnabled) else { continue }
+            _ = AnalyticsClient.shared.linkWebsiteVisitor(visitor)
+        }
+    }
     private var statusObservation: AnyCancellable?
 
     private func installStatusItem() {
@@ -432,6 +458,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     func applicationDidFinishLaunching(_ notification: Notification) {
         let diagnostic = CommandLine.arguments.contains("--transcribe-test") || CommandLine.arguments.contains("--insert-test") || CommandLine.arguments.contains("--record-test") || CommandLine.arguments.contains("--list-audio-inputs")
         if !diagnostic { installStatusItem() }
+        if !diagnostic && state === AppState.shared { AnalyticsClient.shared.resume(installClass: AnalyticsClient.storedInstallClass()) }
         if CommandLine.arguments.contains("--list-audio-inputs") {
             do {
                 let snapshot = try CoreAudioInputs.snapshot()

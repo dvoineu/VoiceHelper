@@ -19,12 +19,14 @@ enum OnboardingStep: Int, CaseIterable, Identifiable {
 final class OnboardingState: ObservableObject {
     enum Outcome: String { case completed, skipped }
     private let defaults: UserDefaults
+    private let onOutcome: (Outcome) -> Void
     @Published private(set) var step: OnboardingStep
     @Published private(set) var outcome: Outcome?
     var needsPresentation: Bool { outcome == nil }
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard, onOutcome: @escaping (Outcome) -> Void = { _ in }) {
         self.defaults = defaults
+        self.onOutcome = onOutcome
         step = OnboardingStep(rawValue: defaults.integer(forKey: "onboarding.step")) ?? .microphone
         outcome = defaults.string(forKey: "onboarding.outcome").flatMap(Outcome.init(rawValue:))
     }
@@ -52,6 +54,7 @@ final class OnboardingState: ObservableObject {
     private func save(_ outcome: Outcome) {
         self.outcome = outcome
         defaults.set(outcome.rawValue, forKey: "onboarding.outcome")
+        onOutcome(outcome)
     }
 }
 
@@ -68,6 +71,7 @@ final class OnboardingTrial: ObservableObject {
     @Published private(set) var succeeded = false
     private var recordingID: UUID?
     var hasRecording: Bool { recordingID != nil }
+    func contains(recording: UUID) -> Bool { recordingID == recording }
     private var before: FieldSnapshot?
 
     func reset() {

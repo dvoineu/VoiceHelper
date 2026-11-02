@@ -8,6 +8,7 @@ struct OnboardingView: View {
     @StateObject private var trial = OnboardingTrial()
     @State private var microphone = Permissions.microphoneAuthorized
     @State private var accessibility = Permissions.accessibilityTrusted
+    @State private var reportedSetupErrors: Set<String> = []
     let close: () -> Void
 
     private var readiness: OnboardingReadiness {
@@ -111,7 +112,10 @@ struct OnboardingView: View {
                         Task {
                             _ = await Permissions.requestMicrophone()
                             refreshPermissions()
-                            if !microphone { Permissions.openSystemSettings(.microphone) }
+                            if !microphone {
+                                reportSetupError(stage: .microphone, code: .permissionNotGranted)
+                                Permissions.openSystemSettings(.microphone)
+                            }
                         }
                     }
                     SettingCaption(String(localized: "If access is denied or restricted, allow Frazia in System Settings → Privacy & Security → Microphone."))
@@ -147,6 +151,16 @@ struct OnboardingView: View {
                 .onChange(of: state.provider) { provider in
                     if provider != .local { state.scheduleKeyCheck() }
                 }
+                .onChange(of: state.keyCheck) { result in
+                    switch result {
+                    case .rejected: reportSetupError(stage: .provider, code: .rejected)
+                    case .offline: reportSetupError(stage: .provider, code: .offline)
+                    default: break
+                    }
+                }
+                .onChange(of: models.rows.first(where: { $0.id == state.localModelID })?.error != nil) { failed in
+                    if failed && state.provider == .local { reportSetupError(stage: .model, code: .downloadFailed) }
+                }
         case .tryIt:
             OnboardingTryView(state: state, trial: trial, readiness: readiness, repair: move)
                 .onAppear { state.onboardingTrial = trial }
@@ -160,6 +174,13 @@ struct OnboardingView: View {
     private func refreshPermissions() {
         microphone = Permissions.microphoneAuthorized
         accessibility = Permissions.accessibilityTrusted
+    }
+
+    private func reportSetupError(stage: AnalyticsClient.SetupErrorStage, code: AnalyticsClient.SetupErrorCode) {
+        guard state === AppState.shared, AnalyticsClient.shared.isEnabled else { return }
+        let key = "\(stage.rawValue):\(code.rawValue)"
+        guard reportedSetupErrors.insert(key).inserted else { return }
+        AnalyticsClient.shared.recordSetupError(stage: stage, code: code)
     }
 
     private func stepSymbol(_ step: OnboardingStep) -> String {

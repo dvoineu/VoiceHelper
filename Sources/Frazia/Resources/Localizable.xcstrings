@@ -1,6 +1,86 @@
 {
   "sourceLanguage": "en",
   "strings": {
+      "Connect website visit…": {
+        "localizations": {
+          "en": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "Connect website visit…"
+            }
+          },
+          "ru": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "Связать с посещением сайта…"
+            }
+          }
+        }
+      },
+      "Opens your browser to connect this installation with your website visit.": {
+        "localizations": {
+          "en": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "Opens your browser to connect this installation with your website visit."
+            }
+          },
+          "ru": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "Открывает браузер, чтобы связать эту установку с посещением сайта."
+            }
+          }
+        }
+      },
+      "Analytics": {
+        "localizations": {
+          "en": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "Analytics"
+            }
+          },
+          "ru": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "Аналитика"
+            }
+          }
+        }
+      },
+      "Share usage analytics": {
+        "localizations": {
+          "en": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "Share usage analytics"
+            }
+          },
+          "ru": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "Отправлять статистику использования"
+            }
+          }
+        }
+      },
+      "Send limited usage events to PostHog to help improve Frazia. Audio and dictation text are not included.": {
+        "localizations": {
+          "en": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "Send limited usage events to PostHog to help improve Frazia. Audio and dictation text are not included."
+            }
+          },
+          "ru": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "Отправлять в PostHog ограниченную статистику использования для улучшения Frazia. Аудио и текст диктовок не передаются."
+            }
+          }
+        }
+      },
     "%@ (virtual)": {
       "localizations": {
         "en": {
