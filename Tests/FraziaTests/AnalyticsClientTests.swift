@@ -121,4 +121,20 @@ final class AnalyticsClientTests: XCTestCase {
         XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("private details"))
         client.disable()
     }
+
+    func testSetupErrorUsesOnlyTypedCategoriesAndRequiresConsent() throws {
+        let suite = "analytics-test-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let client = AnalyticsClient(defaults: defaults, send: { _ in false })
+        client.recordSetupError(stage: .provider, code: .offline)
+        XCTAssertEqual(client.pendingCount, 0)
+        client.enable(installClass: .unknown)
+        client.recordSetupError(stage: .provider, code: .offline)
+        let data = try XCTUnwrap(defaults.data(forKey: "analytics.queue"))
+        let event = try XCTUnwrap(JSONDecoder().decode([AnalyticsClient.Event].self, from: data).last)
+        XCTAssertEqual(event.name, "setup_error")
+        XCTAssertEqual(event.properties, ["stage": "provider", "error_code": "offline"])
+        client.disable()
+    }
 }

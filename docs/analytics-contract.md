@@ -39,6 +39,12 @@ deduplicated. Verify the actual SDK ingestion semantics before shipping.
 | `dictation_finished` | Recognition ends or is cancelled, once per operation | `context` (`trial`, `regular`), `recognition` (`success`, `empty`, `failed`, `cancelled`), `delivery` |
 | `dictation_error` | A dictation operation fails | `context`, bounded `stage` and `error_code` categories; never an error message or HTTP status |
 
+Setup errors currently cover an unsuccessful microphone authorization request,
+provider check rejection or offline result, and a local model download failure.
+Report a given stage/category at most once while a setup window is open; do not
+send raw provider responses, hostnames, model errors, or permission polling.
+An open Accessibility settings screen does not itself prove a denial.
+
 UTM values must be length-limited and restricted to explicitly configured
 campaign values; omit unknown values rather than forwarding arbitrary input.
 Do not collect arbitrary URLs, paths, query strings, referrer paths, or fragments.

@@ -11,6 +11,8 @@ final class AnalyticsClient {
     #endif
     enum InstallClass: String { case new, existing, unknown }
     enum SetupOutcome: String { case completed, skipped }
+    enum SetupErrorStage: String { case microphone, provider, model }
+    enum SetupErrorCode: String { case permissionNotGranted = "permission_not_granted", rejected, offline, downloadFailed = "download_failed" }
     enum ErrorStage: String { case recording, recognition, insertion, other }
     enum Delivery: String { case verified, unverified, manual, failed, interrupted, notAttempted = "not_attempted" }
     struct Event: Codable, Sendable {
@@ -95,6 +97,10 @@ final class AnalyticsClient {
 
     func recordSetup(_ outcome: SetupOutcome) {
         enqueue(name: "setup_outcome", properties: ["outcome": outcome.rawValue])
+    }
+
+    func recordSetupError(stage: SetupErrorStage, code: SetupErrorCode) {
+        enqueue(name: "setup_error", properties: ["stage": stage.rawValue, "error_code": code.rawValue])
     }
 
     @discardableResult
