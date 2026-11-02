@@ -6,6 +6,8 @@ import Foundation
 final class AnalyticsClient {
     static let shared = AnalyticsClient()
     enum InstallClass: String { case new, existing, unknown }
+    enum SetupOutcome: String { case completed, skipped }
+    enum Delivery: String { case verified, unverified, manual, failed, interrupted, notAttempted = "not_attempted" }
     struct Event: Codable, Sendable {
         let uuid: String
         let timestamp: String
@@ -64,6 +66,18 @@ final class AnalyticsClient {
         queue.removeAll()
         defaults.removeObject(forKey: Self.queueKey)
         defaults.removeObject(forKey: Self.idKey)
+    }
+
+    func recordSetup(_ outcome: SetupOutcome) {
+        enqueue(name: "setup_outcome", properties: ["outcome": outcome.rawValue])
+    }
+
+    func recordDictation(trial: Bool, delivery: Delivery) {
+        enqueue(name: "dictation_finished", properties: [
+            "context": trial ? "trial" : "regular",
+            "recognition": "success",
+            "delivery": delivery.rawValue,
+        ])
     }
 
     private func enqueue(name: String, properties: [String: String]) {

@@ -1192,6 +1192,8 @@ final class AppState: ObservableObject {
         guard !text.isEmpty else { throw SpeechRecognitionFailure.empty }
         try await dictations.save(saved, raw: raw, text: text, keepAudio: result.requiresReview, needsReview: result.requiresReview, lease: lease)
         try checkSession(operation)
+        let analyticsTrial = onboardingTrial?.contains(recording: saved) == true
+        var analyticsDelivery: AnalyticsClient.Delivery = .notAttempted
         if result.requiresReview {
             transient(SpeechRecognition.reviewMessage, isError: true)
         } else if insert {
@@ -1201,6 +1203,13 @@ final class AppState: ObservableObject {
             let isTrial = onboardingTrial?.permitsVerification(recording: saved, target: target) == true
             let outcome = try await deliver(text, method: method, restore: restore, target: target, verify: verify,
                                             operation: operation, trialRecording: saved)
+            switch outcome {
+            case .inserted: analyticsDelivery = .verified
+            case .attemptedUnverified: analyticsDelivery = .unverified
+            case .requiresManualCopy: analyticsDelivery = .manual
+            case .failed: analyticsDelivery = .failed
+            case .typingInterrupted: analyticsDelivery = .interrupted
+            }
             try await dictations.recordInsertion(saved, outcome: outcome, lease: lease)
             try checkSession(operation)
             onboardingTrial?.accept(text: text, outcome: outcome, recording: saved, target: target)
@@ -1216,6 +1225,7 @@ final class AppState: ObservableObject {
             }
             showOutcome(outcome, text: text, submitted: submitted)
         } else { transient(String(localized: "Text ready in Dictations")) }
+        if self === AppState.shared { AnalyticsClient.shared.recordDictation(trial: analyticsTrial, delivery: analyticsDelivery) }
         await dictations.finish(saved, insertionRequested: false, lease: lease)
         try checkSession(operation)
     }

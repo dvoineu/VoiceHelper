@@ -44,7 +44,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     init(state: AppState? = nil, setupEnvironment: SetupEnvironment? = nil, onboarding: OnboardingState? = nil) {
         let resolvedState = state ?? AppState.shared
         self.state = resolvedState
-        self.onboarding = onboarding ?? OnboardingState()
+        self.onboarding = onboarding ?? OnboardingState(onOutcome: { outcome in
+            guard resolvedState === AppState.shared else { return }
+            AnalyticsClient.shared.recordSetup(outcome == .completed ? .completed : .skipped)
+        })
         if let setupEnvironment {
             self.setupEnvironment = setupEnvironment
         } else {

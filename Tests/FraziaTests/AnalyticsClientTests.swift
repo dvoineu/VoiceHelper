@@ -36,4 +36,27 @@ final class AnalyticsClientTests: XCTestCase {
         let disabled = AnalyticsClient(defaults: defaults, send: { _ in false })
         XCTAssertEqual(disabled.pendingCount, 0)
     }
+
+    func testSetupAndTrialAreExplicitAndContainNoDictationText() throws {
+        let suite = "analytics-test-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let client = AnalyticsClient(defaults: defaults, send: { _ in false })
+        client.recordSetup(.completed)
+        XCTAssertEqual(client.pendingCount, 0)
+        client.enable(installClass: .unknown)
+        client.recordSetup(.skipped)
+        client.recordDictation(trial: true, delivery: .unverified)
+        client.recordDictation(trial: false, delivery: .manual)
+        let data = try XCTUnwrap(defaults.data(forKey: "analytics.queue"))
+        let events = try JSONDecoder().decode([AnalyticsClient.Event].self, from: data)
+        XCTAssertEqual(events.map(\.name), ["app_first_observed", "setup_outcome", "dictation_finished", "dictation_finished"])
+        XCTAssertEqual(events[1].properties["outcome"], "skipped")
+        XCTAssertEqual(events[2].properties["context"], "trial")
+        XCTAssertEqual(events[2].properties["delivery"], "unverified")
+        XCTAssertEqual(events[3].properties["context"], "regular")
+        XCTAssertEqual(events[3].properties["delivery"], "manual")
+        XCTAssertNil(events[3].properties["text"])
+        client.disable()
+    }
 }
