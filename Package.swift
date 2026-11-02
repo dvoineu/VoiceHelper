@@ -44,6 +44,9 @@ let package = Package(
     name: "Frazia",
     defaultLocalization: "en",
     platforms: [.macOS(.v13)],
+    dependencies: [
+        .package(url: "https://github.com/PostHog/posthog-ios.git", exact: "3.93.2"),
+    ],
     targets: [
         .target(
             name: "CWhisper",
@@ -56,7 +59,7 @@ let package = Package(
         ),
         .executableTarget(
             name: "Frazia",
-            dependencies: ["CWhisper"],
+            dependencies: ["CWhisper", .product(name: "PostHog", package: "posthog-ios")],
             path: "Sources/Frazia",
             resources: [
                 .copy("Resources/SpeechDetection"),
