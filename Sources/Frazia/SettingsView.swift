@@ -225,7 +225,7 @@ private struct GeneralTab: View {
                     get: { state === AppState.shared && analyticsEnabled },
                     set: { enabled in
                         guard state === AppState.shared else { return }
-                        if enabled { AnalyticsClient.shared.enable(installClass: .unknown) }
+                        if enabled { AnalyticsClient.shared.enable(installClass: AnalyticsClient.storedInstallClass()) }
                         else { AnalyticsClient.shared.disable(); (NSApp.delegate as? AppDelegate)?.cancelAnalyticsLink() }
                     }
                 ))

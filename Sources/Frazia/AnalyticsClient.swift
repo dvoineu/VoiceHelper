@@ -27,6 +27,7 @@ final class AnalyticsClient {
     private static let queueKey = "analytics.queue"
     private static let observedKey = "analytics.firstObserved"
     private static let linkedKey = "analytics.linkRequested"
+    private static let installClassKey = "analytics.installClass"
     private let defaults: UserDefaults
     private let available: Bool
     private let send: @Sendable (Event) async -> Bool
@@ -50,6 +51,19 @@ final class AnalyticsClient {
 
     var isEnabled: Bool { available && defaults.bool(forKey: Self.consentKey) }
     var pendingCount: Int { queue.count }
+
+    /// Capture legacy evidence before onboarding can create the same keys in a
+    /// fresh installation. No identifier, event or network request is created.
+    static func classifyAtLaunch(defaults: UserDefaults = .standard) {
+        guard defaults.string(forKey: installClassKey) == nil else { return }
+        let outcome = defaults.string(forKey: "onboarding.outcome")
+        let legacy = outcome == "completed" || outcome == "skipped" || defaults.bool(forKey: "hasShownSettings")
+        defaults.set((legacy ? InstallClass.existing : .unknown).rawValue, forKey: installClassKey)
+    }
+
+    static func storedInstallClass(defaults: UserDefaults = .standard) -> InstallClass {
+        defaults.string(forKey: installClassKey).flatMap(InstallClass.init(rawValue:)) ?? .unknown
+    }
 
     func enable(installClass: InstallClass) {
         guard available else { return }

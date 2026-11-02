@@ -3,6 +3,21 @@ import XCTest
 
 @MainActor
 final class AnalyticsClientTests: XCTestCase {
+    func testInstallClassificationUsesOnlyPreexistingEvidence() throws {
+        let suite = "analytics-test-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        AnalyticsClient.classifyAtLaunch(defaults: defaults)
+        XCTAssertEqual(AnalyticsClient.storedInstallClass(defaults: defaults), .unknown)
+        defaults.set("completed", forKey: "onboarding.outcome")
+        AnalyticsClient.classifyAtLaunch(defaults: defaults)
+        XCTAssertEqual(AnalyticsClient.storedInstallClass(defaults: defaults), .unknown, "subsequent onboarding must not change the initial classification")
+        defaults.removeObject(forKey: "analytics.installClass")
+        AnalyticsClient.classifyAtLaunch(defaults: defaults)
+        XCTAssertEqual(AnalyticsClient.storedInstallClass(defaults: defaults), .existing)
+        XCTAssertNil(defaults.string(forKey: "analytics.installationID"))
+    }
+
     func testConsentAndQueueRemoval() throws {
         let suite = "analytics-test-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

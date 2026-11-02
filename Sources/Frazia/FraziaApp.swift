@@ -7,6 +7,12 @@ import Darwin
 @MainActor
 enum FraziaMain {
     static func main() {
+        #if !DEBUG
+        let diagnosticFlags = ["--transcribe-test", "--insert-test", "--record-test", "--list-audio-inputs", "--onboarding", "--settings"]
+        if !CommandLine.arguments.contains(where: { diagnosticFlags.contains($0) }) {
+            AnalyticsClient.classifyAtLaunch()
+        }
+        #endif
         let application = NSApplication.shared
         let delegate = AppDelegate()
         application.delegate = delegate
@@ -452,7 +458,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     func applicationDidFinishLaunching(_ notification: Notification) {
         let diagnostic = CommandLine.arguments.contains("--transcribe-test") || CommandLine.arguments.contains("--insert-test") || CommandLine.arguments.contains("--record-test") || CommandLine.arguments.contains("--list-audio-inputs")
         if !diagnostic { installStatusItem() }
-        if !diagnostic && state === AppState.shared { AnalyticsClient.shared.resume(installClass: .unknown) }
+        if !diagnostic && state === AppState.shared { AnalyticsClient.shared.resume(installClass: AnalyticsClient.storedInstallClass()) }
         if CommandLine.arguments.contains("--list-audio-inputs") {
             do {
                 let snapshot = try CoreAudioInputs.snapshot()
