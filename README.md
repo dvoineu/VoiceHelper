@@ -9,7 +9,7 @@
 [Сайт Frazia](https://dvoineu.github.io/VoiceHelper-downloads/) ·
 [DMG / ZIP и история версий](https://github.com/dvoineu/VoiceHelper-downloads/releases)
 
-Предыдущая опубликованная версия — VoiceHelper 1.1 (4): Apple Silicon (arm64), macOS 13+. Приложение подписано
+Сборка Frazia 1.1 (5): Apple Silicon (arm64), macOS 13+. Приложение подписано
 Developer ID и прошло нотарификацию Apple. Сайт и установочные файлы размещены
 в отдельном публичном репозитории; исходники приложения остаются приватными.
 Процесс обновления сайта и ссылок описан в [docs/github-pages.md](docs/github-pages.md).
