@@ -23,10 +23,9 @@
 
 ## Обновление сайта
 
-Черновики русской видеоинструкции хранятся отдельно от публикуемого сайта:
-[материалы и план подготовки](media/voicehelper-guide-ru/README.md),
-[Issue #109](https://github.com/dvoineu/VoiceHelper/issues/109).
-До добавления озвучки, фоновой музыки и финальной проверки их не публикуют.
+Исторические исходники русской видеоинструкции VoiceHelper хранятся отдельно
+от сайта: [архив](media/voicehelper-guide-ru/README.md). Обновлённая версия
+Frazia с озвучкой уже опубликована; дальнейшая работа — в [Issue #109](https://github.com/dvoineu/VoiceHelper/issues/109).
 
 1. Оформите Issue и изменения сайта в этом репозитории по AGENTS.md. Проверьте
    `python3 Tests/site_test.py` и синтаксис изменённых JavaScript-модулей.
