@@ -1,6 +1,8 @@
 # GitHub Pages и скачивание приложения
 
-Сайт: https://dvoineu.github.io/VoiceHelper-downloads/
+Сайт: https://dvoineu.github.io/Frazia/
+
+Исходники публичного сайта: https://github.com/dvoineu/Frazia
 
 Публичное распространение: https://github.com/dvoineu/VoiceHelper-downloads
 
@@ -31,7 +33,7 @@
 
 1. Оформите Issue и изменения сайта в этом репозитории по AGENTS.md. Проверьте
    `python3 Tests/site_test.py` и синтаксис изменённых JavaScript-модулей.
-2. В отдельном checkout публичного репозитория создайте Issue-ветку от `main`.
+2. В отдельном checkout `dvoineu/Frazia` создайте Issue-ветку от `main`.
    Скопируйте только `site/` и `Tests/site_test.py`. Просмотрите полный diff:
    публичные файлы не должны ссылаться на приватные исходники, обещать доступную
    сборку из них или включать локальные диагностические данные.
@@ -39,7 +41,7 @@
    deployment разрешён только после merge в `main` и по ручному workflow_dispatch
    на `main`. Merge требует разрешения владельца.
 4. После merge проверьте Pages deployment, RU/EN, загрузку ассетов под префиксом
-   `/VoiceHelper-downloads/` и обе ссылки скачивания без авторизации.
+   `/Frazia/` и обе ссылки скачивания без авторизации.
 
 GitHub Pages настроен на GitHub Actions. Загружается только каталог `site/`,
 а не весь checkout. Дистрибутивы в Pages artifact и Git не входят.
