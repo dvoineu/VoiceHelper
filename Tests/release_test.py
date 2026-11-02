@@ -39,7 +39,7 @@ class ReleaseTests(unittest.TestCase):
 
     def final_dirs(self):
         root = self.root / "build/releases"
-        return list(root.glob("VoiceHelper-*")) if root.exists() else []
+        return list(root.glob("Frazia-*")) if root.exists() else []
 
     def test_release_preconditions_never_emit_artifacts(self):
         for scenario in ["missing-identity", "wrong-identity", "profile", "extra-entitlements"]:
@@ -62,7 +62,7 @@ class ReleaseTests(unittest.TestCase):
         result = self.release("prepare", "--version", "1.1", "--build-number", "3")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         work = next((self.root / "build/releases").glob(".work-*"))
-        self.assertTrue((work / "VoiceHelper.app").exists())
+        self.assertTrue((work / "Frazia.app").exists())
         self.assertEqual(self.final_dirs(), [])
         self.assertFalse(any(x[:2] == ["xcrun", "notarytool"] for x in self.calls()))
         result = self.release("resume", str(work), "--notary-profile", "Fixture")
@@ -119,7 +119,7 @@ class ReleaseTests(unittest.TestCase):
         for line in (output / "SHA256SUMS").read_text().splitlines():
             expected, name = line.split("  ")
             self.assertEqual(hashlib.sha256((output / name).read_bytes()).hexdigest(), expected)
-        self.assertFalse((self.root / "build/VoiceHelper.app").exists())
+        self.assertFalse((self.root / "build/Frazia.app").exists())
 
     def test_modified_submission_cannot_reuse_receipt(self):
         self.env["VH_RELEASE_FAILURE"] = "pending"
