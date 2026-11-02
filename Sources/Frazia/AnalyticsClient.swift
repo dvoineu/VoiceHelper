@@ -11,6 +11,7 @@ final class AnalyticsClient {
     #endif
     enum InstallClass: String { case new, existing, unknown }
     enum SetupOutcome: String { case completed, skipped }
+    enum ErrorStage: String { case recording, recognition, insertion, other }
     enum Delivery: String { case verified, unverified, manual, failed, interrupted, notAttempted = "not_attempted" }
     struct Event: Codable, Sendable {
         let uuid: String
@@ -111,6 +112,27 @@ final class AnalyticsClient {
             "context": trial ? "trial" : "regular",
             "recognition": "success",
             "delivery": delivery.rawValue,
+        ])
+    }
+
+    /// The app's local failure code may contain an HTTP status or other detail.
+    /// Only these fixed categories are allowed to leave the device.
+    func recordDictationFailure(trial: Bool, stage: ErrorStage, code: String) {
+        let category: String
+        switch code {
+        case "speech-empty", "speech-noSpeech", "speech-lowSignal": category = "no_speech"
+        case "speech-invalid": category = "invalid_audio"
+        case "timeout": category = "timeout"
+        case "storage": category = "storage"
+        case "resource-limit": category = "resource_limit"
+        case "insertion": category = "insertion"
+        case let value where value.hasPrefix("http-"): category = "service"
+        default: category = "other"
+        }
+        enqueue(name: "dictation_error", properties: [
+            "context": trial ? "trial" : "regular",
+            "stage": stage.rawValue,
+            "error_code": category,
         ])
     }
 

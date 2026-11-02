@@ -100,4 +100,25 @@ final class AnalyticsClientTests: XCTestCase {
         XCTAssertNil(properties["text"])
         client.disable()
     }
+
+    func testFailureEventsUseBoundedCodesAndRespectConsent() throws {
+        let suite = "analytics-test-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let client = AnalyticsClient(defaults: defaults, send: { _ in false })
+        client.recordDictationFailure(trial: false, stage: .recognition, code: "private details")
+        XCTAssertEqual(client.pendingCount, 0)
+        client.enable(installClass: .unknown)
+        client.recordDictationFailure(trial: true, stage: .recognition, code: "http-503")
+        client.recordDictationFailure(trial: false, stage: .recording, code: "private details")
+        let data = try XCTUnwrap(defaults.data(forKey: "analytics.queue"))
+        let events = try JSONDecoder().decode([AnalyticsClient.Event].self, from: data)
+        XCTAssertEqual(events[1].properties["error_code"], "service")
+        XCTAssertEqual(events[1].properties["context"], "trial")
+        XCTAssertEqual(events[1].name, "dictation_error")
+        XCTAssertEqual(events[1].properties["stage"], "recognition")
+        XCTAssertEqual(events[2].properties["error_code"], "other")
+        XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("private details"))
+        client.disable()
+    }
 }

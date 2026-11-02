@@ -1603,6 +1603,17 @@ final class AppState: ObservableObject {
     }
 
     private func fail(_ message: String, code: String = "recognition", interrupted: Bool = false, problem: Problem? = nil) {
+        if self === AppState.shared, let saved = savedSessionID {
+            let trial = onboardingTrial?.contains(recording: saved) == true
+            let stage: AnalyticsClient.ErrorStage
+            switch phase {
+            case .recording: stage = .recording
+            case .transcribing: stage = .recognition
+            case .inserting: stage = .insertion
+            case .idle: stage = .other
+            }
+            AnalyticsClient.shared.recordDictationFailure(trial: trial, stage: stage, code: code)
+        }
         pressAndHold.reset()
         insertionLease?.cancel(); insertionLease = nil; typingProgress = nil
         verificationLease?.cancel(); verificationLease = nil

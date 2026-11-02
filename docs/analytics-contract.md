@@ -37,6 +37,7 @@ deduplicated. Verify the actual SDK ingestion semantics before shipping.
 | `setup_outcome` | Setup completed or skipped | `outcome` (`completed`, `skipped`) |
 | `setup_error` | A setup action fails, not repeated polling | bounded `stage` and `error_code` enums |
 | `dictation_finished` | Recognition ends or is cancelled, once per operation | `context` (`trial`, `regular`), `recognition` (`success`, `empty`, `failed`, `cancelled`), `delivery` |
+| `dictation_error` | A dictation operation fails | `context`, bounded `stage` and `error_code` categories; never an error message or HTTP status |
 
 UTM values must be length-limited and restricted to explicitly configured
 campaign values; omit unknown values rather than forwarding arbitrary input.
