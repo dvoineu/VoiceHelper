@@ -76,6 +76,10 @@ of such evidence is not proof of a new user. Use `unknown` when classification
 is ambiguous. Never classify an update of a known existing installation as new.
 Define and test the exact migration evidence with #121 before implementation.
 Reinstallation or clearing storage may create a new ID.
+Withdrawing consent deletes the installation ID and unsent events. If consent
+is later granted again, a new ID and first-observed event are created, so this
+can count the same physical installation twice; do not interpret it as a new
+person. A discarded offline first-observed event is not reconstructed.
 
 The initial conversion window is 14 days; reporting timezone is Europe/Minsk.
 Setup completion and trial success are separate diagnostics, not required

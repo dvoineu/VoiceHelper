@@ -52,6 +52,26 @@ final class AnalyticsClientTests: XCTestCase {
         XCTAssertEqual(disabled.pendingCount, 0)
     }
 
+    func testReenabledConsentStartsANewAnonymousObservation() throws {
+        let suite = "analytics-test-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let client = AnalyticsClient(defaults: defaults, send: { _ in false })
+        client.enable(installClass: .unknown)
+        let firstID = try XCTUnwrap(defaults.string(forKey: "analytics.installationID"))
+        client.disable()
+        XCTAssertNil(defaults.string(forKey: "analytics.installationID"))
+        client.enable(installClass: .unknown)
+        let secondID = try XCTUnwrap(defaults.string(forKey: "analytics.installationID"))
+        XCTAssertNotEqual(firstID, secondID)
+        let data = try XCTUnwrap(defaults.data(forKey: "analytics.queue"))
+        let events = try JSONDecoder().decode([AnalyticsClient.Event].self, from: data)
+        XCTAssertEqual(events.map(\.name), ["app_first_observed"])
+        XCTAssertEqual(events[0].distinctID, secondID)
+        XCTAssertTrue(client.linkWebsiteVisitor(UUID()))
+        client.disable()
+    }
+
     func testSetupAndTrialAreExplicitAndContainNoDictationText() throws {
         let suite = "analytics-test-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

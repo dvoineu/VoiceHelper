@@ -94,6 +94,8 @@ final class AnalyticsClient {
         defaults.removeObject(forKey: Self.queueKey)
         defaults.removeObject(forKey: Self.idKey)
         defaults.removeObject(forKey: Self.linkedKey)
+        // A later opt-in starts a new anonymous observation with a new ID.
+        defaults.removeObject(forKey: Self.observedKey)
     }
 
     func recordSetup(_ outcome: SetupOutcome) {
