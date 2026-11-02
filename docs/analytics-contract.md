@@ -1,0 +1,118 @@
+# Frazia analytics contract (draft)
+
+Issue #119; epic #118. This is a proposed contract, not a description of
+implemented telemetry. PostHog setup, identity linking and consent remain to be
+verified before collection is enabled.
+
+Project setup observed on 2026-11-02: EU Cloud project 331823, ingest host
+`https://eu.i.posthog.com`, Free plan selected with no card requested. The
+project's public write-only token is available in its PostHog project settings.
+Web autocapture, web vitals and session replay were verified disabled in project
+settings; SDK-side defaults and heatmaps still require verification during
+integration. The project had no events at the time of setup.
+
+## Objective
+
+Use one PostHog Cloud Free project to measure unique visitors through the ordered
+funnel: website visit → DMG/ZIP download click → first app launch → first
+successful non-trial dictation. A first launch is a proxy for installation; a
+click does not prove that the download finished. Browser visitors and app
+installations are pseudonymous identifiers, not verified people.
+
+## Events
+
+Names below are the proposed explicit event names. Automatic event capture and
+session replay must be disabled. All events carry `schema_version` (1),
+`source` (`web` or `app`) and `environment` (`production` or `test`). App
+events also carry `app_version`. The SDK's distinct ID is a random browser or
+installation ID, never a hardware fingerprint. Each logical app event has a
+stable random event ID and original occurrence timestamp so retries can be
+deduplicated. Verify the actual SDK ingestion semantics before shipping.
+
+| Event | When | Additional allowed properties |
+| --- | --- | --- |
+| `site_visited` | Public landing page is viewed; exclude identity handoff | `language`, bounded `referrer_category` (`search`, `github`, `social`, `other`, `unknown`) |
+| `download_clicked` | Actual DMG or ZIP link clicked, not the link to the page section | `format` (`dmg`, `zip`), `release_version` |
+| `app_first_observed` | First launch observed by analytics on this installation | `install_class` (`new`, `existing`, `unknown`), `link_state` |
+| `setup_outcome` | Setup completed or skipped | `outcome` (`completed`, `skipped`) |
+| `setup_error` | A setup action fails, not repeated polling | bounded `stage` and `error_code` enums |
+| `dictation_finished` | Recognition ends or is cancelled, once per operation | `context` (`trial`, `regular`), `recognition` (`success`, `empty`, `failed`, `cancelled`), `delivery` |
+| `dictation_error` | A dictation operation fails | `context`, bounded `stage` and `error_code` categories; never an error message or HTTP status |
+
+Setup errors currently cover an unsuccessful microphone authorization request,
+provider check rejection or offline result, and a local model download failure.
+Report a given stage/category at most once while a setup window is open; do not
+send raw provider responses, hostnames, model errors, or permission polling.
+An open Accessibility settings screen does not itself prove a denial.
+
+UTM values must be length-limited and restricted to explicitly configured
+campaign values; omit unknown values rather than forwarding arbitrary input.
+Do not collect arbitrary URLs, paths, query strings, referrer paths, or fragments.
+No event may include speech, recognized text, clipboard contents, target app or
+document, credentials, error messages, or stack traces. Inspect both explicit
+properties and SDK-added defaults before release.
+
+`recognition=success` means a non-empty result is available to the user. The
+first such `regular` event is activation, including when delivery requires
+manual action. Trial, empty, failure and cancellation do not activate. Map
+`InsertionOutcome.inserted` to `verified`, `attemptedUnverified` to
+`unverified`, `requiresManualCopy` to `manual`, `failed` to `failed`, and
+`typingInterrupted` to `interrupted`. Use `not_attempted` where applicable.
+Delivery is independent of recognition; never claim unverified insertion was
+confirmed. Do not transmit typing progress or reason strings.
+
+## Identity and reporting
+
+The website and app do not share an ID automatically. Issue #122 must validate a
+consent-compatible handoff and PostHog identity merge, including events sent
+before linking, without registration, IP matching or fingerprinting. A browser
+handoff is a candidate, not a completed solution. Missing, rejected or ambiguous
+links stay unlinked; never infer a match. Report linked, unlinked and unknown
+installations and the linked share alongside the funnel. Count unique IDs per
+step, not event totals, and exclude test traffic.
+
+Classify existing installations from reliable pre-analytics local state; absence
+of such evidence is not proof of a new user. Use `unknown` when classification
+is ambiguous. Never classify an update of a known existing installation as new.
+Define and test the exact migration evidence with #121 before implementation.
+Reinstallation or clearing storage may create a new ID.
+Withdrawing consent deletes the installation ID and unsent events. If consent
+is later granted again, a new ID and first-observed event are created, so this
+can count the same physical installation twice; do not interpret it as a new
+person. A discarded offline first-observed event is not reconstructed.
+
+The initial conversion window is 14 days; reporting timezone is Europe/Minsk.
+Setup completion and trial success are separate diagnostics, not required
+steps: someone who skips setup can still activate. D1 and D7 retention count a
+subsequent successful regular dictation on the next or seventh calendar day
+after activation, respectively. Exclude cohorts that have not had the complete
+observation day. Preserve original timestamps for offline events.
+
+## Collection controls and operations
+
+Resolve collection choice, disclosure, deletion and queued-event behavior with
+the existing privacy work #4 before enabling telemetry. Refusing or disabling
+analytics must not block dictation or installation. On disable, stop collection
+and discard queued unsent events. Bound any offline queue; SDK/network failure
+must not block the main thread. Test builds, CI and previews must not send to
+the production project. Only the public project token may ship in clients;
+administrative keys must never be embedded.
+
+Use the Free plan with no payment card or paid features. As stated on the
+[pricing page](https://posthog.com/pricing) when this contract was drafted,
+the free allowance is 1 million analytics events per month, with one year of
+event retention; events over the limit on the free plan are dropped. Recheck
+terms during setup. Set usage notifications and monitor volume; for example,
+10,000 users emitting 50 events each would use 500,000 events per month, before
+other traffic. This estimate is not a reservation or a guarantee of usage.
+
+## Release gates
+
+- Verify PostHog Free project access and settings with the owner; no account
+  access or project setup is claimed by this draft.
+- Verify SDK defaults, allowed event properties, retry deduplication and
+  privacy controls using captured synthetic payloads.
+- Test identity handoff with two users and unmatched cases; show coverage and
+  do not label aggregate GitHub release download counts as a per-user step.
+- Verify funnel and D1/D7 with controlled timestamps and mature cohorts. Record
+  the first production version and date; historic activity is not reconstructed.

@@ -40,6 +40,9 @@ report(1800, count: result.samples.count)
 
 def source(path, ref):
     if ref:
+        probe = subprocess.run(["git", "cat-file", "-e", f"{ref}:{path}"], cwd=ROOT, capture_output=True)
+        if probe.returncode:
+            path = path.replace("Sources/Frazia/", "Sources/VoiceHelper/")
         return subprocess.check_output(["git", "show", f"{ref}:{path}"], cwd=ROOT, text=True)
     return (ROOT / path).read_text()
 
@@ -50,9 +53,9 @@ def main():
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="vh11-capture-") as temp:
         for name, ref in [("baseline", args.baseline), ("bounded", None)]:
-            recorder = source("Sources/VoiceHelper/AudioRecorder.swift", ref)
+            recorder = source("Sources/Frazia/AudioRecorder.swift", ref)
             chunks = recorder[recorder.index("struct PCMChunkBuffer"):recorder.index("/// Lifecycle")]
-            capture = source("Sources/VoiceHelper/AudioCaptureEngine.swift", ref)
+            capture = source("Sources/Frazia/AudioCaptureEngine.swift", ref)
             capture = capture[capture.index("final class AudioCaptureBuffer"):]
             limits = "enum ResourceLimits { static let recordingSamples = 9600000; static let convertedBlockFrames = 65536 }\n"
             path = Path(temp) / (name + ".swift")

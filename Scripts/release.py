@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Developer ID website releases. No credentials or publishing in this script.
 
-Adapted to VoiceHelper's static SwiftPM bundle from macos-spm-app-packaging's
+Adapted to Frazia's static SwiftPM bundle from macos-spm-app-packaging's
 sign-and-notarize workflow. Apple credentials stay in a named Keychain profile.
 Only accepted, stapled and verified artifacts are moved to the final directory.
 """
@@ -122,7 +122,7 @@ def metadata(version, build, arch):
         raise ReleaseError("Build number must be a positive integer")
     if arch not in ("arm64", "x86_64"):
         raise ReleaseError("Only a native arm64 or x86_64 build is supported; universal is not claimed")
-    return f"VoiceHelper-{version}-{build}-{arch}"
+    return f"Frazia-{version}-{build}-{arch}"
 
 
 def prepare(args):
@@ -141,7 +141,7 @@ def prepare(args):
     save(work, state)
     print(f"Release workspace: {work}", flush=True)
     env = dict(os.environ, VOICEHELPER_SIGNING_MODE="release",
-               VOICEHELPER_APP_OUTPUT=str(work / "VoiceHelper.app"),
+               VOICEHELPER_APP_OUTPUT=str(work / "Frazia.app"),
                VOICEHELPER_SWIFT_SCRATCH=str(work / "swift-build"),
                VOICEHELPER_VERSION=args.version, VOICEHELPER_BUILD_NUMBER=args.build_number)
     # The real build can take minutes; log stays in the local ignored workspace.
@@ -205,14 +205,14 @@ def finish(work, state, profile):
         raise ReleaseError("Invalid workspace metadata or release already exists")
     if state["signing_identity"] != identity():
         raise ReleaseError("Resume must use the same Developer ID identity as the original build")
-    app = work / "VoiceHelper.app"
+    app = work / "Frazia.app"
     verify_app(app)
     info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
     if (info.get("CFBundleIdentifier") != "dev.voicehelper.VoiceHelper"
             or info.get("CFBundleShortVersionString") != state["version"]
             or info.get("CFBundleVersion") != state["build"]):
         raise ReleaseError("Built app metadata does not match the release workspace")
-    arches = run(["lipo", "-archs", app / "Contents/MacOS/VoiceHelper"]).stdout.split()
+    arches = run(["lipo", "-archs", app / "Contents/MacOS/Frazia"]).stdout.split()
     if arches != [state["arch"]]:
         raise ReleaseError("Binary architecture does not match the artifact name")
     submission_zip = work / "app-for-notarization.zip"
@@ -227,10 +227,10 @@ def finish(work, state, profile):
     if not dmg.exists():
         image = work / "image"
         image.mkdir(exist_ok=True)
-        run(["ditto", app, image / "VoiceHelper.app"])
+        run(["ditto", app, image / "Frazia.app"])
         (image / "Applications").symlink_to("/Applications")
         shutil.copy2(ROOT / "Resources/INSTALL.txt", image / "INSTALL.txt")
-        run(["hdiutil", "create", "-volname", "VoiceHelper", "-srcfolder", image,
+        run(["hdiutil", "create", "-volname", "Frazia", "-srcfolder", image,
              "-format", "UDZO", "-ov", dmg])
         run(["codesign", "--force", "--timestamp", "--sign", identity(), dmg])
     accepted(work, state, "dmg", dmg, profile)
@@ -243,13 +243,13 @@ def finish(work, state, profile):
     archive(app, zipped)  # ZIP must contain the STAPLED app, not the submitted app.
     with tempfile.TemporaryDirectory(prefix="verify-", dir=work) as extracted:
         run(["ditto", "-x", "-k", zipped, extracted])
-        gatekeeper(Path(extracted) / "VoiceHelper.app")
+        gatekeeper(Path(extracted) / "Frazia.app")
     # Inspect the app from the actual final image, then always detach it.
     mount = work / "mounted"
     mount.mkdir(exist_ok=True)
     run(["hdiutil", "attach", "-readonly", "-nobrowse", "-mountpoint", mount, dmg])
     try:
-        gatekeeper(mount / "VoiceHelper.app")
+        gatekeeper(mount / "Frazia.app")
     finally:
         run(["hdiutil", "detach", mount])
     checksums = "".join(f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n" for p in [dmg, zipped])

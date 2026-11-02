@@ -65,6 +65,9 @@ class Sink(BaseHTTPRequestHandler):
 
 def source(path, ref=None):
     if ref:
+        probe = subprocess.run(["git", "cat-file", "-e", f"{ref}:{path}"], cwd=ROOT, capture_output=True)
+        if probe.returncode:
+            path = path.replace("Sources/Frazia/", "Sources/VoiceHelper/")
         return subprocess.check_output(["git", "show", f"{ref}:{path}"], cwd=ROOT, text=True)
     return (ROOT / path).read_text()
 
@@ -80,15 +83,15 @@ def main():
     try:
         with tempfile.TemporaryDirectory(prefix="vh11-http-") as temp:
             for name, ref in [("baseline", args.baseline), ("streamed", None)]:
-                encoding = source("Sources/VoiceHelper/AudioRecorder.swift", ref)
+                encoding = source("Sources/Frazia/AudioRecorder.swift", ref)
                 encoding = encoding[encoding.index("enum AudioEncoding"):]
-                error = source("Sources/VoiceHelper/WhisperLocalTranscriber.swift", ref)
+                error = source("Sources/Frazia/WhisperLocalTranscriber.swift", ref)
                 error = error[error.index("enum TranscriptionError"):error.index("/// Local speech-to-text")]
-                code = WRAPPER + error + encoding + source("Sources/VoiceHelper/TranscriptionDeadline.swift", ref)
-                code += source("Sources/VoiceHelper/ResourceLimits.swift")
+                code = WRAPPER + error + encoding + source("Sources/Frazia/TranscriptionDeadline.swift", ref)
+                code += source("Sources/Frazia/ResourceLimits.swift")
                 if ref is None:
-                    code += source("Sources/VoiceHelper/MultipartAudioBody.swift")
-                code += source("Sources/VoiceHelper/OpenAITranscriber.swift", ref) + BENCH
+                    code += source("Sources/Frazia/MultipartAudioBody.swift")
+                code += source("Sources/Frazia/OpenAITranscriber.swift", ref) + BENCH
                 path = Path(temp) / (name + ".swift")
                 executable = Path(temp) / name
                 path.write_text(code)
