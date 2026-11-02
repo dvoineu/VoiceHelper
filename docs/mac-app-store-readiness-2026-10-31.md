@@ -2,6 +2,11 @@
 
 Дата проверки: **31 октября 2026**. Исследование: [#93](https://github.com/dvoineu/VoiceHelper/issues/93).
 База исходников: `main` на `fb49af5e0caf6ba870f819db23899e611b38b92f`.
+**Исторический снимок:** выводы о коде, статусе задач, правилах и ценах относятся
+к указанной дате и ревизии. После исследования приложение переименовано в Frazia,
+прямой выпуск опубликован, а отдельный sandbox-прототип описан в #94 и PR #97.
+Перед решениями о выпуске нужно заново проверить действующие правила и код;
+исторические ссылки на исходники закреплены за исследованной ревизией.
 Это анализ исходников и первичных источников, а не результат App Review или запуска sandbox-сборки.
 Владелец подтвердил: действующий аккаунт App Store уже есть и работает, сам владелец находится в Беларуси. Повторная регистрация не нужна; состояние соглашений, банка и Small Business Program в аккаунте не проверялось.
 
@@ -24,7 +29,7 @@
 
 Нужно различать три вещи: распознавание речи Whisper, обычную Dictation macOS и функции Apple Intelligence, включая редактирование текста. Доступность различается по конкретной функции. На дату проверки русский, украинский и польский отсутствуют в опубликованном списке языков Apple Intelligence; обычная Dictation macOS эти языки поддерживает, а русский также присутствует в списке on-device dictation. Поэтому отсутствие Apple Intelligence само по себе не доказывает неудовлетворённый спрос на диктовку. [Языки Apple Intelligence](https://support.apple.com/ru-ru/121115), [доступность функций macOS](https://www.apple.com/macos/feature-availability/).
 
-В текущем [AppState.swift](../Sources/VoiceHelper/AppState.swift) русский, украинский, польский и арабский уже можно выбрать для распознавания. Предлагаемый первый фокус — русскоязычные пользователи, затем проверка украинского и польского с носителями языка. Это гипотеза удобства запуска и сбора обратной связи, не измеренная оценка размера рынка. Другие языки сохранять доступными; языковую аудиторию определять через описание и тестирование, а не через блокировку языков или стран.
+В текущем [AppState.swift](https://github.com/dvoineu/VoiceHelper/blob/fb49af5e0caf6ba870f819db23899e611b38b92f/Sources/VoiceHelper/AppState.swift) русский, украинский, польский и арабский уже можно выбрать для распознавания. Предлагаемый первый фокус — русскоязычные пользователи, затем проверка украинского и польского с носителями языка. Это гипотеза удобства запуска и сбора обратной связи, не измеренная оценка размера рынка. Другие языки сохранять доступными; языковую аудиторию определять через описание и тестирование, а не через блокировку языков или стран.
 
 Белорусский есть в языковом словаре Whisper, но его нет в обычном списке Dictation Apple и явном выборе языков VoiceHelper. Это кандидат на отдельную проверку качества, не обещание готовой поддержки. Наличие кода языка не гарантирует полезную точность выбранной модели. [Whisper tokenizer](https://github.com/openai/whisper/blob/main/whisper/tokenizer.py), [Apple Dictation](https://www.apple.com/macos/feature-availability/).
 
@@ -40,7 +45,7 @@ Apple требует sandbox для MAS (2.4.5). Также требуются �
 
 Apple DTS прямо подтверждает, что assistive Accessibility API в sandbox не поддерживаются. Пользовательское разрешение в System Settings этого не исправляет. `com.apple.security.accessibility` — несуществующий entitlement. [Ответ DTS](https://developer.apple.com/forums/thread/794253), [разъяснение entitlements](https://developer.apple.com/forums/thread/799000), [App Sandbox](https://developer.apple.com/documentation/security/protecting-user-data-with-app-sandbox).
 
-В нашем [InsertionTarget.swift](../Sources/VoiceHelper/InsertionTarget.swift) используются `AXUIElementCreateSystemWide`, чтение focused field/selection, запись `kAXSelectedTextAttribute`, определение каретки и публикация keyboard/mouse events. Это существенная часть продукта. Там же `SecureInput.ownerPID()` читает `kCGSSessionSecureInputPID` из IORegistry: это отдельно требует устранения зависимости от неподдерживаемого механизма для MAS.
+В нашем [InsertionTarget.swift](https://github.com/dvoineu/VoiceHelper/blob/fb49af5e0caf6ba870f819db23899e611b38b92f/Sources/VoiceHelper/InsertionTarget.swift) используются `AXUIElementCreateSystemWide`, чтение focused field/selection, запись `kAXSelectedTextAttribute`, определение каретки и публикация keyboard/mouse events. Это существенная часть продукта. Там же `SecureInput.ownerPID()` читает `kCGSSessionSecureInputPID` из IORegistry: это отдельно требует устранения зависимости от неподдерживаемого механизма для MAS.
 
 **Это не доказательство, что вся диктовка в MAS невозможна.** В обсуждении sandbox-диктовки автор сообщает об успешном clipboard + `CGEvent.post` в TextEdit. Это опыт стороннего разработчика, а не одобрение Apple. DTS подтверждает отсутствие поддерживаемого способа узнать, есть ли focused editable field, или проверить принятие вставки; системный Secure Input можно определить, его владельца поддерживаемым способом — нет. [Обсуждение и ответ Apple](https://developer.apple.com/forums/thread/848711).
 
@@ -51,13 +56,13 @@ Apple DTS прямо подтверждает, что assistive Accessibility AP
 | Область | Найдено | Что сделать перед отправкой |
 | --- | --- | --- |
 | Sandbox | В tracked-файлах нет `.entitlements`; локальный `codesign -d --entitlements` не вывел entitlements | Отдельная MAS-конфигурация с проверенными capabilities; локальный build не считать sandbox-тестом |
-| Подпись | [sign-app.sh](../Scripts/sign-app.sh) ищет Apple Development, иначе ad-hoc; нет store packaging/upload pipeline | Store signing/provisioning и валидация Apple. SwiftPM не запрещён и сам по себе не требует переписывания проекта |
-| Микрофон | [Info.plist](../Resources/Info.plist) уже содержит `NSMicrophoneUsageDescription` | Включить Audio Input capability средствами Xcode; проверить разрешение и отказ в sandbox |
-| Клавиши и вставка | [HotkeyManager.swift](../Sources/VoiceHelper/HotkeyManager.swift), `InsertionTarget`, `SubmitKey` | Проверить tap/hold, смену приложений, secure input, denied permissions; не объявлять весь CGEvent запрещённым |
-| Модели | [ModelStore.swift](../Sources/VoiceHelper/ModelStore.swift): Hugging Face, закреплены размеры/SHA-256 | Проверить контейнер, миграцию, размер загрузки, лицензии и доступность моделей reviewer |
+| Подпись | [sign-app.sh](https://github.com/dvoineu/VoiceHelper/blob/fb49af5e0caf6ba870f819db23899e611b38b92f/Scripts/sign-app.sh) ищет Apple Development, иначе ad-hoc; нет store packaging/upload pipeline | Store signing/provisioning и валидация Apple. SwiftPM не запрещён и сам по себе не требует переписывания проекта |
+| Микрофон | [Info.plist](https://github.com/dvoineu/VoiceHelper/blob/fb49af5e0caf6ba870f819db23899e611b38b92f/Resources/Info.plist) уже содержит `NSMicrophoneUsageDescription` | Включить Audio Input capability средствами Xcode; проверить разрешение и отказ в sandbox |
+| Клавиши и вставка | [HotkeyManager.swift](https://github.com/dvoineu/VoiceHelper/blob/fb49af5e0caf6ba870f819db23899e611b38b92f/Sources/VoiceHelper/HotkeyManager.swift), `InsertionTarget`, `SubmitKey` | Проверить tap/hold, смену приложений, secure input, denied permissions; не объявлять весь CGEvent запрещённым |
+| Модели | [ModelStore.swift](https://github.com/dvoineu/VoiceHelper/blob/fb49af5e0caf6ba870f819db23899e611b38b92f/Sources/VoiceHelper/ModelStore.swift): Hugging Face, закреплены размеры/SHA-256 | Проверить контейнер, миграцию, размер загрузки, лицензии и доступность моделей reviewer |
 | Cloud | OpenAI/Groq/custom HTTP и Deepgram WebSocket, ключи в Keychain | Явное согласие до отправки голоса; адресат, стоимость и политика провайдера раскрыты заранее |
 | Privacy | Есть пояснения передачи аудио в Settings и подтверждение повторной cloud-отправки в History | Не найден полноценный policy URL/первичное явное cloud-consent. Пассивную подпись не считать доказательством соответствия |
-| History | [SessionStore.swift](../Sources/VoiceHelper/SessionStore.swift): ограничение хранения, AES-GCM, ключ в Keychain | Проверить удаление/TTL/перезапуск/миграцию и отсутствие чувствительных данных в диагностике |
+| History | [SessionStore.swift](https://github.com/dvoineu/VoiceHelper/blob/fb49af5e0caf6ba870f819db23899e611b38b92f/Sources/VoiceHelper/SessionStore.swift): ограничение хранения, AES-GCM, ключ в Keychain | Проверить удаление/TTL/перезапуск/миграцию и отсутствие чувствительных данных в диагностике |
 | Поддерживаемые Mac | Deployment target macOS 13; `build.sh` собирает архитектуру текущего Mac; существующий локальный бинарник arm64 | Заявлять только проверенные ОС/чипы; Universal не обязателен для Apple Silicon-only версии |
 | Готовность продукта | Открыты стабильность [#43](https://github.com/dvoineu/VoiceHelper/issues/43), QA [#18](https://github.com/dvoineu/VoiceHelper/issues/18), onboarding [#17](https://github.com/dvoineu/VoiceHelper/issues/17) | Подтвердить актуальность дефектов и устранить блокирующие; открытый Issue сам по себе не доказывает воспроизведение бага |
 
