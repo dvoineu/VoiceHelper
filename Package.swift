@@ -2,7 +2,7 @@
 import PackageDescription
 import Foundation
 
-// VoiceHelper — dictation for macOS: press a hotkey, speak, text appears at the caret.
+// Frazia — dictation for macOS: press a hotkey, speak, text appears at the caret.
 // Local inference ships as static libs built from Vendor/whisper.cpp (see build.sh).
 
 let packageRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
@@ -41,7 +41,7 @@ for lib in libs {
 }
 
 let package = Package(
-    name: "VoiceHelper",
+    name: "Frazia",
     defaultLocalization: "en",
     platforms: [.macOS(.v13)],
     targets: [
@@ -55,9 +55,9 @@ let package = Package(
             linkerSettings: whisperLinkerSettings
         ),
         .executableTarget(
-            name: "VoiceHelper",
+            name: "Frazia",
             dependencies: ["CWhisper"],
-            path: "Sources/VoiceHelper",
+            path: "Sources/Frazia",
             resources: [
                 .copy("Resources/SpeechDetection"),
                 .process("Resources/Localizable.xcstrings"),
@@ -68,7 +68,7 @@ let package = Package(
                 .unsafeFlags(["-Xcc", "-I\(ggmlIncludeDir)"]),
             ]
         ),
-        .testTarget(name: "VoiceHelperTests", dependencies: ["VoiceHelper"]),
+        .testTarget(name: "FraziaTests", dependencies: ["Frazia"]),
     ],
     cxxLanguageStandard: .gnucxx14
 )

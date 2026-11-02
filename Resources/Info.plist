@@ -10,29 +10,38 @@
 		<string>ru</string>
 	</array>
 	<key>CFBundleDisplayName</key>
-	<string>VoiceHelper</string>
+	<string>Frazia</string>
 	<key>CFBundleIconFile</key>
 	<string>AppIcon.icns</string>
 	<key>CFBundleExecutable</key>
-	<string>VoiceHelper</string>
+	<string>Frazia</string>
 	<key>CFBundleIdentifier</key>
 	<string>dev.voicehelper.VoiceHelper</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>VoiceHelper</string>
+	<string>Frazia</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>dev.voicehelper.frazia.analytics</string>
+			<key>CFBundleURLSchemes</key>
+			<array><string>frazia</string></array>
+		</dict>
+	</array>
 	<key>CFBundleShortVersionString</key>
 	<string>1.1</string>
 	<key>CFBundleVersion</key>
-	<string>2</string>
+	<string>5</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>13.0</string>
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>VoiceHelper records your speech and turns it into text at the cursor.</string>
+	<string>Frazia records your speech and turns it into text at the cursor.</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSAppTransportSecurity</key>

@@ -1,0 +1,651 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Frazia — видеоинструкция</title>
+<style>
+@font-face { font-family: "VHInter"; src: local("Inter"), local("Inter Regular"); }
+:root {
+  --bg: #05070f; --cyan: #1f94fa; --cyan2: #38bdf8; --indigo: #4f33d6; --violet: #818cf8;
+  --green: #22c55e; --amber: #f59e0b; --rose: #f43f5e; --text: #f8fafc; --muted: #94a3b8;
+  --mac-accent: #0a84ff;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 100%; height: 100%; background: #000; overflow: hidden; }
+body { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+#viewport { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
+#stage { position: relative; width: 1920px; height: 1080px; overflow: hidden; background: var(--bg); color: var(--text); transform-origin: 0 0; flex: none; }
+.abs { position: absolute; }
+
+/* background */
+.blob { position: absolute; border-radius: 50%; filter: blur(120px); opacity: .55; }
+#grid { position: absolute; inset: 0; background-image: linear-gradient(rgba(148,163,184,.05) 1px, transparent 1px), linear-gradient(90deg, rgba(148,163,184,.05) 1px, transparent 1px); background-size: 64px 64px; mask-image: radial-gradient(ellipse at 50% 40%, #000 30%, transparent 75%); }
+
+/* chrome */
+#brand { position: absolute; left: 72px; top: 52px; display: flex; align-items: center; gap: 14px; font-weight: 650; font-size: 24px; letter-spacing: -.01em; z-index: 5; }
+#brand img { width: 44px; height: 44px; border-radius: 10px; }
+#steps { position: absolute; right: 72px; top: 62px; display: flex; gap: 10px; z-index: 5; }
+#steps i { display: block; width: 44px; height: 6px; border-radius: 3px; background: rgba(148,163,184,.22); overflow: hidden; position: relative; }
+#steps i b { position: absolute; inset: 0; background: linear-gradient(90deg, var(--cyan), var(--violet)); transform-origin: 0 50%; }
+#caption { position: absolute; left: 50%; bottom: 54px; transform: translateX(-50%); max-width: 1720px; width: max-content; padding: 16px 34px; border-radius: 22px; background: rgba(8,12,24,.8); border: 1px solid rgba(148,163,184,.18); box-shadow: 0 20px 50px -10px rgba(0,0,0,.6); font-size: 31px; line-height: 1.32; font-weight: 500; text-align: center; letter-spacing: -.005em; z-index: 20; backdrop-filter: blur(16px); }
+#caption.off { display: none; }
+
+/* scenes */
+.scene { position: absolute; inset: 0; opacity: 0; }
+.left { position: absolute; left: 110px; top: 210px; width: 560px; }
+.kicker { font-size: 22px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--cyan2); margin-bottom: 18px; }
+.h1 { font-size: 64px; line-height: 1.05; font-weight: 750; letter-spacing: -.03em; }
+.h1 em { font-style: normal; background: linear-gradient(120deg, var(--cyan2), var(--violet)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.lead { margin-top: 26px; font-size: 27px; line-height: 1.45; color: #cbd5e1; }
+.tips { margin-top: 34px; display: flex; flex-direction: column; gap: 14px; }
+.tip { display: flex; align-items: center; gap: 14px; font-size: 24px; color: #e2e8f0; padding: 14px 18px; border-radius: 16px; background: rgba(15,23,42,.7); border: 1px solid rgba(148,163,184,.16); }
+.tip .n { flex: none; min-width: 34px; padding: 0 6px; height: 34px; border-radius: 17px; display: grid; place-items: center; font-size: 18px; font-weight: 700; background: linear-gradient(135deg, var(--cyan), var(--indigo)); color: #fff; }
+.tip.ok .n { background: var(--green); }
+.chip { display: inline-flex; align-items: center; gap: 10px; padding: 10px 18px; border-radius: 999px; font-size: 22px; font-weight: 600; background: rgba(31,148,250,.14); border: 1px solid rgba(56,189,248,.4); color: #e0f2fe; }
+
+/* mac window (light) */
+.win { position: absolute; background: #fff; color: #1d1d1f; border-radius: 14px; box-shadow: 0 40px 90px -20px rgba(0,0,0,.75), 0 0 0 1px rgba(255,255,255,.12); overflow: hidden; font-size: 15px; }
+.tbar { height: 44px; display: flex; align-items: center; padding: 0 16px; gap: 8px; background: #ececec; border-bottom: 1px solid #d4d4d4; position: relative; }
+.tbar i { width: 13px; height: 13px; border-radius: 50%; display: block; }
+.tbar i:nth-child(1) { background: #ff5f57; } .tbar i:nth-child(2) { background: #febc2e; } .tbar i:nth-child(3) { background: #28c840; }
+.tbar .tt { position: absolute; left: 0; right: 0; text-align: center; font-weight: 600; font-size: 14px; color: #3c3c3c; pointer-events: none; }
+.settings { display: flex; height: calc(100% - 44px); }
+.side { width: 230px; background: #f0f0f2; border-right: 1px solid #dcdcdc; padding: 14px 10px; }
+.side .it { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 7px; font-size: 15px; color: #1d1d1f; margin-bottom: 2px; }
+.side .it.on { background: #0a84ff; color: #fff; }
+.ico { width: 24px; height: 24px; border-radius: 6px; display: grid; place-items: center; flex: none; }
+.ico svg { width: 15px; height: 15px; }
+.detail { flex: 1; background: #f5f5f7; padding: 20px 26px; overflow: hidden; position: relative; }
+.dtitle { font-size: 21px; font-weight: 700; margin-bottom: 14px; }
+.sec { margin-bottom: 18px; }
+.sech { font-size: 13px; font-weight: 600; color: #6e6e73; margin: 0 4px 7px; }
+.box { background: #fff; border-radius: 10px; border: 1px solid #e3e3e6; }
+.row { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-top: 1px solid #ececef; position: relative; transition: none; }
+.row:first-child { border-top: 0; }
+.row .grow { flex: 1; }
+.row .t { font-size: 15px; font-weight: 500; }
+.row .s { font-size: 12.5px; color: #86868b; margin-top: 2px; }
+.btnp { background: #0a84ff; color: #fff; font-weight: 600; font-size: 13.5px; padding: 6px 13px; border-radius: 7px; }
+.btn { background: #fff; color: #1d1d1f; font-weight: 500; font-size: 13.5px; padding: 5px 12px; border-radius: 7px; border: 1px solid #cfcfd4; box-shadow: 0 1px 1px rgba(0,0,0,.05); }
+.badge { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; font-weight: 600; padding: 4px 10px; border-radius: 999px; }
+.badge.g { background: rgba(52,199,89,.16); color: #1f8f3a; }
+.badge.a { background: rgba(10,132,255,.13); color: #0a63c9; }
+.badge.o { background: rgba(255,149,0,.16); color: #b26200; }
+.toggle { width: 40px; height: 24px; border-radius: 12px; background: #d9d9de; position: relative; flex: none; }
+.toggle b { position: absolute; top: 2px; left: 2px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.3); }
+.pick { font-size: 14px; padding: 5px 10px 5px 12px; border-radius: 7px; background: #fff; border: 1px solid #cfcfd4; display: inline-flex; gap: 8px; align-items: center; }
+.pick:after { content: "⌃"; transform: rotate(180deg); font-size: 11px; color: #6e6e73; display: inline-block; }
+.keycap { display: inline-flex; align-items: center; justify-content: center; min-width: 30px; padding: 4px 10px; border-radius: 7px; font-size: 14px; font-weight: 600; background: linear-gradient(#fff, #f1f1f4); border: 1px solid #c9c9cf; box-shadow: 0 1.5px 0 #b9b9c0; color: #1d1d1f; font-family: -apple-system, "SF Pro Text", Inter, sans-serif; }
+.keycap.rec { background: rgba(255,59,48,.1); border-color: rgba(255,59,48,.6); color: #d70015; box-shadow: none; }
+.seg { display: flex; background: #e6e6ea; border-radius: 8px; padding: 2px; }
+.seg span { flex: 1; text-align: center; padding: 6px 8px; font-size: 13.5px; border-radius: 6px; color: #3a3a3c; }
+.seg span.on { background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.15); font-weight: 600; color: #1d1d1f; }
+.card { flex: 1; padding: 12px; border-radius: 9px; background: #fff; border: 1px solid #dedee3; }
+.card .t { font-size: 14px; font-weight: 650; }
+.card .s { font-size: 12.5px; color: #86868b; margin-top: 4px; line-height: 1.35; }
+.hl { position: absolute; border-radius: 12px; border: 3px solid #0a84ff; box-shadow: 0 0 0 6px rgba(10,132,255,.18), 0 0 30px rgba(10,132,255,.45); pointer-events: none; opacity: 0; }
+
+/* HUD */
+.hud { position: absolute; display: flex; align-items: center; gap: 10px; padding: 9px 14px; border-radius: 999px; background: rgba(250,250,252,.96); border: 1px solid rgba(0,0,0,.1); box-shadow: 0 14px 34px -8px rgba(0,0,0,.45); color: #1d1d1f; font-size: 14px; font-weight: 500; white-space: nowrap; }
+.dot { width: 10px; height: 10px; border-radius: 50%; background: #ff3b30; }
+.wave { display: flex; gap: 3px; align-items: center; height: 22px; }
+.wave i { width: 3px; border-radius: 2px; background: #ff3b30; display: block; }
+
+/* cursor, keys */
+#cursor { position: absolute; left: 0; top: 0; width: 34px; height: 34px; z-index: 30; pointer-events: none; opacity: 0; filter: drop-shadow(0 4px 6px rgba(0,0,0,.45)); }
+#ripple { position: absolute; width: 60px; height: 60px; margin: -30px 0 0 -30px; border-radius: 50%; border: 3px solid rgba(56,189,248,.9); z-index: 29; opacity: 0; pointer-events: none; }
+#keys { position: absolute; left: 110px; top: 770px; display: flex; gap: 18px; align-items: center; z-index: 25; opacity: 0; }
+#keys .k { min-width: 96px; height: 88px; padding: 0 22px; border-radius: 18px; background: linear-gradient(#2a3348, #1a2133); border: 1px solid rgba(148,163,184,.35); box-shadow: 0 8px 0 #0b1020, 0 18px 30px rgba(0,0,0,.5); display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 34px; font-weight: 600; color: #fff; }
+#keys .k small { font-size: 17px; color: #94a3b8; font-weight: 500; margin-top: 2px; }
+#keys .plus { font-size: 40px; color: #64748b; font-weight: 300; }
+
+/* menu bar */
+.menubar { position: absolute; height: 38px; background: rgba(240,240,245,.86); backdrop-filter: blur(10px); display: flex; align-items: center; padding: 0 18px; gap: 22px; font-size: 15px; color: #1d1d1f; border-radius: 12px; box-shadow: 0 20px 50px -20px rgba(0,0,0,.7); }
+.menubar .sp { flex: 1; }
+.menu { position: absolute; background: rgba(246,246,248,.97); border-radius: 12px; padding: 6px; box-shadow: 0 24px 60px -10px rgba(0,0,0,.6), 0 0 0 1px rgba(0,0,0,.12); color: #1d1d1f; font-size: 15px; min-width: 360px; }
+.menu .mi { display: flex; align-items: center; padding: 6px 12px; border-radius: 6px; gap: 10px; }
+.menu .mi .sc { margin-left: auto; color: #8e8e93; font-size: 14px; }
+.menu .mi.dim { color: #8e8e93; font-size: 13px; }
+.menu hr { border: 0; border-top: 1px solid #dcdce0; margin: 5px 8px; }
+.menu .mi.on { background: #0a84ff; color: #fff; }
+.menu .mi.on .sc { color: rgba(255,255,255,.8); }
+</style>
+</head>
+<body>
+<div id="viewport"><div id="stage">
+  <div class="blob" id="b1" style="width:900px;height:900px;background:#1f94fa;"></div>
+  <div class="blob" id="b2" style="width:800px;height:800px;background:#4f33d6;"></div>
+  <div class="blob" id="b3" style="width:600px;height:600px;background:#0ea5e9;opacity:.25"></div>
+  <div id="grid"></div>
+  <div id="brand"><img src="" data-icon alt=""><span>Frazia</span></div>
+  <div id="steps"></div>
+  <div id="scenes"></div>
+  <div id="ripple"></div>
+  <svg id="cursor" viewBox="0 0 24 24"><path d="M4 2.5 L4 19.5 L8.6 15.4 L11.6 22 L14.6 20.7 L11.7 14.3 L17.8 14.3 Z" fill="#fff" stroke="#000" stroke-width="1.3" stroke-linejoin="round"/></svg>
+  <div id="keys"></div>
+  <div id="caption"></div>
+</div></div>
+
+<script>
+const ICON = "../../site/assets/icon-512.png";
+// ---------- helpers ----------
+const W = 1920, H = 1080;
+const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+const easeIO = x => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+const easeOut = x => 1 - Math.pow(1 - x, 3);
+const backOut = x => { const c1 = 1.7, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2); };
+const P = (t, a, d = .5, e = easeIO) => e(clamp((t - a) / d));          // progress 0..1
+const win = (t, a, b, f = .35) => Math.min(P(t, a, f), 1 - P(t, b - f, f)); // fade in at a, out at b
+const lerp = (a, b, k) => a + (b - a) * k;
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const css = (el, o) => { if (el) for (const k in o) el.style[k] = o[k]; };
+const noise = t => (Math.sin(t * 7.1) + Math.sin(t * 11.3 + 1.7) * .6 + Math.sin(t * 17.9 + .4) * .35) / 1.95;
+
+const IC = {
+  general: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.4" fill="none" stroke="#fff" stroke-width="2.6"/><path d="M12 2.8v3.2M12 18v3.2M2.8 12H6M18 12h3.2M5.5 5.5l2.3 2.3M16.2 16.2l2.3 2.3M5.5 18.5l2.3-2.3M16.2 7.8l2.3-2.3" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/></svg>',
+  mic: '<svg viewBox="0 0 24 24"><rect x="8.5" y="2.5" width="7" height="12" rx="3.5" fill="#fff"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" stroke="#fff" stroke-width="2.4" fill="none" stroke-linecap="round"/></svg>',
+  wave: '<svg viewBox="0 0 24 24"><path d="M3.5 10v4M7.75 6.5v11M12 3v18M16.25 7.5v9M20.5 10v4" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/></svg>',
+  cursor: '<svg viewBox="0 0 24 24"><path d="M8 3.5h8M8 20.5h8M12 3.5v17" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/></svg>',
+  clock: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="#fff" stroke-width="2.4"/><path d="M12 7v5.3l3.3 2" stroke="#fff" stroke-width="2.4" fill="none" stroke-linecap="round"/></svg>',
+  keys: '<svg viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2.5" fill="none" stroke="#fff" stroke-width="2.2"/><path d="M6.5 10h.01M10 10h.01M13.5 10h.01M17 10h.01M8 14h8" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>',
+};
+const TABS = [
+  ['general', 'Основное', '#8e8e93', IC.general], ['mic', 'Микрофон', '#ff3b30', IC.mic],
+  ['rec', 'Распознавание', '#af52de', IC.wave], ['ins', 'Вставка', '#0a84ff', IC.cursor],
+  ['hist', 'История', '#ff9500', IC.clock], ['keys', 'Клавиши', '#ff2d55', IC.keys],
+];
+const ico = (c, svg) => `<span class="ico" style="background:${c}">${svg}</span>`;
+function settingsWin(id, tab, title, body, x = 740, y = 170, w = 1070, h = 660) {
+  const side = TABS.map(([k, n, c, s]) => `<div class="it${k === tab ? ' on' : ''}" data-tab="${k}">${ico(c, s)}<span>${n}</span></div>`).join('');
+  return `<div class="win" id="${id}" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px">
+    <div class="tbar"><i></i><i></i><i></i><div class="tt">Настройки Frazia</div></div>
+    <div class="settings"><div class="side">${side}</div><div class="detail"><div class="dtitle">${title}</div>${body}</div></div></div>`;
+}
+const toggle = id => `<div class="toggle" id="${id}"><b></b></div>`;
+function setToggle(el, k) { if (!el) return; el.style.background = `rgb(${lerp(217, 52, k)},${lerp(217, 199, k)},${lerp(222, 89, k)})`; el.firstElementChild.style.transform = `translateX(${16 * k}px)`; }
+const waveBars = n => `<div class="wave">${'<i></i>'.repeat(n)}</div>`;
+function animWave(el, t, amp = 1, color) {
+  if (!el) return;
+  $$('i', el).forEach((b, i) => { const v = .25 + .75 * Math.abs(noise(t * 1.3 + i * .55)) * amp; b.style.height = (4 + 18 * v) + 'px'; if (color) b.style.background = color; });
+}
+const leftCol = (kicker, title, lead, tips = '') => `<div class="left"><div class="kicker">${kicker}</div><div class="h1">${title}</div><div class="lead">${lead}</div><div class="tips">${tips}</div></div>`;
+const tip = (n, text, id = '') => `<div class="tip" ${id ? `id="${id}"` : ''}><span class="n">${n}</span><span>${text}</span></div>`;
+
+// ---------- scenes ----------
+// Each scene: beats (captions) and build/update. Beat durations come from caption length,
+// or from a voice-over clip when one is supplied (window.VO_DURATIONS[sceneId] = [sec per beat]).
+const SCENES = [];
+const S = o => SCENES.push(o);
+
+// 1. Intro
+S({
+  id: 'intro', step: 0,
+  beats: ['Frazia превращает голос в текст прямо там, где стоит курсор: в мессенджере, редакторе, терминале или браузере.', 'Давайте настроим всё за пару минут.'],
+  html: () => `
+    <div class="abs" id="i-logo" style="left:50%;top:205px;width:220px;height:220px;margin-left:-110px"><img src="" data-icon style="width:100%;border-radius:48px;box-shadow:0 30px 80px -10px rgba(31,148,250,.6)"></div>
+    <div class="abs" id="i-title" style="left:0;right:0;top:460px;text-align:center"><div class="h1" style="font-size:104px"><em>Frazia</em></div></div>
+    <div class="abs" id="i-sub" style="left:0;right:0;top:590px;text-align:center;font-size:36px;color:#cbd5e1">Голосовой ввод для macOS — текст появляется там, где курсор</div>
+    <div class="abs" id="i-wave" style="left:50%;top:665px;margin-left:-180px;width:360px;display:flex;gap:7px;align-items:center;justify-content:center;height:90px">${'<i style="display:block;width:8px;border-radius:4px;background:linear-gradient(#38bdf8,#818cf8)"></i>'.repeat(24)}</div>
+    <div class="abs" id="i-chips" style="left:0;right:0;top:785px;display:flex;justify-content:center;gap:16px">
+      ${['Мессенджер', 'Редактор', 'Терминал', 'Браузер', 'Почта'].map(x => `<span class="chip">${x}</span>`).join('')}</div>`,
+  update(t, B, el) {
+    const lg = $('#i-logo', el); const k = backOut(clamp(t / .9));
+    css(lg, { transform: `scale(${.4 + .6 * k})`, opacity: clamp(t / .5) });
+    css($('#i-title', el), { opacity: P(t, .5, .6), transform: `translateY(${30 * (1 - P(t, .5, .7))}px)` });
+    css($('#i-sub', el), { opacity: P(t, .9, .6) });
+    $$('#i-wave i', el).forEach((b, i) => { const c = Math.abs(i - 11.5) / 11.5; const v = (.25 + .75 * Math.abs(noise(t * 1.6 + i * .37))) * (1 - c * .55); b.style.height = (10 + 76 * v * P(t, 1, .6)) + 'px'; });
+    $$('#i-chips .chip', el).forEach((c, i) => { const p = P(t, B[0] + 1.2 + i * .45, .45, easeOut); css(c, { opacity: p, transform: `translateY(${16 * (1 - p)}px)` }); });
+  }
+});
+
+// 2. Install
+S({
+  id: 'install', step: 1,
+  beats: ['Скачайте Frazia с сайта и перетащите приложение в папку «Программы».', 'Нужен Mac на Apple Silicon и macOS 13 или новее.', 'После запуска иконка Frazia появится в строке меню.'],
+  html: () => leftCol('Шаг 1 · Установка', 'Установите <em>приложение</em>', 'Сайт:<br><b style="color:#e0f2fe;font-size:24px;white-space:nowrap">dvoineu.github.io/Frazia</b>',
+      tip('1', 'Скачайте DMG с сайта') + tip('2', 'Перетащите в «Программы»') + tip('3', 'Запустите Frazia')) + `
+    <div class="abs" id="n-req" style="left:110px;top:800px;display:flex;gap:14px"><span class="chip">Apple Silicon (M1 и новее)</span><span class="chip">macOS 13+</span></div>
+    <div class="win" id="n-dmg" style="left:790px;top:300px;width:960px;height:470px">
+      <div class="tbar"><i></i><i></i><i></i><div class="tt">Frazia 1.1</div></div>
+      <div style="position:relative;height:426px;background:linear-gradient(#fbfbfd,#eef0f6)">
+        <div class="abs" id="n-app" style="left:150px;top:90px;width:190px;text-align:center"><img src="" data-icon style="width:170px;border-radius:38px;box-shadow:0 14px 30px rgba(0,0,0,.25)"><div style="margin-top:12px;font-size:18px;font-weight:600">Frazia</div></div>
+        <svg class="abs" style="left:385px;top:150px" width="190" height="60" viewBox="0 0 190 60"><path d="M10 30 H165" stroke="#9aa3b5" stroke-width="5" stroke-dasharray="12 10" stroke-linecap="round"/><path d="M155 14 L178 30 L155 46" stroke="#9aa3b5" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <div class="abs" id="n-apps" style="left:620px;top:90px;width:190px;text-align:center">
+          <svg width="170" height="170" viewBox="0 0 170 170"><path d="M12 40 q0-12 12-12 h40 l14 14 h68 q12 0 12 12 v86 q0 12-12 12 H24 q-12 0-12-12z" fill="#5aa9f6"/><path d="M12 62 h146 v80 q0 12-12 12 H24 q-12 0-12-12z" fill="#7cc0ff"/><text x="85" y="122" text-anchor="middle" font-size="46" fill="#fff" font-weight="700">A</text></svg>
+          <div style="margin-top:4px;font-size:18px;font-weight:600">Программы</div></div>
+        <div class="abs" id="n-ghost" style="left:160px;top:90px;width:170px;opacity:0"><img src="" data-icon style="width:170px;border-radius:38px;opacity:.75"></div>
+      </div></div>
+    <div class="menubar" id="n-bar" style="left:790px;top:180px;width:960px">
+      <b>Finder</b><span>Файл</span><span>Правка</span><span>Вид</span><span class="sp"></span>
+      <span id="n-vh" style="display:flex;align-items:center;gap:7px;padding:3px 8px;border-radius:6px;position:relative"><svg width="18" height="18" viewBox="0 0 24 24"><path d="M3.5 10v4M7.75 6.5v11M12 3v18M16.25 7.5v9M20.5 10v4" stroke="#1d1d1f" stroke-width="2.6" stroke-linecap="round"/></svg>Frazia</span>
+      <span>Wi‑Fi</span><span>100%</span><span>Вс 17:42</span></div>
+    <div class="abs" id="n-ring" style="width:90px;height:90px;border-radius:50%;border:3px solid #38bdf8;opacity:0"></div>`,
+  cursor: B => [[0, [1250, 900]], [B[0] + .8, '#n-app img'], [B[0] + 1.3, '#n-app img', 'down'], [B[0] + 3.3, '#n-apps svg', 'up'], [B[2], '#n-apps svg'], [B[2] + 1.2, '#n-vh', 'click'], [B[2] + 4, '#n-vh']],
+  update(t, B, el) {
+    const ds = B[0] + 1.3, de = B[0] + 3.3, dp = P(t, ds, de - ds);
+    const g = $('#n-ghost', el);
+    css(g, { opacity: t > ds && t < de + .3 ? 1 - P(t, de, .3) : 0, transform: `translate(${470 * dp}px, ${-20 * Math.sin(Math.PI * dp)}px) scale(${1 - .3 * P(t, de - .2, .4)})` });
+    css($('#n-apps svg', el), { transform: `scale(${1 + .08 * Math.sin(Math.PI * P(t, de - .2, .6))})` });
+    $$('#n-req .chip', el).forEach((c, i) => { const p = P(t, B[1] + i * .35, .45, backOut); css(c, { opacity: P(t, B[1] + i * .35, .3), transform: `scale(${.6 + .4 * p})` }); });
+    $$('.tip', el).forEach((c, i) => { const at = [0, B[0] + 3.4, B[2]][i]; css(c, { opacity: .45 + .55 * P(t, at, .4), borderColor: t > at && t < ([B[0] + 3.4, B[2], 1e9][i]) ? 'rgba(56,189,248,.55)' : 'rgba(148,163,184,.16)' }); });
+    const vh = $('#n-vh', el), vp = P(t, B[2], .5);
+    css(vh, { opacity: vp, background: t > B[2] + 1.2 ? 'rgba(10,132,255,.18)' : 'transparent' });
+    const ring = $('#n-ring', el);
+    if (vh) { const r = rel(vh); const rp = ((t - B[2]) % 1.4) / 1.4; css(ring, { left: (r.cx - 45) + 'px', top: (r.cy - 45) + 'px', opacity: t > B[2] ? (1 - rp) * .9 : 0, transform: `scale(${.6 + rp * 1.2})` }); }
+  }
+});
+
+// 3. Permissions
+const permBody = `
+  <div class="sec"><div class="sech">Доступ</div><div class="box">
+    <div class="row" id="p-mic"><div class="grow"><div class="t">Микрофон</div><div class="s">Чтобы записывать вашу речь</div></div><span class="btnp" id="p-mic-btn">Разрешить…</span><span class="badge g" id="p-mic-ok">✓ Разрешено</span></div>
+    <div class="row" id="p-ax"><div class="grow"><div class="t">Универсальный доступ</div><div class="s">Чтобы вставлять текст туда, где стоит курсор</div></div><span class="btnp" id="p-ax-btn">Разрешить…</span><span class="badge g" id="p-ax-ok">✓ Разрешено</span></div>
+  </div></div>
+  <div class="sec"><div class="sech">Запуск</div><div class="box">
+    <div class="row" id="p-login"><div class="grow"><div class="t">Открывать при входе в систему</div></div>${toggle('p-login-t')}</div>
+    <div class="row"><div class="grow"><div class="t">Звук в начале и конце записи</div></div>${toggle('p-snd-t')}</div>
+    <div class="row"><div class="grow"><div class="t">Язык интерфейса</div></div><span class="pick">Русский</span></div>
+  </div></div>
+  <div class="sec"><div class="sech">О программе</div><div class="box"><div class="row"><div class="grow"><div class="t">Frazia 1.1 (5)</div></div><span style="color:#0a84ff;font-size:14px">Справка и советы</span></div></div></div>`;
+S({
+  id: 'perms', step: 2,
+  beats: ['При первом запуске откроются настройки. В разделе «Основное» дайте два разрешения.', 'Микрофон — чтобы записывать речь.', 'Универсальный доступ — чтобы вставлять текст туда, где стоит курсор.', 'Нажмите «Разрешить», в Системных настройках включите переключатель напротив Frazia — и оба пункта станут зелёными.', 'Здесь же включите запуск при входе в систему.'],
+  html: () => leftCol('Шаг 2 · Разрешения macOS', 'Дайте <em>два разрешения</em>', 'Без них Frazia не услышит вас и не сможет вставить текст.',
+      tip('🎙', 'Микрофон — запись речи', 'p-tip1') + tip('⌨︎', 'Универсальный доступ — вставка текста', 'p-tip2') + tip('↻', 'Открывать при входе в систему', 'p-tip3')) +
+    settingsWin('p-win', 'general', 'Основное', permBody) + `
+    <div class="win" id="p-alert" style="left:1060px;top:300px;width:430px;padding:26px 26px 20px;text-align:center;border-radius:18px;background:rgba(246,246,248,.98)">
+      <img src="" data-icon style="width:70px;border-radius:16px"><div style="font-weight:700;font-size:16px;margin:12px 0 8px">«Frazia» запрашивает доступ к микрофону</div>
+      <div style="font-size:13px;color:#555;line-height:1.4">Frazia записывает речь, только пока идёт диктовка.</div>
+      <div style="display:flex;gap:10px;margin-top:18px"><span class="btn" style="flex:1;padding:8px">Не разрешать</span><span class="btnp" id="p-alert-ok" style="flex:1;padding:8px">Разрешить</span></div></div>
+    <div class="win" id="p-sys" style="left:830px;top:240px;width:900px;height:520px">
+      <div class="tbar"><i></i><i></i><i></i><div class="tt">Системные настройки</div></div>
+      <div style="display:flex;height:476px"><div style="width:240px;background:#f0f0f2;border-right:1px solid #ddd;padding:16px 10px;font-size:14.5px">
+        <div class="it" style="padding:7px 10px">Основные</div><div class="it" style="padding:7px 10px">Экран</div><div class="it" style="padding:7px 10px;background:#0a84ff;color:#fff;border-radius:7px">Конфиденциальность и безопасность</div><div class="it" style="padding:7px 10px">Клавиатура</div></div>
+        <div style="flex:1;padding:22px 26px;background:#f5f5f7"><div style="font-size:13px;color:#86868b">Конфиденциальность и безопасность ›</div><div style="font-size:22px;font-weight:700;margin:4px 0 6px">Универсальный доступ</div>
+        <div style="font-size:13.5px;color:#6e6e73;margin-bottom:16px">Разрешить приложениям ниже управлять компьютером.</div>
+        <div class="box"><div class="row"><span style="width:28px;height:28px;border-radius:7px;background:#e5e5ea;display:block"></span><div class="grow t">Terminal</div>${toggle('p-t1')}</div>
+        <div class="row" id="p-sys-row"><img src="" data-icon style="width:28px;border-radius:7px"><div class="grow t">Frazia</div>${toggle('p-sys-t')}</div></div></div></div></div>`,
+  cursor: B => [[0, [1300, 980]], [B[1] - .2, '#p-mic-btn'], [B[1] + .6, '#p-mic-btn', 'click'], [B[1] + 1.8, '#p-alert-ok', 'click'], [B[2] + .2, '#p-ax .t'], [B[3], '#p-ax-btn', 'click'], [B[3] + 1.6, '#p-sys-t', 'click'], [B[4], '#p-login-t'], [B[4] + .6, '#p-login-t', 'click'], [B[4] + 3, [1500, 900]]],
+  update(t, B, el) {
+    const micOk = t > B[1] + 1.8, axOk = t > B[3] + 2.6;
+    const al = $('#p-alert', el); const ap = win(t, B[1] + .7, B[1] + 2.0, .25);
+    css(al, { opacity: ap, transform: `scale(${.9 + .1 * ap})` });
+    const sy = $('#p-sys', el); const sp = win(t, B[3] + .7, B[3] + 2.7, .35);
+    css(sy, { opacity: sp, transform: `translateY(${40 * (1 - sp)}px)` });
+    setToggle($('#p-sys-t', el), P(t, B[3] + 1.6, .25));
+    setToggle($('#p-t1', el), 1);
+    setToggle($('#p-login-t', el), P(t, B[4] + .6, .25));
+    setToggle($('#p-snd-t', el), 1);
+    css($('#p-mic-btn', el), { display: micOk ? 'none' : '' }); css($('#p-mic-ok', el), { display: micOk ? '' : 'none' });
+    css($('#p-ax-btn', el), { display: axOk ? 'none' : '' }); css($('#p-ax-ok', el), { display: axOk ? '' : 'none' });
+    css($('#p-mic', el), { background: micOk ? '' : `rgba(255,149,0,${.08 + .06 * (t > B[1] && t < B[1] + 1.8 ? 1 : 0)})` });
+    css($('#p-ax', el), { background: axOk ? '' : `rgba(255,149,0,${.08 + .06 * (t > B[2] && t < B[3] + 2.6 ? 1 : 0)})` });
+    const tips = ['#p-tip1', '#p-tip2', '#p-tip3'], at = [B[1], B[2], B[4]], done = [B[1] + 1.8, B[3] + 2.6, B[4] + .8];
+    tips.forEach((s, i) => { const e = $(s, el); css(e, { opacity: .4 + .6 * P(t, at[i] - .3, .4) }); e.classList.toggle('ok', t > done[i]); if (t > done[i]) e.querySelector('.n').textContent = '✓'; else e.querySelector('.n').textContent = ['🎙', '⌨︎', '↻'][i]; });
+  }
+});
+
+// 4. Microphone
+const micBody = `
+  <div class="sec"><div class="sech">Микрофон</div><div class="box">
+    <div class="row"><div class="grow"><div class="t">Микрофон</div></div><span class="pick" id="m-pick">Авто (Микрофон MacBook Pro)</span></div>
+    <div class="row" style="display:block"><div class="s" style="margin:0 0 10px">Авто использует системный вход и пропускает виртуальные устройства (BlackHole, Teams).</div>
+      <div style="display:flex;align-items:center;gap:14px"><div id="m-meter" style="position:relative;width:360px;height:14px;border-radius:7px;background:linear-gradient(90deg,#e5e5ea 0 30%,rgba(52,199,89,.25) 30% 80%,rgba(255,149,0,.25) 80%);overflow:hidden"><div id="m-lvl" style="position:absolute;left:0;top:0;bottom:0;width:0;border-radius:7px;background:linear-gradient(90deg,#34c759,#30d158)"></div></div>
+      <span class="badge o" id="m-q">Тихо</span><span class="badge g" id="m-g">Хороший уровень</span></div>
+      <div class="s" style="margin-top:10px">Скажите пару слов обычным голосом: полоса должна доходить до зелёной зоны. Аудио не сохраняется.</div></div>
+  </div></div>
+  <div class="sec"><div class="sech">Запись</div><div class="box">
+    <div class="row"><div class="grow"><div class="t">Останавливать после паузы</div><div class="s">Только для записи, начатой коротким нажатием.</div></div><span class="pick">2 с</span></div>
+    <div class="row"><div class="grow"><div class="t">Максимальная длительность</div></div><span style="color:#86868b">До 10 минут</span></div>
+  </div></div>`;
+S({
+  id: 'mic', step: 3,
+  beats: ['В разделе «Микрофон» оставьте режим «Авто» и скажите пару слов обычным голосом.', 'Полоса уровня должна доходить до зелёной зоны.'],
+  html: () => leftCol('Шаг 3 · Микрофон', 'Проверьте <em>микрофон</em>', 'Режим «Авто» сам выберет встроенный микрофон и пропустит виртуальные устройства.',
+      tip('1', 'Микрофон → «Авто»') + tip('2', 'Скажите пару слов') + tip('3', 'Полоса в зелёной зоне — готово')) + settingsWin('m-win', 'mic', 'Микрофон', micBody),
+  cursor: B => [[0, [1500, 950]], [B[0] + .4, '[data-tab=mic]', 'click'], [B[0] + 1.6, '#m-pick'], [B[1] + 2, '#m-pick']],
+  update(t, B, el) {
+    const speak = t > B[0] + 2.5;
+    const v = speak ? clamp(.45 + .3 * noise(t * 1.8) + .08 * Math.sin(t * 13)) : clamp(.06 + .04 * Math.abs(noise(t * 3)));
+    css($('#m-lvl', el), { width: (v * 100) + '%' });
+    const good = t > B[0] + 3.2;
+    css($('#m-q', el), { display: good ? 'none' : '' }); css($('#m-g', el), { display: good ? '' : 'none' });
+    css($('#m-meter', el), { boxShadow: t > B[1] ? `0 0 0 ${4 * P(t, B[1], .4)}px rgba(52,199,89,.25)` : 'none' });
+    $$('.tip', el).forEach((c, i) => css(c, { opacity: .4 + .6 * P(t, [0, B[0] + 2.4, B[1]][i], .4) }));
+  }
+});
+
+// 5. Model
+const MODELS = [
+  ['turbo', 'Large v3 Turbo', 'Максимальная точность для сложной речи', 1620, true],
+  ['medium', 'Medium', 'Выше точность, медленнее на старых Mac', 1500],
+  ['small', 'Small', 'Оптимальная для русского и других языков', 466],
+  ['base', 'Base', 'Быстрая и лёгкая, для английского языка', 142],
+  ['tiny', 'Tiny', 'Самая быстрая, для разборчивой английской речи', 75],
+];
+const engine = (id, t, s, d) => `<div class="card" id="${id}" style="padding:12px 14px"><div class="t">${t}</div><div class="s" style="font-weight:600;color:#3a3a3c">${s}</div><div class="s">${d}</div></div>`;
+const modelBody = `
+  <div class="sec"><div class="sech">Движок</div><div class="box" style="padding:12px">
+    <div style="display:flex;gap:10px">${engine('r-local', 'На этом Mac', 'Whisper', 'Работает без интернета. Аудио не покидает этот Mac.')}${engine('r-dg', 'Deepgram', 'Потоковое', 'Текст появляется во время речи. Нужен API-ключ.')}${engine('r-oa', 'OpenAI / Groq', 'Облачный API', 'Распознаёт после остановки. Нужен API-ключ.')}</div>
+    <div style="display:flex;align-items:center;margin-top:12px" id="r-lang"><div class="grow t" style="flex:1;font-weight:500">Язык диктовки</div><span class="pick">Русский</span></div></div></div>
+  <div class="sec"><div class="sech">Модель на этом Mac</div><div class="box">
+    ${MODELS.map(([id, n, s, mb, rec]) => `<div class="row" id="r-${id}" style="padding:9px 14px"><span id="r-${id}-c" style="font-size:18px;color:#aeaeb2">○</span><div class="grow"><div class="t">${n} ${rec ? '<span class="badge a" id="r-badge" style="margin-left:6px">Рекомендуем для вашего Mac</span>' : ''}</div><div class="s">${s} · ${mb} МБ</div>${rec ? '<div class="s" id="r-reason">Apple M4 Pro, 24 ГБ: мощности достаточно для самой точной модели.</div>' : ''}</div>
+      ${rec ? '<span class="btn" id="r-dl">Скачать</span><span id="r-prog" style="display:none;align-items:center;gap:8px"><span style="width:110px;height:6px;border-radius:3px;background:#e5e5ea;display:block;overflow:hidden"><b id="r-bar" style="display:block;height:100%;width:0;background:#0a84ff"></b></span><span id="r-pct" style="font-size:12px;color:#86868b;width:34px">0%</span></span><span class="badge g" id="r-use" style="display:none">Используется</span>' : '<span class="btn">Скачать</span>'}</div>`).join('')}
+  </div></div>`;
+S({
+  id: 'model', step: 4,
+  beats: ['Теперь модель распознавания. В разделе «Распознавание» выберите движок «На этом Mac»: он работает без интернета, и звук никуда не уходит.', 'Язык диктовки — русский.', 'Приложение само оценивает ваш Mac и ставит бейдж «Рекомендуем для вашего Mac». Берите именно её.', 'На Apple Silicon с 16 ГБ памяти и больше это Large v3 Turbo — самая точная модель.', 'Нажмите «Скачать», дождитесь конца загрузки — и модель отметится как используемая.'],
+  html: () => leftCol('Шаг 4 · Модель', 'Выберите <em>модель</em>', 'Смотрите на бейдж «Рекомендуем для вашего Mac» — он подбирается по чипу и памяти.',
+      `<div class="tip" id="r-t1"><span class="n">16+</span><span>ГБ памяти, Apple Silicon → <b>Large v3 Turbo</b></span></div>
+       <div class="tip" id="r-t2"><span class="n" style="font-size:14px">&lt;16</span><span>ГБ памяти → <b>Small</b> (для русского)</span></div>
+       <div class="tip" id="r-t3"><span class="n">✓</span><span>Берите модель с бейджем</span></div>`) +
+    settingsWin('r-win', 'rec', 'Распознавание', modelBody, 740, 140, 1070, 720),
+  cursor: B => [[0, [1500, 960]], [.6, '[data-tab=rec]', 'click'], [B[0] + 2.2, '#r-local', 'click'], [B[1] + .2, '#r-lang .pick'], [B[1] + .7, '#r-lang .pick', 'click'], [B[2] + .5, '#r-badge'], [B[4], '#r-dl'], [B[4] + .6, '#r-dl', 'click'], [B[4] + 2, [1500, 950]]],
+  update(t, B, el) {
+    const local = t > B[0] + 2.2;
+    css($('#r-local', el), { borderColor: local ? '#0a84ff' : '#dedee3', boxShadow: local ? '0 0 0 3px rgba(10,132,255,.25)' : 'none' });
+    css($('#r-lang', el), { background: t > B[1] + .7 && t < B[2] ? 'rgba(10,132,255,.08)' : 'transparent', borderRadius: '8px' });
+    const bp = t > B[2] ? .5 + .5 * Math.sin((t - B[2]) * 5) : 0;
+    css($('#r-badge', el), { boxShadow: t > B[2] ? `0 0 0 ${3 + 4 * bp}px rgba(10,132,255,${.18 + .2 * bp})` : 'none' });
+    css($('#r-turbo', el), { background: t > B[2] ? 'rgba(10,132,255,.06)' : '' });
+    css($('#r-reason', el), { color: t > B[2] + .5 ? '#0a63c9' : '#86868b' });
+    $$('.tip', el).forEach((c, i) => { const a = [B[3], B[3] + 1.6, B[2] + 1.2][i]; const p = P(t, a, .45, easeOut); css(c, { opacity: .25 + .75 * p, transform: `translateX(${-20 * (1 - p)}px)` }); });
+    const ds = B[4] + .6, prog = clamp((t - ds) / 3.2), done = prog >= 1;
+    css($('#r-dl', el), { display: t > ds ? 'none' : '' });
+    css($('#r-prog', el), { display: t > ds && !done ? 'inline-flex' : 'none' });
+    css($('#r-bar', el), { width: (prog * 100) + '%' }); const pc = $('#r-pct', el); if (pc) pc.textContent = Math.round(easeOut(prog) * 100) + '%';
+    css($('#r-use', el), { display: done ? '' : 'none' });
+    const c = $('#r-turbo-c', el); c.textContent = done ? '●' : (t > ds ? '↓' : '○'); css(c, { color: done || t > ds ? '#0a84ff' : '#aeaeb2' });
+  }
+});
+
+// 6. Hotkeys
+const keysBody = `
+  <div class="sec"><div class="sech">Диктовка</div><div class="box">
+    <div class="row" id="k-row"><div class="grow"><div class="t">Старт или стоп</div><div class="s">Нажмите раз для старта и ещё раз для остановки — или удерживайте во время речи и отпустите для вставки.</div></div>
+      <span class="keycap" id="k-cap">⌥ Space</span><span class="keycap rec" id="k-rec" style="display:none">Нажмите сочетание…</span><span class="btn" id="k-change">Изменить</span></div>
+    <div class="row" style="display:block"><div style="display:flex;align-items:center;gap:12px;margin-bottom:10px"><div class="t" style="flex:none">Как работает</div>
+      <div class="seg" id="k-seg" style="flex:1"><span class="on">Нажать или держать</span><span>Нажатие старт и стоп</span><span>Отдельные клавиши</span></div></div>
+      <div style="display:flex;gap:10px"><div class="card" id="k-tap"><div class="t">Короткое нажатие</div><div class="s">Начинает запись. Нажмите ещё раз, чтобы остановить и вставить.</div></div>
+      <div class="card" id="k-hold"><div class="t">Удержание</div><div class="s">Записывает, пока вы держите клавишу. Отпустите, чтобы остановить и вставить.</div></div></div></div>
+  </div></div>
+  <div class="sec"><div class="sech">Вставка</div><div class="box">
+    <div class="row" id="k-paste"><div class="grow"><div class="t">Вставить последнюю</div><div class="s">Вставляет последнюю диктовку туда, где сейчас курсор</div></div><span class="keycap">⌥ ⇧ V</span><span class="btn">Изменить</span></div></div></div>
+  <div class="sec"><div class="sech">Во время записи</div><div class="box">
+    <div class="row" id="k-esc"><div class="grow"><div class="t">Отменить</div><div class="s">Отменяет текущую диктовку</div></div><span class="keycap">esc</span></div>
+    <div class="row" id="k-send"><div class="grow"><div class="t">Отправить</div><div class="s">Держите при остановке, чтобы нажать Return после вставки</div></div><span class="keycap">⇧</span></div></div></div>`;
+S({
+  id: 'keys', step: 5,
+  beats: ['Дальше — клавиши. В разделе «Клавиши» сочетание «Старт или стоп» по умолчанию — Option + пробел.', 'Чтобы поменять его, нажмите «Изменить» и зажмите новое сочетание.', 'В режиме «Нажать или держать» одна клавиша работает двумя способами.', 'Короткое нажатие начинает запись, повторное — останавливает и вставляет текст.', 'А если удерживать, запись идёт, пока клавиши нажаты, а текст вставляется, когда вы их отпускаете.', 'Option + Shift + V вставит последнюю диктовку ещё раз, а Esc отменит запись.'],
+  html: () => leftCol('Шаг 5 · Клавиши', 'Настройте <em>⌥ Space</em>', 'Одно сочетание на всё: нажали — говорите — нажали ещё раз.',
+      tip('⌥', '<b>⌥ Space</b> — старт / стоп', 'k-t1') + tip('⇧', '<b>⌥ ⇧ V</b> — вставить последнюю', 'k-t2') + tip('⎋', '<b>Esc</b> — отменить запись', 'k-t3')) +
+    settingsWin('k-win', 'keys', 'Клавиши', keysBody, 740, 120, 1070, 740) + `<div class="hl" id="k-hl"></div>`,
+  cursor: B => [[0, [1500, 960]], [.6, '[data-tab=keys]', 'click'], [B[0] + 1.5, '#k-cap'], [B[1] + .3, '#k-change'], [B[1] + .8, '#k-change', 'click'], [B[2] + .3, '#k-seg span'], [B[2] + .8, '#k-seg span', 'click'], [B[3] + .4, '#k-tap'], [B[4] + .4, '#k-hold'], [B[5] + .4, '#k-paste .keycap'], [B[5] + 2.6, '#k-esc .keycap'], [B[5] + 5, '#k-esc .keycap']],
+  keys: B => [[B[1] + 1.6, B[2] - .2, ['⌥|Option', 'Space|пробел']], [B[3] + .6, B[3] + 2.6, ['⌥|Option', 'Space|пробел'], 'tap'], [B[4] + .5, B[5] - .2, ['⌥|Option', 'Space|пробел'], 'hold'], [B[5] + .2, B[5] + 2.4, ['⌥|Option', '⇧|Shift', 'V']], [B[5] + 2.6, B[5] + 4.5, ['esc']]],
+  update(t, B, el) {
+    const listening = t > B[1] + .8 && t < B[1] + 2.0;
+    css($('#k-cap', el), { display: listening ? 'none' : '' }); css($('#k-rec', el), { display: listening ? '' : 'none' });
+    const flash = P(t, B[1] + 2.0, .2) - P(t, B[1] + 2.4, .4);
+    css($('#k-cap', el), { boxShadow: flash > 0 ? `0 0 0 ${5 * flash}px rgba(52,199,89,.4)` : '' });
+    const hl = $('#k-hl', el);
+    const target = t < B[0] + .8 ? null : t < B[2] ? '#k-row' : t < B[3] ? '#k-seg' : t < B[4] ? '#k-tap' : t < B[5] ? '#k-hold' : t < B[5] + 2.5 ? '#k-paste' : '#k-esc';
+    if (target) { const r = rel($(target, el)); css(hl, { left: (r.x - 6) + 'px', top: (r.y - 6) + 'px', width: (r.w + 12) + 'px', height: (r.h + 12) + 'px', opacity: 1 }); } else css(hl, { opacity: 0 });
+    $$('.tip', el).forEach((c, i) => css(c, { opacity: .35 + .65 * P(t, [B[0], B[5], B[5] + 2.5][i], .4) }));
+  }
+});
+
+// 7. Dictation demo
+const SAID1 = 'Привет! Созвон переносим на пять, ссылку пришлю позже.';
+const SAID2 = 'И захватите, пожалуйста, свежий отчёт.';
+S({
+  id: 'demo', step: 6,
+  beats: ['Попробуем. Поставьте курсор в любое поле и нажмите Option + пробел.', 'Рядом с курсором появится окошко записи с волной и таймером. Говорите обычным голосом.', 'Нажмите Option + пробел ещё раз — Frazia распознает речь и вставит текст.', 'А если при остановке удерживать Shift, после вставки нажмётся Return — и сообщение сразу уйдёт.'],
+  html: () => leftCol('Шаг 6 · Диктовка', 'Говорите — <em>текст вставится сам</em>', 'Работает в любом приложении, где можно печатать.',
+      `<div class="tip" id="d-said" style="display:block;font-size:25px;line-height:1.45;min-height:120px"><div style="font-size:16px;color:#94a3b8;margin-bottom:6px">🎙 Вы говорите</div><span id="d-said-t"></span></div>`) + `
+    <div class="win" id="d-win" style="left:780px;top:170px;width:1000px;height:640px">
+      <div class="tbar"><i></i><i></i><i></i><div class="tt">Команда проекта</div></div>
+      <div style="height:596px;display:flex;flex-direction:column;background:#f7f7fa">
+        <div id="d-chat" style="flex:1;padding:24px 28px;display:flex;flex-direction:column;gap:12px;justify-content:flex-end;font-size:17px">
+          <div style="align-self:flex-start;max-width:70%;background:#fff;border:1px solid #e5e5ea;padding:10px 14px;border-radius:16px 16px 16px 4px"><div style="font-size:12.5px;color:#0a84ff;font-weight:600">Марина</div>Во сколько сегодня созвон?</div>
+          <div style="align-self:flex-start;max-width:70%;background:#fff;border:1px solid #e5e5ea;padding:10px 14px;border-radius:16px 16px 16px 4px"><div style="font-size:12.5px;color:#af52de;font-weight:600">Игорь</div>Я смогу только после четырёх 🙏</div>
+          <div id="d-sent" style="align-self:flex-end;max-width:72%;background:#0a84ff;color:#fff;padding:10px 14px;border-radius:16px 16px 4px 16px"></div>
+        </div>
+        <div style="padding:14px 20px;border-top:1px solid #e5e5ea;background:#fff;display:flex;gap:12px;align-items:center">
+          <div id="d-input" style="flex:1;min-height:46px;border:1px solid #d1d1d6;border-radius:23px;padding:11px 18px;font-size:17px;color:#1d1d1f;position:relative"><span id="d-ph" style="color:#aeaeb2">Сообщение</span><span id="d-text"></span><span id="d-caret" style="display:inline-block;width:2px;height:21px;background:#0a84ff;vertical-align:-4px"></span></div>
+          <div style="width:44px;height:44px;border-radius:50%;background:#0a84ff;display:grid;place-items:center;color:#fff;font-size:20px">↑</div></div>
+      </div></div>
+    <div class="hud" id="d-hud"><span class="dot" id="d-dot"></span><span id="d-w">${waveBars(13)}</span><span id="d-tm" style="font-family:ui-monospace,Menlo,monospace;color:#6e6e73">0:00</span><span id="d-hint" style="display:flex;align-items:center;gap:5px"><span class="keycap" style="font-size:12px;padding:2px 7px">⌥ Space</span><span style="font-size:12.5px;color:#6e6e73">для остановки</span></span><span id="d-send" style="font-size:12.5px;color:#6e6e73">↩ отправить</span><span id="d-msg"></span></div>`,
+  cursor: B => [[0, [1500, 960]], [B[0] + .8, '#d-input'], [B[0] + 1.2, '#d-input', 'click'], [B[0] + 3, [1500, 960]]],
+  keys: B => [[B[0] + 2.2, B[1] - .1, ['⌥|Option', 'Space|пробел'], 'tap'], [B[2] + .3, B[2] + 2, ['⌥|Option', 'Space|пробел'], 'tap'], [B[3] + .2, B[3] + 1.3, ['⌥|Option', 'Space|пробел'], 'tap'], [B[3] + 4.6, B[3] + 6.6, ['⇧|Shift', '⌥|Option', 'Space|пробел'], 'tap']],
+  update(t, B, el) {
+    const r1s = B[0] + 2.6, r1e = B[2] + .7, ins1 = r1e + 1.0;
+    const r2s = B[3] + .7, r2e = B[3] + 5.0, ins2 = r2e + .9;
+    const rec = (t > r1s && t < r1e) || (t > r2s && t < r2e);
+    const thinking = (t >= r1e && t < ins1) || (t >= r2e && t < ins2);
+    const shown = t > r1s && t < ins1 + 2.2 || t > r2s && t < ins2 + 2.6;
+    const hud = $('#d-hud', el);
+    // text
+    let typed = t > ins1 ? SAID1 : ''; if (t > ins2) typed = '';
+    $('#d-text', el).textContent = typed; css($('#d-ph', el), { display: typed || t > B[0] + 1.2 && t < ins2 ? 'none' : '' });
+    if (t > B[0] + 1.2 && t < ins2 && !typed) $('#d-ph', el).style.display = 'none';
+    css($('#d-caret', el), { opacity: t > B[0] + 1.2 && (Math.floor(t * 2) % 2 === 0 || rec) ? 1 : 0 });
+    const sent = $('#d-sent', el); sent.textContent = SAID1 + ' ' + SAID2; const sp = P(t, ins2, .4, backOut);
+    css(sent, { display: t > ins2 ? '' : 'none', transform: `scale(${.7 + .3 * sp})`, opacity: P(t, ins2, .25), transformOrigin: '100% 100%' });
+    // hud position near caret
+    const cr = rel($('#d-caret', el));
+    css(hud, { left: Math.min(cr.x - 20, 1500) + 'px', top: (cr.y - 64) + 'px', opacity: shown ? 1 : 0, transform: `translateY(${shown ? 0 : 8}px)` });
+    $('#d-dot', el).style.display = rec ? '' : 'none'; $('#d-w', el).style.display = rec ? '' : 'none';
+    $('#d-tm', el).style.display = rec ? '' : 'none'; $('#d-hint', el).style.display = rec && t < r2s ? 'flex' : 'none';
+    $('#d-send', el).style.display = rec && t > r2e - 1.1 ? '' : 'none';
+    if (rec) { const st = t < r1e ? r1s : r2s; $('#d-tm', el).textContent = '0:0' + Math.floor(t - st); animWave($('#d-w .wave', el), t, 1); css($('#d-dot', el), { opacity: .55 + .45 * Math.sin(t * 6) }); }
+    const msg = $('#d-msg', el);
+    if (thinking) msg.innerHTML = `<span style="letter-spacing:2px;color:#0a84ff">${'•'.repeat(1 + Math.floor(t * 4) % 3)}</span> Распознаю… <span class="keycap" style="font-size:12px;padding:2px 7px">esc</span>`;
+    else if (!rec && t > ins2) msg.innerHTML = '<span style="color:#34c759;font-weight:800">✓</span> Вставлено и отправлено';
+    else if (!rec && t > ins1) msg.innerHTML = '<span style="color:#34c759;font-weight:800">✓</span> Вставлено · 9 слов';
+    else msg.innerHTML = '';
+    // left "you say"
+    const said = $('#d-said-t', el);
+    const words1 = SAID1.split(' '), words2 = SAID2.split(' ');
+    if (t < r2s) { const n = clamp(Math.floor((t - r1s - .5) / ((r1e - r1s - 1.4) / words1.length)), 0, words1.length); said.textContent = '«' + words1.slice(0, n).join(' ') + (n === words1.length ? '»' : ''); if (n === 0) said.textContent = ''; }
+    else { const n = clamp(Math.floor((t - r2s - .2) / ((r2e - r2s - 1.6) / words2.length)), 0, words2.length); said.textContent = n ? '«' + words2.slice(0, n).join(' ') + (n === words2.length ? '»' : '') : ''; }
+    css($('#d-said', el), { opacity: t > r1s ? 1 : .35 });
+  }
+});
+
+// 8. Voice commands
+S({
+  id: 'commands', step: 7,
+  beats: ['Работают и голосовые команды.', 'Скажите «новая строка» или «новый абзац», чтобы перенести текст,', 'или «отправь» в конце фразы — чтобы сразу отправить сообщение.'],
+  html: () => leftCol('Шаг 7 · Голосовые команды', 'Команды <em>голосом</em>', 'Команда срабатывает отдельной фразой — в конце предложения, а не внутри него.',
+      `<div class="tip" id="c-1"><span class="chip" style="font-size:20px;padding:6px 14px">«новая строка»</span><span style="color:#94a3b8">→</span><b style="color:#38bdf8;font-size:28px">↵</b></div>
+       <div class="tip" id="c-2"><span class="chip" style="font-size:20px;padding:6px 14px">«новый абзац»</span><span style="color:#94a3b8">→</span><b style="color:#38bdf8;font-size:28px">¶</b></div>
+       <div class="tip" id="c-3"><span class="chip" style="font-size:20px;padding:6px 14px">«отправь»</span><span style="color:#94a3b8">→</span><b style="color:#38bdf8;font-size:24px">вставить + Return</b></div>`) + `
+    <div class="abs" id="c-say" style="left:790px;top:200px;width:960px;font-size:27px;line-height:1.5;color:#cbd5e1;padding:22px 28px;border-radius:18px;background:rgba(15,23,42,.7);border:1px solid rgba(148,163,184,.18)"><div style="font-size:16px;color:#94a3b8;margin-bottom:6px">🎙 Вы говорите</div><span id="c-said"></span></div>
+    <div class="win" id="c-win" style="left:790px;top:420px;width:960px;height:380px">
+      <div class="tbar"><i></i><i></i><i></i><div class="tt">Заметки</div></div>
+      <div id="c-doc" style="padding:26px 34px;font-size:22px;line-height:1.5;white-space:pre-wrap;height:336px;background:#fffef8"></div></div>`,
+  update(t, B, el) {
+    const parts = [['Список на завтра:', ' новая строка '], ['купить кофе,', ' новая строка '], ['позвонить Ане.', ' новый абзац '], ['Не забыть про отчёт.', '']];
+    const st = B[1] - .4, dur = B[2] + 1.8 - st;
+    const words = []; parts.forEach(([a, c]) => { a.split(' ').forEach(w => words.push([w, 0])); if (c) words.push([c.trim(), 1]); });
+    const n = clamp(Math.floor((t - st) / (dur / words.length)), 0, words.length);
+    $('#c-said', el).innerHTML = words.slice(0, n).map(([w, c]) => c ? `<b style="color:#38bdf8">«${w}»</b>` : w).join(' ');
+    const out = t > st + dur + .5 ? 'Список на завтра:\nкупить кофе,\nпозвонить Ане.\n\nНе забыть про отчёт.' : '';
+    $('#c-doc', el).textContent = out;
+    css($('#c-doc', el), { opacity: P(t, st + dur + .5, .4) });
+    $$('.tip', el).forEach((c, i) => css(c, { opacity: .35 + .65 * P(t, [B[1], B[1] + 1.5, B[2]][i], .4), borderColor: [t > B[1] && t < B[1] + 1.5, t > B[1] + 1.5 && t < B[2], t > B[2]][i] ? 'rgba(56,189,248,.6)' : 'rgba(148,163,184,.16)' }));
+  }
+});
+
+// 9. Menu + History
+S({
+  id: 'menu', step: 8,
+  beats: ['Всё остальное — в строке меню: старт диктовки, последняя запись, выбор движка, языка и микрофона.', 'А в «Истории» хранятся ваши диктовки: их можно найти, скопировать или вставить снова.'],
+  html: () => leftCol('Шаг 8 · Меню и История', 'Всё под <em>рукой</em>', 'Иконка Frazia в строке меню — быстрый доступ ко всем настройкам.') + `
+    <div class="menubar" style="left:760px;top:150px;width:1040px"><b>Finder</b><span>Файл</span><span>Правка</span><span class="sp"></span>
+      <span id="u-vh" style="display:flex;align-items:center;gap:7px;padding:3px 8px;border-radius:6px;background:rgba(10,132,255,.18)"><svg width="18" height="18" viewBox="0 0 24 24"><path d="M3.5 10v4M7.75 6.5v11M12 3v18M16.25 7.5v9M20.5 10v4" stroke="#1d1d1f" stroke-width="2.6" stroke-linecap="round"/></svg>Frazia</span><span>Wi‑Fi</span><span>Вс 17:45</span></div>
+    <div class="menu" id="u-menu" style="left:1180px;top:196px;width:440px">
+      <div class="mi">Начать диктовку<span class="sc">⌥Space</span></div><hr>
+      <div class="mi dim">Последняя · 17:44</div><div class="mi" style="font-size:13.5px;color:#3a3a3c">Привет! Созвон переносим на пять, ссылку…</div>
+      <div class="mi">Вставить последнюю<span class="sc">⌥⇧V</span></div><div class="mi">Скопировать последнюю</div><hr>
+      <div class="mi">Распознавание речи<span class="sc">На этом Mac ›</span></div><div class="mi">Язык<span class="sc">Русский ›</span></div><div class="mi">Микрофон: Авто (Микрофон MacBook Pro)<span class="sc">›</span></div><hr>
+      <div class="mi" id="u-hist">История…</div><div class="mi">Настройки…<span class="sc">⌘,</span></div><div class="mi">Выйти из Frazia<span class="sc">⌘Q</span></div></div>
+    <div class="win" id="u-hwin" style="left:800px;top:250px;width:960px;height:560px">
+      <div class="tbar"><i></i><i></i><i></i><div class="tt">История</div></div>
+      <div style="padding:18px 22px;background:#f5f5f7;height:516px">
+        <div style="display:flex;gap:10px;align-items:center"><div style="flex:1;background:#fff;border:1px solid #d1d1d6;border-radius:8px;padding:8px 12px;color:#1d1d1f;font-size:15px">🔍 <span id="u-q"></span><span style="color:#aeaeb2" id="u-qp">Поиск</span></div>
+          <span class="badge a" style="font-size:13.5px">Все</span><span class="badge" style="background:#e9e9ee;color:#3a3a3c;font-size:13.5px">Не вставлено</span><span class="badge" style="background:#e9e9ee;color:#3a3a3c;font-size:13.5px">Ошибки</span></div>
+        <div class="sech" style="margin:16px 4px 8px">Сегодня</div>
+        <div class="box" id="u-list">
+          <div class="row" data-k="созвон"><div class="grow"><div class="t" style="font-weight:400">Привет! Созвон переносим на пять, ссылку пришлю позже. И захватите, пожалуйста, свежий отчёт.</div><div class="s">17:44 · Вставлено и отправлено</div></div><span class="btn">Вставить</span><span class="btn">Скопировать</span></div>
+          <div class="row" data-k="список"><div class="grow"><div class="t" style="font-weight:400">Список на завтра: купить кофе, позвонить Ане. Не забыть про отчёт.</div><div class="s">17:43 · Вставлено · 11 слов</div></div><span class="btn">Вставить</span><span class="btn">Скопировать</span></div>
+          <div class="row" data-k="тест"><div class="grow"><div class="t" style="font-weight:400">Нужно проверить сборку на чистом Mac перед релизом.</div><div class="s">12:10 · Вставлено · 8 слов</div></div><span class="btn">Вставить</span><span class="btn">Скопировать</span></div>
+        </div></div></div>`,
+  cursor: B => [[0, [1500, 960]], [.5, '#u-vh', 'click'], [1.4, '#u-menu .mi'], [B[0] + 4.5, '#u-menu .mi:nth-of-type(5)'], [B[1] - .5, '#u-hist'], [B[1] - .1, '#u-hist', 'click'], [B[1] + 1.2, '#u-q'], [B[1] + 4.5, '#u-list .row .btn']],
+  update(t, B, el) {
+    const mp = P(t, .6, .3); const menuOut = P(t, B[1], .3);
+    css($('#u-menu', el), { opacity: mp * (1 - menuOut), transform: `translateY(${-10 * (1 - mp)}px)` });
+    const items = $$('#u-menu .mi', el);
+    const hov = t < B[0] - .2 ? -1 : t < B[1] - .5 ? Math.min(Math.floor((t - 1.5) / ((B[1] - 2.5) / 8)), 8) : 11;
+    const order = [0, 3, 4, 6, 7, 8, 8, 8, 8, 8, 8, 9];
+    items.forEach((m, i) => m.classList.toggle('on', hov >= 0 && order[clamp(hov, 0, 11)] === i));
+    const hw = $('#u-hwin', el); const hp = P(t, B[1] + .1, .45);
+    css(hw, { opacity: hp, transform: `scale(${.94 + .06 * hp})` });
+    const q = 'отчёт'; const n = clamp(Math.floor((t - B[1] - 1.6) / .18), 0, q.length);
+    $('#u-q', el).textContent = q.slice(0, n); css($('#u-qp', el), { display: n ? 'none' : '' });
+    $$('#u-list .row', el).forEach(r => { const match = r.textContent.toLowerCase().includes(q); css(r, { opacity: n === q.length && !match ? .3 : 1 }); });
+  }
+});
+
+// 10. Outro
+S({
+  id: 'outro', step: 9,
+  beats: ['Вот и всё.', 'Option + пробел — диктовка. Option + Shift + V — вставить последнюю. Esc — отмена.', 'Приятной работы с Frazia!'],
+  html: () => `
+    <div class="abs" style="left:0;right:0;top:170px;text-align:center"><div class="kicker">Шпаргалка</div><div class="h1" style="font-size:80px">Готово — <em>говорите!</em></div></div>
+    <div class="abs" id="o-cards" style="left:0;right:0;top:420px;display:flex;justify-content:center;gap:26px">
+      ${[['⌥ Space', 'Старт / стоп диктовки', 'нажать или держать'], ['⌥ ⇧ V', 'Вставить последнюю', 'туда, где курсор'], ['Esc', 'Отменить запись', 'во время диктовки'], ['⇧ ⌥ Space', 'Вставить и отправить', 'Shift при остановке']].map(([k, a, b]) => `
+        <div style="width:360px;padding:30px;border-radius:24px;background:rgba(15,23,42,.75);border:1px solid rgba(148,163,184,.2);text-align:center">
+          <div style="display:inline-block;padding:14px 22px;border-radius:14px;background:linear-gradient(#2a3348,#1a2133);border:1px solid rgba(148,163,184,.35);box-shadow:0 6px 0 #0b1020;font-size:34px;font-weight:650;white-space:nowrap">${k}</div>
+          <div style="margin-top:26px;font-size:27px;font-weight:650">${a}</div><div style="margin-top:6px;font-size:21px;color:#94a3b8">${b}</div></div>`).join('')}</div>
+    <div class="abs" id="o-url" style="left:0;right:0;top:780px;text-align:center;font-size:30px;color:#cbd5e1"><img src="" data-icon style="width:56px;border-radius:13px;vertical-align:middle;margin-right:14px">dvoineu.github.io/Frazia</div>`,
+  update(t, B, el) {
+    $$('#o-cards > div', el).forEach((c, i) => { const p = P(t, B[1] + i * .5, .5, backOut); css(c, { opacity: P(t, B[1] + i * .5, .3), transform: `translateY(${40 * (1 - p)}px)` }); });
+    css($('#o-url', el), { opacity: P(t, B[2], .5) });
+  }
+});
+
+// ---------- timeline ----------
+const CAPTIONS = new URLSearchParams(location.search).get('captions') !== '0';
+// Fixed beat lengths keep the published chapter links in sync.
+const VO = window.VO_DURATIONS || {"intro": [7.9875, 2.9875], "install": [5.3625, 3.8, 4.3], "perms": [5.925, 2.8625, 5.05, 8.2375, 3.6125], "mic": [5.7375, 3.675], "model": [9.3625, 2.6, 6.8, 5.925, 5.925], "keys": [6.8, 4.8625, 5.05, 5.675, 6.8625, 5.55], "demo": [4.9875, 6.175, 5.675, 6.7375], "commands": [2.6125, 4.8, 4.675], "menu": [6.8625, 6.1125], "outro": [2.6, 5.925, 2.675]};
+let TOTAL = 0;
+const LEAD = .6, TAIL = 1.0;
+for (const sc of SCENES) {
+  const ds = sc.beats.map((b, i) => (VO[sc.id] && VO[sc.id][i]) || Math.max(2.6, b.length / 16 + .8));
+  sc.B = []; let acc = LEAD; ds.forEach(d => { sc.B.push(acc); acc += d; }); sc.B.push(acc);
+  sc.dur = acc + TAIL; sc.start = TOTAL; TOTAL += sc.dur;
+}
+window.TOTAL = TOTAL;
+
+const scenesEl = $('#scenes');
+for (const sc of SCENES) { const d = document.createElement('div'); d.className = 'scene'; d.id = 'sc-' + sc.id; d.innerHTML = sc.html(); scenesEl.appendChild(d); sc.el = d; }
+$('#steps').innerHTML = '<i><b></b></i>'.repeat(8);
+
+document.querySelectorAll('img[data-icon]').forEach(i => i.src = ICON);
+const stage = $('#stage');
+let SCALE = 1;
+function rel(e) { // element rect in stage coordinates
+  const s = stage.getBoundingClientRect(), r = e.getBoundingClientRect();
+  return { x: (r.left - s.left) / SCALE, y: (r.top - s.top) / SCALE, w: r.width / SCALE, h: r.height / SCALE, cx: (r.left - s.left + r.width / 2) / SCALE, cy: (r.top - s.top + r.height / 2) / SCALE };
+}
+function resolvePt(sc, target) {
+  if (Array.isArray(target)) return target;
+  const e = $(target, sc.el); if (!e) return [960, 540];
+  const r = rel(e); return [r.cx, r.cy];
+}
+function cursorAt(sc, lt) {
+  if (!sc.cursor) return null;
+  const pts = sc.cursor(sc.B);
+  let i = 0; while (i < pts.length - 1 && lt >= pts[i + 1][0]) i++;
+  const [t0, tg0, a0] = pts[i];
+  let pos = resolvePt(sc, tg0), press = 0;
+  if (i < pts.length - 1) {
+    const [t1, tg1] = pts[i + 1]; const mv = Math.min(.8, t1 - t0);
+    const k = easeIO(clamp((lt - (t1 - mv)) / mv)); const p1 = resolvePt(sc, tg1);
+    pos = [lerp(pos[0], p1[0], k), lerp(pos[1], p1[1], k)];
+  }
+  // click / drag state
+  let clickT = null, held = false;
+  for (const [tt, , a] of pts) { if ((a === 'click' || a === 'down') && lt >= tt && lt - tt < .5) clickT = lt - tt; }
+  for (let j = 0; j < pts.length; j++) if (pts[j][2] === 'down' && lt >= pts[j][0]) { const up = pts.slice(j).find(p => p[2] === 'up'); if (!up || lt < up[0]) held = true; }
+  return { pos, clickT, held };
+}
+function keysAt(sc, lt) {
+  if (!sc.keys) return null;
+  for (const [a, b, ks, mode] of sc.keys(sc.B)) if (lt >= a - .3 && lt <= b + .3) return { a, b, ks, mode, lt };
+  return null;
+}
+let lastKeysSig = '';
+function renderKeys(k) {
+  const el = $('#keys');
+  if (!k) { el.style.opacity = 0; return; }
+  const sig = k.ks.join(',');
+  if (sig !== lastKeysSig) { el.innerHTML = k.ks.map(s => { const [a, b] = s.split('|'); return `<div class="k">${a}${b ? `<small>${b}</small>` : ''}</div>`; }).join('<span class="plus">+</span>'); lastKeysSig = sig; }
+  const o = Math.min(P(k.lt, k.a - .3, .3), 1 - P(k.lt, k.b, .3));
+  el.style.opacity = o;
+  const rel_ = k.lt - k.a; let down;
+  if (k.mode === 'hold') down = rel_ > .3 && rel_ < (k.b - k.a) - .4;
+  else if (k.mode === 'tap') down = rel_ > .3 && rel_ < .65;
+  else down = rel_ > .4 && rel_ < 1.1;
+  $$('.k', el).forEach(e => { e.style.transform = down ? 'translateY(6px)' : ''; e.style.boxShadow = down ? '0 2px 0 #0b1020, 0 0 30px rgba(56,189,248,.55)' : ''; e.style.borderColor = down ? 'rgba(56,189,248,.8)' : ''; });
+}
+
+function render(T) {
+  T = clamp(T, 0, TOTAL - 1e-3);
+  // background drift
+  css($('#b1'), { left: (-200 + 120 * Math.sin(T * .11)) + 'px', top: (-350 + 80 * Math.cos(T * .09)) + 'px' });
+  css($('#b2'), { left: (1250 + 140 * Math.cos(T * .08)) + 'px', top: (480 + 90 * Math.sin(T * .1)) + 'px' });
+  css($('#b3'), { left: (700 + 200 * Math.sin(T * .05)) + 'px', top: (700 + 60 * Math.cos(T * .07)) + 'px' });
+  let cur = SCENES[SCENES.length - 1];
+  for (const sc of SCENES) if (T >= sc.start && T < sc.start + sc.dur) { cur = sc; break; }
+  for (const sc of SCENES) if (sc !== cur) sc.el.style.opacity = 0;
+  const lt = T - cur.start;
+  const vis = Math.min(P(lt, 0, .5), 1 - P(lt, cur.dur - .45, .45));
+  css(cur.el, { opacity: vis, transform: `translateY(${14 * (1 - P(lt, 0, .6))}px)` });
+  cur.update(lt, cur.B, cur.el);
+  // brand + steps
+  css($('#brand'), { opacity: cur.id === 'intro' || cur.id === 'outro' ? 0 : 1 });
+  css($('#steps'), { opacity: cur.step >= 1 && cur.step <= 8 ? 1 : 0 });
+  $$('#steps b').forEach((b, i) => { const s = i + 1; const k = s < cur.step ? 1 : s > cur.step ? 0 : clamp(lt / cur.dur); b.style.transform = `scaleX(${k})`; });
+  // caption
+  const cap = $('#caption');
+  let bi = -1; for (let i = 0; i < cur.beats.length; i++) if (lt >= cur.B[i] - .15) bi = i;
+  if (!CAPTIONS || bi < 0 || lt > cur.dur - .5) { cap.style.opacity = 0; }
+  else { if (cap.dataset.k !== cur.id + bi) { cap.textContent = cur.beats[bi]; cap.dataset.k = cur.id + bi; } cap.style.opacity = Math.min(P(lt, cur.B[bi] - .15, .2), 1 - P(lt, cur.dur - .7, .25)); }
+  // cursor
+  const c = cursorAt(cur, lt), cel = $('#cursor'), rp = $('#ripple');
+  if (c) {
+    const sh = (c.clickT !== null && c.clickT < .18) || c.held ? .85 : 1;
+    css(cel, { opacity: vis, transform: `translate(${c.pos[0] - 6}px, ${c.pos[1] - 4}px) scale(${sh})` });
+    if (c.clickT !== null) css(rp, { left: c.pos[0] + 'px', top: c.pos[1] + 'px', opacity: (1 - c.clickT / .5) * vis, transform: `scale(${.3 + c.clickT * 2})` }); else rp.style.opacity = 0;
+  } else { cel.style.opacity = 0; rp.style.opacity = 0; }
+  renderKeys(keysAt(cur, lt));
+}
+window.render = render;
+window.SCENES_INFO = () => SCENES.map(s => ({ id: s.id, start: s.start, dur: s.dur, beats: s.beats.map((b, i) => ({ text: b, start: s.start + s.B[i], end: s.start + s.B[i + 1] })) }));
+
+// ---------- fit + playback (web mode) ----------
+function fit() { SCALE = Math.min(innerWidth / W, innerHeight / H); stage.style.transform = `scale(${SCALE})`; $('#viewport').style.justifyContent = 'flex-start'; $('#viewport').style.alignItems = 'flex-start'; stage.style.marginLeft = ((innerWidth - W * SCALE) / 2) + 'px'; stage.style.marginTop = ((innerHeight - H * SCALE) / 2) + 'px'; }
+addEventListener('resize', fit); fit();
+if (!window.RENDER_MODE) {
+  let t0 = performance.now(), paused = false, off = 0;
+  const loop = now => { if (!paused) { const T = ((now - t0) / 1000 + off) % TOTAL; render(T); } requestAnimationFrame(loop); };
+  requestAnimationFrame(loop);
+  addEventListener('keydown', e => { if (e.code === 'Space') { paused = !paused; if (!paused) t0 = performance.now(); else off = ((performance.now() - t0) / 1000 + off) % TOTAL; } });
+} else { render(0); }
+</script>
+</body>
+</html>

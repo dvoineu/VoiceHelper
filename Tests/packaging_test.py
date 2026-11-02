@@ -1,5 +1,6 @@
 """Fast packaging regressions; all signing/build commands use local fixtures."""
 import os
+import plistlib
 from pathlib import Path
 import shutil
 import subprocess
@@ -11,16 +12,16 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class PackagingTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(prefix="voicehelper-packaging-")
+        self.temp = tempfile.TemporaryDirectory(prefix="frazia-packaging-")
         self.root = Path(self.temp.name)
         for name in ["Scripts", "Resources", "build", "Vendor/whisper.cpp", "bin", "fake-bin"]:
             (self.root / name).mkdir(parents=True, exist_ok=True)
         for name in ["build.sh", "whisper-revision.txt", "Scripts/sign-app.sh", "Resources/Info.plist", "Resources/AppIcon.icns"]:
             shutil.copy2(ROOT / name, self.root / name)
-        shutil.copytree(ROOT / "Sources/VoiceHelper/Resources/SpeechDetection", self.root / "Sources/VoiceHelper/Resources/SpeechDetection")
-        for catalog in (ROOT / "Sources/VoiceHelper/Resources").glob("*.xcstrings"):
-            shutil.copy2(catalog, self.root / "Sources/VoiceHelper/Resources" / catalog.name)
-        (self.root / "fake-bin/VoiceHelper").write_text("new fixture")
+        shutil.copytree(ROOT / "Sources/Frazia/Resources/SpeechDetection", self.root / "Sources/Frazia/Resources/SpeechDetection")
+        for catalog in (ROOT / "Sources/Frazia/Resources").glob("*.xcstrings"):
+            shutil.copy2(catalog, self.root / "Sources/Frazia/Resources" / catalog.name)
+        (self.root / "fake-bin/Frazia").write_text("new fixture")
         self.command("cmake", "exit 0")
         revision = (ROOT / "whisper-revision.txt").read_text().strip()
         (self.root / "Vendor/whisper.cpp/LICENSE").write_text("MIT fixture license\n")
@@ -44,7 +45,7 @@ class PackagingTests(unittest.TestCase):
         return subprocess.run(["zsh", "build.sh"], cwd=self.root, env=self.env, capture_output=True, text=True)
 
     def previous_app(self):
-        old = self.root / "build/VoiceHelper.app"
+        old = self.root / "build/Frazia.app"
         old.mkdir()
         (old / "original").write_text("previous fixture")
         return old
@@ -69,11 +70,15 @@ class PackagingTests(unittest.TestCase):
         self.previous_app()
         result = self.run_build()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        app = self.root / "build/VoiceHelper.app"
-        self.assertEqual((app / "Contents/MacOS/VoiceHelper").read_text(), "new fixture")
+        app = self.root / "build/Frazia.app"
+        info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
+        self.assertEqual(info["CFBundleIdentifier"], "dev.voicehelper.VoiceHelper")
+        self.assertEqual(info["CFBundleDisplayName"], "Frazia")
+        self.assertEqual(info["CFBundleExecutable"], "Frazia")
+        self.assertEqual((app / "Contents/MacOS" / info["CFBundleExecutable"]).read_text(), "new fixture")
         self.assertTrue((app / "Contents/Resources/AppIcon.icns").exists())
         self.assertEqual((app / "Contents/Resources/SpeechDetection/silero-v6.2.0.bin").read_bytes(),
-                         (ROOT / "Sources/VoiceHelper/Resources/SpeechDetection/silero-v6.2.0.bin").read_bytes())
+                         (ROOT / "Sources/Frazia/Resources/SpeechDetection/silero-v6.2.0.bin").read_bytes())
         self.assertTrue((app / "Contents/Resources/SpeechDetection/LICENSE").exists())
         self.assertEqual((app / "Contents/Resources/ThirdPartyNotices/whisper.cpp-LICENSE.txt").read_text(), "MIT fixture license\n")
         self.assertTrue((app / "Contents/Resources/en.lproj/Localizable.strings").exists())
@@ -86,7 +91,7 @@ class PackagingTests(unittest.TestCase):
 
     def test_corrupt_speech_detector_preserves_existing_app(self):
         old = self.previous_app()
-        model = self.root / "Sources/VoiceHelper/Resources/SpeechDetection/silero-v6.2.0.bin"
+        model = self.root / "Sources/Frazia/Resources/SpeechDetection/silero-v6.2.0.bin"
         model.write_bytes(b"corrupt model")
         result = self.run_build()
         self.assertNotEqual(result.returncode, 0)

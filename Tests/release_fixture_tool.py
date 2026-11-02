@@ -70,9 +70,9 @@ elif name == "hdiutil":
         Path(args[-1]).write_bytes(b"DMG fixture")
     elif args[0] == "attach":
         mount = Path(args[args.index("-mountpoint") + 1])
-        image = Path(args[-1]).parent.parent / "image/VoiceHelper.app"
-        shutil.copytree(image, mount / "VoiceHelper.app", dirs_exist_ok=True)
+        image = Path(args[-1]).parent.parent / "image/Frazia.app"
+        shutil.copytree(image, mount / "Frazia.app", dirs_exist_ok=True)
     elif args[0] == "detach":
-        shutil.rmtree(Path(args[-1]) / "VoiceHelper.app")
+        shutil.rmtree(Path(args[-1]) / "Frazia.app")
 elif name == "spctl" and scenario == "gatekeeper":
     sys.exit(1)

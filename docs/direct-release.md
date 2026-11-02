@@ -1,4 +1,4 @@
-# Бесплатный выпуск VoiceHelper через сайт
+# Бесплатный выпуск Frazia через сайт
 
 Этот процесс относится к Issue #15 и прямому распространению. Он сохраняет
 Bundle ID `dev.voicehelper.VoiceHelper` и текущую Accessibility-интеграцию.
@@ -51,7 +51,7 @@ python3 Scripts/release.py check
 сначала собрать подписанный кандидат без отправки Apple:
 
 ```sh
-python3 Scripts/release.py prepare --version 1.1 --build-number 3
+python3 Scripts/release.py prepare --version 1.1 --build-number 5
 ```
 
 Он останется в workspace `.work-*`; готовым релизом он не считается. После
@@ -62,7 +62,7 @@ python3 Scripts/release.py prepare --version 1.1 --build-number 3
 зафиксированы коммитом. Версия и номер сборки задаются явно. Пример кандидата:
 
 ```sh
-python3 Scripts/release.py release --version 1.1 --build-number 3
+python3 Scripts/release.py release --version 1.1 --build-number 5
 ```
 
 Это пример номера, а не автоматическое утверждение версии. Для каждого выпуска
@@ -77,7 +77,7 @@ directory, чтобы не переиспользовать бинарник, с
 
 1. Проверить Developer ID и профиль, создать workspace `build/releases/.work-*`.
 2. Собрать отдельный `.app`, проставить версию/build в staged Info.plist, включить
-   лицензии whisper.cpp и bundled Silero VAD. Рабочий `build/VoiceHelper.app` не менять.
+   лицензии whisper.cpp и bundled Silero VAD. Рабочий `build/Frazia.app` не менять.
 3. Подписать вложенный код изнутри наружу, затем app: secure timestamp, hardened
    runtime, единственное entitlement `com.apple.security.device.audio-input`.
    AX-разрешение пользователь выдаёт через настройки macOS; sandbox не включается.
@@ -89,7 +89,7 @@ directory, чтобы не переиспользовать бинарник, с
 7. Проверить app из распакованного финального ZIP и из смонтированного read-only
    DMG, размонтировать образ; посчитать SHA-256 и записать manifest.
 8. Только после всех проверок перенести файлы в финальную папку
-   `build/releases/VoiceHelper-<version>-<build>-<arch>/`.
+   `build/releases/Frazia-<version>-<build>-<arch>/`.
 
 В финальной папке: `.dmg`, `.zip`, `INSTALL.txt`, `SHA256SUMS` и `release.json`
 с коммитом, платформой, номерами и ID заявок Apple. Секреты туда не копируются.
