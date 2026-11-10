@@ -9,11 +9,20 @@
 [Сайт Frazia](https://dvoineu.github.io/Frazia/) ·
 [DMG / ZIP и история версий](https://github.com/dvoineu/VoiceHelper-downloads/releases)
 
-Сборка Frazia 1.1 (5): Apple Silicon (arm64), macOS 13+. Приложение подписано
+Сборка Frazia 1.1 (6): Apple Silicon (arm64), macOS 13+. Приложение подписано
 Developer ID и прошло нотарификацию Apple. Сайт и установочные файлы размещены
 в отдельном публичном репозитории; исходники приложения остаются приватными.
 Процесс обновления сайта и ссылок описан в [docs/github-pages.md](docs/github-pages.md).
 Изменения версий: [CHANGELOG.md](CHANGELOG.md).
+
+Установка через [Homebrew](https://brew.sh/) на Mac с Apple Silicon:
+
+```bash
+brew install --cask dvoineu/tap/frazia
+```
+
+Обновление: `brew upgrade --cask frazia`; удаление: `brew uninstall --cask frazia`.
+После установки откройте Frazia из папки «Программы» или через Spotlight.
 
 Чтобы перейти с VoiceHelper на Frazia, завершите VoiceHelper, переместите старое приложение из «Программ» в Корзину и установите Frazia.app. Папки в Библиотеке содержат модели и историю диктовок. Оставьте их на месте.
 
