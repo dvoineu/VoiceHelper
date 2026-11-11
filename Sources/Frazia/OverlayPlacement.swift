@@ -33,6 +33,13 @@ enum OverlayAnchor: Equatable, Sendable {
     /// The bottom of a screen: the one holding `near`, or the fallback screen.
     case screen(near: CGRect?)
 
+    var rect: CGRect? {
+        switch self {
+        case .caret(let rect), .field(let rect): return rect
+        case .screen(let near): return near
+        }
+    }
+
     var name: String {
         switch self {
         case .caret: return "caret"
@@ -129,6 +136,16 @@ enum OverlayPlacement {
         let low = visible.minX + edgeInset
         let high = visible.maxX - edgeInset - width
         return high < low ? low : min(max(x, low), high)
+    }
+
+    /// Preserve the corner when there is room, otherwise move the whole panel
+    /// into the same screen's usable area, including after a capsule grows.
+    static func frame(topLeft: CGPoint, size: CGSize, in visible: CGRect) -> CGRect {
+        let bottom = visible.minY + edgeInset
+        let top = max(bottom, visible.maxY - edgeInset - size.height)
+        return CGRect(x: clampX(topLeft.x, width: size.width, in: visible),
+                      y: min(max(topLeft.y - size.height, bottom), top),
+                      width: size.width, height: size.height)
     }
 }
 

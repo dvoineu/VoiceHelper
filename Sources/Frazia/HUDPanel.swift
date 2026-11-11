@@ -4,20 +4,25 @@ import SwiftUI
 
 /// Floating dictation overlay. Its position is chosen once per dictation —
 /// caret, then focused field, then the bottom of the screen — and never
-/// follows the pointer. Size changes keep the top-left corner in place.
+/// follows the pointer. Size changes keep the top-left corner when it fits.
 @MainActor
 final class HUDPanel {
     static let shared = HUDPanel()
 
-    private let panel: NSPanel
+    let panel: NSPanel
     private var isShown = false
     private var revealed = false
     private var awaitingAnchor = false
     private var anchor: OverlayAnchor = .screen(near: nil)
     private var topLeft: CGPoint?
+    private var placementScreen: OverlayScreen?
     private var revealWork: DispatchWorkItem?
+    private let screenProvider: @MainActor () -> [OverlayScreen]
 
-    private init() {
+    init(state: AppState? = nil, screenProvider: @escaping @MainActor () -> [OverlayScreen] = {
+        NSScreen.screens.map { OverlayScreen(frame: $0.frame, visibleFrame: $0.visibleFrame) }
+    }) {
+        self.screenProvider = screenProvider
         panel = NSPanel(
             contentRect: NSRect(x: 0, y: 0, width: 380, height: 72),
             styleMask: [.borderless, .nonactivatingPanel],
@@ -35,7 +40,8 @@ final class HUDPanel {
         panel.isReleasedWhenClosed = false
 
         panel.becomesKeyOnlyIfNeeded = true
-        let host = HUDHostingView(rootView: HUDView())
+        let host = HUDHostingView(rootView: HUDView(state: state ?? .shared, onSizeChange: { [weak self] in self?.resize(to: $0) }))
+        host.autoresizingMask = [.width, .height]
         host.frame = NSRect(x: 0, y: 0, width: 380, height: 72)
         panel.contentView = host
     }
@@ -47,6 +53,7 @@ final class HUDPanel {
     func beginSession(mode: OverlayMode) {
         anchor = .screen(near: nil)
         topLeft = nil
+        placementScreen = nil
         awaitingAnchor = mode == .nearText
         if revealed { place(animated: false) }
     }
@@ -93,17 +100,23 @@ final class HUDPanel {
         })
     }
 
-    /// Keeps the top-left corner and moves only the bottom and right edges.
+    /// Keep the panel inside its original screen as its content changes size.
     func resize(to size: CGSize) {
-        guard size.width > 0, size.height > 0, panel.frame.size != size else { return }
+        guard size.width.isFinite, size.height.isFinite,
+              size.width > 0, size.height > 0 else { return }
         let corner = topLeft ?? CGPoint(x: panel.frame.minX, y: panel.frame.maxY)
         var frame = NSRect(x: corner.x, y: corner.y - size.height, width: size.width, height: size.height)
-        if let screen = screenFor(frame) {
-            frame.origin.x = OverlayPlacement.clampX(frame.minX, width: size.width, in: screen.visibleFrame)
+        if let screen = placementScreen {
+            frame = OverlayPlacement.frame(topLeft: corner, size: size, in: screen.visibleFrame)
         }
-        panel.contentView?.frame = NSRect(origin: .zero, size: size)
+        topLeft = CGPoint(x: frame.minX, y: frame.maxY)
+        // NSHostingView can update the window size before this callback. Even
+        // then its position still needs clamping; compare the entire frame.
+        guard panel.frame != frame else { return }
+        // Resizing the window also resizes its content view. Updating the host
+        // first would temporarily put drawing and hit testing in different frames.
         defer { panel.invalidateShadow() }
-        guard revealed, !Self.reduceMotion else { panel.setFrame(frame, display: true); return }
+        guard revealed, panel.screen != nil, !Self.reduceMotion else { panel.setFrame(frame, display: true); return }
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.2
             panel.animator().setFrame(frame, display: true)
@@ -125,23 +138,21 @@ final class HUDPanel {
     }
 
     private func place(animated: Bool) {
-        let screens = NSScreen.screens.map { OverlayScreen(frame: $0.frame, visibleFrame: $0.visibleFrame) }
+        let screens = screenProvider()
         let pointer = NSEvent.mouseLocation
-        let fallback = NSScreen.screens.first { $0.frame.contains(pointer) }
-            .map { OverlayScreen(frame: $0.frame, visibleFrame: $0.visibleFrame) }
+        let fallback = screens.first { $0.frame.contains(pointer) }
         let size = panel.frame.size
         let corner = OverlayPlacement.topLeft(for: anchor, size: size, screens: screens, fallback: fallback)
-        topLeft = corner
-        let origin = NSPoint(x: corner.x, y: corner.y - size.height)
+        placementScreen = OverlayPlacement.screen(containing: anchor.rect, screens: screens, fallback: fallback)
+        let frame = placementScreen.map { OverlayPlacement.frame(topLeft: corner, size: size, in: $0.visibleFrame) }
+            ?? CGRect(x: corner.x, y: corner.y - size.height, width: size.width, height: size.height)
+        topLeft = CGPoint(x: frame.minX, y: frame.maxY)
+        let origin = frame.origin
         guard animated else { panel.setFrameOrigin(origin); return }
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.15
             panel.animator().setFrameOrigin(origin)
         }
-    }
-
-    private func screenFor(_ frame: NSRect) -> NSScreen? {
-        NSScreen.screens.first { $0.frame.contains(NSPoint(x: frame.midX, y: frame.midY)) } ?? NSScreen.screens.first { $0.frame.intersects(frame) }
     }
 
     /// VoiceOver hears state changes without the overlay taking focus.
@@ -162,6 +173,7 @@ final class HUDPanel {
 final class HUDHostingView<Content: View>: NSHostingView<Content> {
     private var hoverArea: NSTrackingArea?
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override var needsPanelToBecomeKey: Bool { false }
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let hoverArea { removeTrackingArea(hoverArea) }
@@ -183,9 +195,14 @@ private struct HUDSizeKey: PreferenceKey {
     static func reduce(value: inout CGSize, nextValue: () -> CGSize) { value = nextValue() }
 }
 
+/// A decorative AppKit view must never become the mouse event's hit view.
+final class HUDMaterialView: NSVisualEffectView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
 private struct HUDBackground: NSViewRepresentable {
     func makeNSView(context: Context) -> NSVisualEffectView {
-        let view = NSVisualEffectView()
+        let view = HUDMaterialView()
         view.material = .popover
         view.blendingMode = .behindWindow
         view.state = .active
@@ -197,12 +214,20 @@ private struct HUDBackground: NSViewRepresentable {
 /// Compact capsule while recording or working; a 360 pt card for live text,
 /// errors and actions. Only the recording dot and errors are red.
 struct HUDView: View {
-    @ObservedObject private var state = AppState.shared
-    @ObservedObject private var levels = AppState.shared.levels
+    @ObservedObject private var state: AppState
+    @ObservedObject private var levels: LevelHistory
     @ObservedObject private var interaction = HUDInteraction.shared
     /// Keeps the download card's progress live while a dictation waits for the model.
     @ObservedObject private var models = ModelStore.shared
     @Environment(\.colorSchemeContrast) private var contrast
+    private let onSizeChange: @MainActor (CGSize) -> Void
+
+    @MainActor
+    init(state: AppState, onSizeChange: @escaping @MainActor (CGSize) -> Void) {
+        self.state = state
+        self.levels = state.levels
+        self.onSizeChange = onSizeChange
+    }
 
     static let cardWidth: CGFloat = 360
 
@@ -216,18 +241,19 @@ struct HUDView: View {
             .background(
                 ZStack {
                     HUDBackground()
+                        .allowsHitTesting(false)
                     // Cards carry text the user must read: an opaque surface
                     // keeps it legible over any window, dark IDEs included.
                     if isCard { Color(nsColor: .windowBackgroundColor) }
                 }
-                .clipShape(RoundedRectangle(cornerRadius: isCard ? 14 : 16, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             )
             .overlay(
-                RoundedRectangle(cornerRadius: isCard ? 14 : 16, style: .continuous)
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .strokeBorder(borderColor, lineWidth: isAttentionCard ? 1.5 : 1)
             )
             .background(GeometryReader { Color.clear.preference(key: HUDSizeKey.self, value: $0.size) })
-            .onPreferenceChange(HUDSizeKey.self) { size in Task { @MainActor in HUDPanel.shared.resize(to: size) } }
+            .onPreferenceChange(HUDSizeKey.self) { size in Task { @MainActor in onSizeChange(size) } }
             .accessibilityElement(children: .contain)
     }
 
@@ -397,11 +423,11 @@ struct HUDView: View {
                 .padding(.horizontal, 10)
                 .padding(.vertical, 8)
                 .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
                         .fill(Color(nsColor: .textBackgroundColor))
                 )
                 .overlay(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
                         .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1)
                 )
                 .accessibilityLabel(Text(action.text))

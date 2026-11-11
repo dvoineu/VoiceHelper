@@ -85,4 +85,36 @@ final class OverlayPlacementTests: XCTestCase {
         XCTAssertEqual(OverlayMode.migrated(stored: "bottom", legacyShowOverlay: false), .bottom)
         XCTAssertEqual(OverlayMode.migrated(stored: "garbage", legacyShowOverlay: false), .hidden)
     }
+
+    func testGrowingCapsuleIntoCardMovesItAboveTheBottomEdge() {
+        let corner = OverlayPlacement.topLeft(for: .screen(near: nil), size: size, screens: [primary], fallback: nil)
+        let card = OverlayPlacement.frame(topLeft: corner, size: CGSize(width: 360, height: 240), in: primary.visibleFrame)
+        XCTAssertTrue(primary.visibleFrame.contains(card))
+        XCTAssertEqual(card.minY, primary.visibleFrame.minY + OverlayPlacement.edgeInset)
+    }
+
+    func testResizePreservesCornerWhenThereIsRoom() {
+        let corner = CGPoint(x: 400, y: 600)
+        let card = OverlayPlacement.frame(topLeft: corner, size: CGSize(width: 360, height: 240), in: primary.visibleFrame)
+        XCTAssertEqual(CGPoint(x: card.minX, y: card.maxY), corner)
+    }
+
+    func testResizeClampsBothAxesOnEachMonitor() {
+        for screen in [primary, left, above] {
+            for corner in [CGPoint(x: screen.frame.maxX - 20, y: screen.frame.minY + 40),
+                           CGPoint(x: screen.frame.minX - 50, y: screen.frame.maxY + 50)] {
+                let card = OverlayPlacement.frame(topLeft: corner, size: CGSize(width: 360, height: 240), in: screen.visibleFrame)
+                XCTAssertTrue(screen.visibleFrame.contains(card), "\(card), screen: \(screen)")
+            }
+        }
+    }
+
+    func testRepeatedGrowthAndShrinkKeepTheUpdatedCornerOnScreen() {
+        var corner = CGPoint(x: primary.visibleFrame.maxX - 170, y: primary.visibleFrame.minY + 100)
+        for size in [CGSize(width: 360, height: 240), self.size, CGSize(width: 360, height: 300), self.size] {
+            let frame = OverlayPlacement.frame(topLeft: corner, size: size, in: primary.visibleFrame)
+            XCTAssertTrue(primary.visibleFrame.contains(frame))
+            corner = CGPoint(x: frame.minX, y: frame.maxY)
+        }
+    }
 }
