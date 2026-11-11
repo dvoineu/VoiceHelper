@@ -121,6 +121,11 @@ class ReleaseTests(unittest.TestCase):
             expected, name = line.split("  ")
             self.assertEqual(hashlib.sha256((output / name).read_bytes()).hexdigest(), expected)
         self.assertFalse((self.root / "build/Frazia.app").exists())
+        self.assertFalse(list(work.rglob("*.app")))
+        self.assertTrue((work / "state.json").is_file())
+        rerun = self.release("resume", str(work), "--notary-profile", "Fixture")
+        self.assertNotEqual(rerun.returncode, 0)
+        self.assertIn("already completed", rerun.stderr)
 
     def test_modified_submission_cannot_reuse_receipt(self):
         self.env["VH_RELEASE_FAILURE"] = "pending"
