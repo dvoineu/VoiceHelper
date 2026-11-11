@@ -3,6 +3,7 @@ import json
 import hashlib
 import os
 from pathlib import Path
+import plistlib
 import shlex
 import shutil
 import subprocess
@@ -140,6 +141,36 @@ class ReleaseTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         submits = [x for x in self.calls() if x[:3] == ["xcrun", "notarytool", "submit"]]
         self.assertEqual(len(submits), 1)
+        self.assertEqual(self.final_dirs(), [])
+
+    def test_local_release_builds_developer_id_app_with_production_bundle_id(self):
+        self.env.pop("VOICEHELPER_SIGN_ID", None)
+        self.env["VOICEHELPER_SIGNING_MODE"] = "local-release"
+        result = subprocess.run(["zsh", "build.sh"], cwd=self.root, env=self.env, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        app = self.root / "build/Frazia.app"
+        info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
+        self.assertEqual(info["CFBundleIdentifier"], "dev.voicehelper.VoiceHelper")
+        self.assertEqual(info["CFBundleDisplayName"], "Frazia")
+        sign_calls = [x for x in self.calls() if x[0] == "codesign" and "--sign" in x]
+        self.assertTrue(any("--timestamp=none" in x and "A" * 40 in x for x in sign_calls))
+
+    def test_local_release_refuses_missing_wrong_ambiguous_or_adhoc_identity(self):
+        for scenario, sign_id in [("missing-identity", ""), ("wrong-identity", ""),
+                                  ("multiple-identities", ""), ("", "-")]:
+            with self.subTest(scenario=scenario or "adhoc"):
+                if scenario:
+                    self.env["VH_RELEASE_FAILURE"] = scenario
+                else:
+                    self.env.pop("VH_RELEASE_FAILURE", None)
+                self.env["VOICEHELPER_SIGN_ID"] = sign_id
+                result = self.release("check-local-signing")
+                self.assertNotEqual(result.returncode, 0)
+
+    def test_release_still_requires_secure_timestamp(self):
+        self.env["VH_RELEASE_FAILURE"] = "no-timestamp"
+        result = self.release("prepare", "--version", "1.1", "--build-number", "3")
+        self.assertNotEqual(result.returncode, 0)
         self.assertEqual(self.final_dirs(), [])
 
 

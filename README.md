@@ -24,7 +24,7 @@ brew install --cask dvoineu/tap/frazia
 Обновление: `brew upgrade --cask frazia`; удаление: `brew uninstall --cask frazia`.
 После установки откройте Frazia из папки «Программы» или через Spotlight.
 
-Чтобы перейти с VoiceHelper на Frazia, завершите VoiceHelper, переместите старое приложение из «Программ» в Корзину и установите Frazia.app. Папки в Библиотеке содержат модели и историю диктовок. Оставьте их на месте.
+Чтобы впервые перейти с VoiceHelper на Frazia, завершите VoiceHelper, переместите старое приложение `VoiceHelper.app` из «Программ» в Корзину и установите `Frazia.app` в `/Applications`. При последующих обновлениях самой Frazia закрывайте приложение и заменяйте `Frazia.app` в «Программах» поверх старой копии («Заменить» или `brew upgrade --cask frazia`): так сохраняются Универсальный доступ (Accessibility), настройки, API-ключи и скачанные модели в Библиотеке. Если после смены тестовой/старой сборки macOS показывает переключатель Frazia включённым, но вставка недоступна, используйте кнопку **Reset & Request Again… / Сбросить и запросить заново…** в **Settings → General**.
 
 ## Разработка
 
@@ -89,9 +89,11 @@ Issue → ветка → pull request → проверка → merge в `main`.
 Нужны: macOS 13+, Xcode (Command Line Tools) и `cmake` (`brew install cmake`).
 
 ```bash
-./build.sh          # соберёт whisper.cpp для macOS 13+, иконку и подписанный .app
-open build/Frazia.app
+./build.sh          # соберёт изолированный build/Frazia Dev.app (dev.voicehelper.VoiceHelper.dev)
+open 'build/Frazia Dev.app'
 ```
+
+Локальная сборка по умолчанию использует отдельный идентификатор `dev.voicehelper.VoiceHelper.dev`, имя `Frazia Dev`, собственный раздел Keychain и каталог `~/Library/Application Support/VoiceHelper-Dev/Dictations/` (скачанные модели в `VoiceHelper/Models/` общие), а также не отправляет события в PostHog и не перезаписывает `/Applications/Frazia.app` или его запись Accessibility. Для локальной проверки production-пакета с тем же Developer ID сертификатом используйте `VOICEHELPER_SIGNING_MODE=local-release ./build.sh` (`build/Frazia.app`).
 
 Подписанный Developer ID выпуск с нотарификацией и проверкой ZIP/DMG создаётся
 отдельно: [процесс публичного выпуска](docs/direct-release.md). Development-сборка

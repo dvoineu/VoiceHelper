@@ -17,7 +17,7 @@ struct SystemKeychainClient: KeychainClient {
 }
 
 enum KeychainStore {
-    static let service = "dev.voicehelper.VoiceHelper"
+    static var service: String { AppIdentity.keychainService() }
     struct StorageError: LocalizedError {
         let status: OSStatus
         var errorDescription: String? {
