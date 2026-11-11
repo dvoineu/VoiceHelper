@@ -117,4 +117,44 @@ final class OverlayPlacementTests: XCTestCase {
             corner = CGPoint(x: frame.minX, y: frame.maxY)
         }
     }
+
+    func testSessionFrameKeepsBottomModeCenteredAndAvoidsRatchetOnCaretAnchor() {
+        let bottomCapsule = OverlayPlacement.sessionFrame(
+            anchor: .screen(near: nil),
+            anchorTopLeft: nil,
+            size: CGSize(width: 180, height: 32),
+            in: primary
+        )
+        let bottomCard = OverlayPlacement.sessionFrame(
+            anchor: .screen(near: nil),
+            anchorTopLeft: CGPoint(x: bottomCapsule.minX, y: bottomCapsule.maxY),
+            size: CGSize(width: 360, height: 240),
+            in: primary
+        )
+        XCTAssertEqual(bottomCapsule.midX, primary.visibleFrame.midX, accuracy: 0.5)
+        XCTAssertEqual(bottomCard.midX, primary.visibleFrame.midX, accuracy: 0.5)
+        XCTAssertTrue(primary.visibleFrame.contains(bottomCard))
+
+        // Caret near bottom-right: capsule fits below caret, card clamps up & left,
+        // and shrinking to "Copied" returns to the original caret anchor.
+        let caret = CGRect(x: 1260, y: 130, width: 2, height: 18)
+        let anchorCorner = OverlayPlacement.topLeft(for: .caret(caret), size: size, screens: [primary], fallback: nil)
+        let clampedCard = OverlayPlacement.sessionFrame(
+            anchor: .caret(caret),
+            anchorTopLeft: anchorCorner,
+            size: CGSize(width: 360, height: 240),
+            in: primary
+        )
+        XCTAssertTrue(primary.visibleFrame.contains(clampedCard))
+        XCTAssertEqual(clampedCard.minY, primary.visibleFrame.minY + OverlayPlacement.edgeInset)
+        XCTAssertEqual(clampedCard.maxX, primary.visibleFrame.maxX - OverlayPlacement.edgeInset)
+
+        let shrunkPill = OverlayPlacement.sessionFrame(
+            anchor: .caret(caret),
+            anchorTopLeft: anchorCorner,
+            size: CGSize(width: 110, height: 32),
+            in: primary
+        )
+        XCTAssertEqual(CGPoint(x: shrunkPill.minX, y: shrunkPill.maxY), anchorCorner)
+    }
 }
