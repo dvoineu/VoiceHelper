@@ -11,8 +11,14 @@ final class AnalyticsClient {
     #endif
     enum InstallClass: String { case new, existing, unknown }
     enum SetupOutcome: String { case completed, skipped }
-    enum SetupErrorStage: String { case microphone, provider, model }
-    enum SetupErrorCode: String { case permissionNotGranted = "permission_not_granted", rejected, offline, downloadFailed = "download_failed" }
+    enum SetupErrorStage: String { case microphone, accessibility, provider, model }
+    enum SetupErrorCode: String {
+        case permissionNotGranted = "permission_not_granted"
+        case tccResetRequested = "tcc_reset_requested"
+        case rejected
+        case offline
+        case downloadFailed = "download_failed"
+    }
     enum ErrorStage: String { case recording, recognition, insertion, other }
     enum UnsuccessfulRecognition: String { case empty, failed, cancelled }
     enum Delivery: String { case verified, unverified, manual, failed, interrupted, notAttempted = "not_attempted" }

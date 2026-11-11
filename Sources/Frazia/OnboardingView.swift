@@ -13,7 +13,7 @@ struct OnboardingView: View {
     @State private var duplicateURLs = Permissions.duplicateApplicationURLs()
     @State private var resetOutcome: Permissions.AccessibilityResetOutcome?
     @State private var isResettingAccessibility = false
-    @State private var reportedSetupErrors: Set<String> = []
+    @State private var setupErrors = OnboardingSetupErrorTracker()
     private let isDevelopmentBuild = AppIdentity.isDevelopment()
     let close: () -> Void
 
@@ -67,7 +67,12 @@ struct OnboardingView: View {
             content.frame(maxWidth: .infinity, maxHeight: .infinity)
             Divider()
             HStack {
-                Button(String(localized: "Skip setup")) { onboarding.skip(); close() }
+                Button(String(localized: "Skip setup")) {
+                    let trusted = accessibility || Permissions.accessibilityTrusted
+                    setupErrors.noteSkip(at: onboarding.step, accessibilityTrusted: trusted, analytics: activeAnalytics)
+                    onboarding.skip()
+                    close()
+                }
                     .help(String(localized: "Dictation may need more setup. You can return from Settings → General."))
                     .disabled(state.phase != .idle)
                 Spacer()
@@ -100,6 +105,8 @@ struct OnboardingView: View {
             }
         }
         .onDisappear {
+            let trusted = accessibility || Permissions.accessibilityTrusted
+            setupErrors.noteWindowClosed(accessibilityTrusted: trusted, analytics: activeAnalytics)
             state.stopMicrophoneTest()
             if state.onboardingTrial === trial { state.onboardingTrial = nil }
         }
@@ -152,11 +159,13 @@ struct OnboardingView: View {
                     } else {
                         HStack(spacing: 10) {
                             Button(String(localized: "Open Accessibility Settings…")) {
+                                setupErrors.noteAccessibilitySettingsOpened()
                                 Permissions.promptForAccessibility()
                                 Permissions.openSystemSettings(.accessibility)
                             }
                             .buttonStyle(.borderedProminent)
                             Button(String(localized: "Reset & Request Again…")) {
+                                setupErrors.noteAccessibilityResetRequested(analytics: activeAnalytics)
                                 isResettingAccessibility = true
                                 Task {
                                     let outcome = await Permissions.resetAndPromptForAccessibilityAsync()
@@ -218,11 +227,12 @@ struct OnboardingView: View {
         }
     }
 
+    private var activeAnalytics: AnalyticsClient? {
+        state === AppState.shared ? AnalyticsClient.shared : nil
+    }
+
     private func reportSetupError(stage: AnalyticsClient.SetupErrorStage, code: AnalyticsClient.SetupErrorCode) {
-        guard state === AppState.shared, AnalyticsClient.shared.isEnabled else { return }
-        let key = "\(stage.rawValue):\(code.rawValue)"
-        guard reportedSetupErrors.insert(key).inserted else { return }
-        AnalyticsClient.shared.recordSetupError(stage: stage, code: code)
+        setupErrors.report(stage: stage, code: code, analytics: activeAnalytics)
     }
 
     private func stepSymbol(_ step: OnboardingStep) -> String {
