@@ -35,15 +35,23 @@ deduplicated. Verify the actual SDK ingestion semantics before shipping.
 | `download_clicked` | Actual DMG or ZIP link clicked, not the link to the page section | `format` (`dmg`, `zip`), `release_version` |
 | `app_first_observed` | First launch observed by analytics on this installation | `install_class` (`new`, `existing`, `unknown`), `link_state` |
 | `setup_outcome` | Setup completed or skipped | `outcome` (`completed`, `skipped`) |
-| `setup_error` | A setup action fails, not repeated polling | bounded `stage` and `error_code` enums |
+| `setup_error` | A setup action fails, not repeated polling | bounded `stage` (`microphone`, `accessibility`, `provider`, `model`) and `error_code` (`permission_not_granted`, `tcc_reset_requested`, `rejected`, `offline`, `download_failed`) |
 | `dictation_finished` | Recognition ends or is cancelled, once per operation | `context` (`trial`, `regular`), `recognition` (`success`, `empty`, `failed`, `cancelled`), `delivery` |
 | `dictation_error` | A dictation operation fails | `context`, bounded `stage` and `error_code` categories; never an error message or HTTP status |
 
-Setup errors currently cover an unsuccessful microphone authorization request,
-provider check rejection or offline result, and a local model download failure.
-Report a given stage/category at most once while a setup window is open; do not
-send raw provider responses, hostnames, model errors, or permission polling.
-An open Accessibility settings screen does not itself prove a denial.
+Setup errors cover an unsuccessful microphone authorization request, ungranted
+Accessibility setup or explicit TCC reset during onboarding, provider check
+rejection or offline result, and a local model download failure. Report a given
+`stage:error_code` pair at most once while a setup window is open; do not send
+raw provider responses, hostnames, model errors, install paths, bundle IDs, code
+signatures, `tccutil` output, or permission polling. An open Accessibility
+settings screen does not itself prove a denial: for `stage=accessibility`,
+record `tcc_reset_requested` only when the user clicks **Reset & Request
+Again…**, and record `permission_not_granted` only if Accessibility is still
+untrusted when the user skips setup from the Accessibility step or closes the
+setup window after initiating an Accessibility action (opening Accessibility
+settings or requesting a TCC reset). Closing the window to resume later before
+initiating an Accessibility action does not emit an error.
 
 UTM values must be length-limited and restricted to explicitly configured
 campaign values; omit unknown values rather than forwarding arbitrary input.

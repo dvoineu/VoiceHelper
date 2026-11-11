@@ -148,13 +148,28 @@ final class AnalyticsClientTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         let client = AnalyticsClient(defaults: defaults, send: { _ in false })
         client.recordSetupError(stage: .provider, code: .offline)
+        client.recordSetupError(stage: .accessibility, code: .permissionNotGranted)
+        client.recordSetupError(stage: .accessibility, code: .tccResetRequested)
         XCTAssertEqual(client.pendingCount, 0)
         client.enable(installClass: .unknown)
         client.recordSetupError(stage: .provider, code: .offline)
+        client.recordSetupError(stage: .accessibility, code: .permissionNotGranted)
+        client.recordSetupError(stage: .accessibility, code: .tccResetRequested)
         let data = try XCTUnwrap(defaults.data(forKey: "analytics.queue"))
-        let event = try XCTUnwrap(JSONDecoder().decode([AnalyticsClient.Event].self, from: data).last)
-        XCTAssertEqual(event.name, "setup_error")
-        XCTAssertEqual(event.properties, ["stage": "provider", "error_code": "offline"])
+        let events = try JSONDecoder().decode([AnalyticsClient.Event].self, from: data)
+        XCTAssertEqual(events.map(\.name), ["app_first_observed", "setup_error", "setup_error", "setup_error"])
+        XCTAssertEqual(events[1].properties, ["stage": "provider", "error_code": "offline"])
+        XCTAssertEqual(events[2].properties, ["stage": "accessibility", "error_code": "permission_not_granted"])
+        XCTAssertEqual(events[3].properties, ["stage": "accessibility", "error_code": "tcc_reset_requested"])
+
+        for accessibilityEvent in events[2...3] {
+            let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: AnalyticsClient.payload(for: accessibilityEvent)) as? [String: Any])
+            let properties = try XCTUnwrap(payload["properties"] as? [String: Any])
+            XCTAssertEqual(
+                Set(properties.keys),
+                ["distinct_id", "schema_version", "source", "environment", "$geoip_disable", "stage", "error_code"]
+            )
+        }
         client.disable()
     }
 
