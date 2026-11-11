@@ -4,6 +4,22 @@
 
 ## English
 
+### Frazia 1.1 (8)
+
+- Accessibility permission stays saved across official updates; local development builds now use a separate `Frazia Dev` bundle identifier so they do not reset Accessibility for the installed app.
+- Added **Reset & Request Again…** in setup and **Settings → General** to clear outdated macOS Accessibility entries in one click, plus a warning when running outside `/Applications`.
+- Cloud API keys and encrypted dictation keys recover cleanly in Keychain without repeated system prompts if a code signature changes.
+- Dictation overlay and fallback action buttons (Copy / Open Accessibility Settings) always stay inside `NSScreen.visibleFrame` near screen edges, across multi-monitor setups, and with longer localized labels.
+- Added Homebrew tap installation and updates (`brew tap dvoineu/tap && brew install --cask frazia`).
+
+[Download and full release notes](https://github.com/dvoineu/VoiceHelper-downloads/releases/tag/v1.1-build.8).
+
+### Frazia 1.1 (6)
+
+- Optional usage analytics (off until enabled in Settings; audio and dictated text are never included).
+
+[Release notes](https://github.com/dvoineu/VoiceHelper-downloads/releases/tag/v1.1-build.6).
+
 ### Frazia 1.1 (5)
 
 VoiceHelper is now Frazia. Quit VoiceHelper and remove the old app from Applications before installing Frazia. Your settings, saved dictations, models and API keys use their existing locations.
@@ -26,6 +42,22 @@ First public Developer ID signed and Apple notarized DMG/ZIP for Apple Silicon, 
 [Previous release](https://github.com/dvoineu/VoiceHelper-downloads/releases/tag/v1.1-build.3).
 
 ## Русский
+
+### Frazia 1.1 (8)
+
+- Разрешение «Универсальный доступ» сохраняется при официальных обновлениях; локальные сборки разработки используют отдельный идентификатор `Frazia Dev` и не сбрасывают доступ установленного приложения.
+- В мастере настройки и разделе **Настройки → Основное** добавлена кнопка **«Сбросить и запросить заново…»** для очистки устаревшей записи «Универсального доступа» в один клик, а также предупреждение при запуске вне папки «Программы».
+- Облачные API-ключи и ключи шифрования истории корректно пересохраняются в Связке ключей без зависаний и повторных запросов при смене подписи.
+- Окно диктовки и кнопки действий («Скопировать», «Открыть настройки Универсального доступа») гарантированно помещаются в видимую область экрана у краёв дисплея, на нескольких мониторах и с длинными русскими подписями.
+- Добавлена установка и обновление через Homebrew (`brew tap dvoineu/tap && brew install --cask frazia`).
+
+[Скачать и прочитать полное описание](https://github.com/dvoineu/VoiceHelper-downloads/releases/tag/v1.1-build.8).
+
+### Frazia 1.1 (6)
+
+- Необязательная аналитика использования (выключена по умолчанию; аудио и текст диктовок никогда не передаются).
+
+[Описание выпуска](https://github.com/dvoineu/VoiceHelper-downloads/releases/tag/v1.1-build.6).
 
 ### Frazia 1.1 (5)
 
