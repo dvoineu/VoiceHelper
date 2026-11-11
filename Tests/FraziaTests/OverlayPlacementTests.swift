@@ -85,4 +85,76 @@ final class OverlayPlacementTests: XCTestCase {
         XCTAssertEqual(OverlayMode.migrated(stored: "bottom", legacyShowOverlay: false), .bottom)
         XCTAssertEqual(OverlayMode.migrated(stored: "garbage", legacyShowOverlay: false), .hidden)
     }
+
+    func testGrowingCapsuleIntoCardMovesItAboveTheBottomEdge() {
+        let corner = OverlayPlacement.topLeft(for: .screen(near: nil), size: size, screens: [primary], fallback: nil)
+        let card = OverlayPlacement.frame(topLeft: corner, size: CGSize(width: 360, height: 240), in: primary.visibleFrame)
+        XCTAssertTrue(primary.visibleFrame.contains(card))
+        XCTAssertEqual(card.minY, primary.visibleFrame.minY + OverlayPlacement.edgeInset)
+    }
+
+    func testResizePreservesCornerWhenThereIsRoom() {
+        let corner = CGPoint(x: 400, y: 600)
+        let card = OverlayPlacement.frame(topLeft: corner, size: CGSize(width: 360, height: 240), in: primary.visibleFrame)
+        XCTAssertEqual(CGPoint(x: card.minX, y: card.maxY), corner)
+    }
+
+    func testResizeClampsBothAxesOnEachMonitor() {
+        for screen in [primary, left, above] {
+            for corner in [CGPoint(x: screen.frame.maxX - 20, y: screen.frame.minY + 40),
+                           CGPoint(x: screen.frame.minX - 50, y: screen.frame.maxY + 50)] {
+                let card = OverlayPlacement.frame(topLeft: corner, size: CGSize(width: 360, height: 240), in: screen.visibleFrame)
+                XCTAssertTrue(screen.visibleFrame.contains(card), "\(card), screen: \(screen)")
+            }
+        }
+    }
+
+    func testRepeatedGrowthAndShrinkKeepTheUpdatedCornerOnScreen() {
+        var corner = CGPoint(x: primary.visibleFrame.maxX - 170, y: primary.visibleFrame.minY + 100)
+        for size in [CGSize(width: 360, height: 240), self.size, CGSize(width: 360, height: 300), self.size] {
+            let frame = OverlayPlacement.frame(topLeft: corner, size: size, in: primary.visibleFrame)
+            XCTAssertTrue(primary.visibleFrame.contains(frame))
+            corner = CGPoint(x: frame.minX, y: frame.maxY)
+        }
+    }
+
+    func testSessionFrameKeepsBottomModeCenteredAndAvoidsRatchetOnCaretAnchor() {
+        let bottomCapsule = OverlayPlacement.sessionFrame(
+            anchor: .screen(near: nil),
+            anchorTopLeft: nil,
+            size: CGSize(width: 180, height: 32),
+            in: primary
+        )
+        let bottomCard = OverlayPlacement.sessionFrame(
+            anchor: .screen(near: nil),
+            anchorTopLeft: CGPoint(x: bottomCapsule.minX, y: bottomCapsule.maxY),
+            size: CGSize(width: 360, height: 240),
+            in: primary
+        )
+        XCTAssertEqual(bottomCapsule.midX, primary.visibleFrame.midX, accuracy: 0.5)
+        XCTAssertEqual(bottomCard.midX, primary.visibleFrame.midX, accuracy: 0.5)
+        XCTAssertTrue(primary.visibleFrame.contains(bottomCard))
+
+        // Caret near bottom-right: capsule fits below caret, card clamps up & left,
+        // and shrinking to "Copied" returns to the original caret anchor.
+        let caret = CGRect(x: 1260, y: 130, width: 2, height: 18)
+        let anchorCorner = OverlayPlacement.topLeft(for: .caret(caret), size: size, screens: [primary], fallback: nil)
+        let clampedCard = OverlayPlacement.sessionFrame(
+            anchor: .caret(caret),
+            anchorTopLeft: anchorCorner,
+            size: CGSize(width: 360, height: 240),
+            in: primary
+        )
+        XCTAssertTrue(primary.visibleFrame.contains(clampedCard))
+        XCTAssertEqual(clampedCard.minY, primary.visibleFrame.minY + OverlayPlacement.edgeInset)
+        XCTAssertEqual(clampedCard.maxX, primary.visibleFrame.maxX - OverlayPlacement.edgeInset)
+
+        let shrunkPill = OverlayPlacement.sessionFrame(
+            anchor: .caret(caret),
+            anchorTopLeft: anchorCorner,
+            size: CGSize(width: 110, height: 32),
+            in: primary
+        )
+        XCTAssertEqual(CGPoint(x: shrunkPill.minX, y: shrunkPill.maxY), anchorCorner)
+    }
 }

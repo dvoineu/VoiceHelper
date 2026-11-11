@@ -33,6 +33,13 @@ enum OverlayAnchor: Equatable, Sendable {
     /// The bottom of a screen: the one holding `near`, or the fallback screen.
     case screen(near: CGRect?)
 
+    var rect: CGRect? {
+        switch self {
+        case .caret(let rect), .field(let rect): return rect
+        case .screen(let near): return near
+        }
+    }
+
     var name: String {
         switch self {
         case .caret: return "caret"
@@ -125,10 +132,58 @@ enum OverlayPlacement {
         return CGPoint(x: clampX(line.minX - lead, width: size.width, in: visible), y: top)
     }
 
+    static func usableMaxSize(in visible: CGRect) -> CGSize {
+        CGSize(width: max(160, visible.width - 2 * edgeInset),
+               height: max(120, visible.height - 2 * edgeInset))
+    }
+
     static func clampX(_ x: CGFloat, width: CGFloat, in visible: CGRect) -> CGFloat {
         let low = visible.minX + edgeInset
         let high = visible.maxX - edgeInset - width
-        return high < low ? low : min(max(x, low), high)
+        if high < low {
+            return visible.minX + max(0, (visible.width - width) / 2)
+        }
+        return min(max(x, low), high)
+    }
+
+    static func clampY(_ y: CGFloat, height: CGFloat, in visible: CGRect) -> CGFloat {
+        let low = visible.minY + edgeInset
+        let high = visible.maxY - edgeInset - height
+        if high < low {
+            return visible.minY + max(0, (visible.height - height) / 2)
+        }
+        return min(max(y, low), high)
+    }
+
+    /// Preserve the corner when there is room, otherwise move the whole panel
+    /// into the same screen's usable area, including after a capsule grows.
+    static func frame(topLeft: CGPoint, size: CGSize, in visible: CGRect) -> CGRect {
+        let width = min(size.width, visible.width)
+        let height = min(size.height, visible.height)
+        return CGRect(x: clampX(topLeft.x, width: width, in: visible),
+                      y: clampY(topLeft.y - height, height: height, in: visible),
+                      width: width, height: height)
+    }
+
+    /// Clamp an arbitrary AppKit window frame into `visible`.
+    static func clampedFrame(_ rect: CGRect, in visible: CGRect) -> CGRect {
+        frame(topLeft: CGPoint(x: rect.minX, y: rect.maxY), size: rect.size, in: visible)
+    }
+
+    /// Compute the session frame for `size` without mutating the initial anchor:
+    /// `.screen` stays horizontally centered for the new width and grows upward
+    /// above the Dock, while `.caret` and `.field` keep `anchorTopLeft` when
+    /// there is room and clamp cleanly into `screen.visibleFrame`.
+    static func sessionFrame(anchor: OverlayAnchor, anchorTopLeft: CGPoint?, size: CGSize,
+                             in screen: OverlayScreen) -> CGRect {
+        let corner: CGPoint
+        switch anchor {
+        case .screen:
+            corner = topLeft(for: anchor, size: size, screens: [screen], fallback: screen)
+        case .caret, .field:
+            corner = anchorTopLeft ?? topLeft(for: anchor, size: size, screens: [screen], fallback: screen)
+        }
+        return frame(topLeft: corner, size: size, in: screen.visibleFrame)
     }
 }
 
