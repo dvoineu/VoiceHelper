@@ -4,14 +4,27 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 SIGNING_MODE="${VOICEHELPER_SIGNING_MODE:-dev}"
-APP_OUTPUT="${VOICEHELPER_APP_OUTPUT:-$PWD/build/Frazia.app}"
+if [[ "$SIGNING_MODE" == dev ]]; then
+  DEFAULT_APP_OUTPUT="$PWD/build/Frazia Dev.app"
+else
+  DEFAULT_APP_OUTPUT="$PWD/build/Frazia.app"
+fi
+APP_OUTPUT="${VOICEHELPER_APP_OUTPUT:-$DEFAULT_APP_OUTPUT}"
 if [[ "$SIGNING_MODE" == release ]]; then
   python3 Scripts/release.py check-signing
   if [[ -z "${VOICEHELPER_APP_OUTPUT:-}" || -z "${VOICEHELPER_VERSION:-}" || -z "${VOICEHELPER_BUILD_NUMBER:-}" || -e "$APP_OUTPUT" ]]; then
     print -u2 'Release needs a new isolated output path, version and build number; use Scripts/release.py.'
     exit 1
   fi
-elif [[ "$SIGNING_MODE" != dev ]]; then
+elif [[ "$SIGNING_MODE" == local-release ]]; then
+  python3 Scripts/release.py check-local-signing
+elif [[ "$SIGNING_MODE" == dev ]]; then
+  RESOLVED_OUTPUT="${APP_OUTPUT:A}"
+  if [[ "$RESOLVED_OUTPUT" == "/Applications/Frazia.app" || "$RESOLVED_OUTPUT" == "${HOME:A}/Applications/Frazia.app" ]]; then
+    print -u2 'Refusing to overwrite Frazia.app in Applications with a dev build; use VOICEHELPER_SIGNING_MODE=local-release or Frazia Dev.app.'
+    exit 1
+  fi
+else
   print -u2 "Unknown signing mode: $SIGNING_MODE"
   exit 1
 fi
@@ -69,12 +82,21 @@ print '==> [3/4] app icon and staged bundle'
 mkdir -p build
 STAGE=$(mktemp -d "$PWD/build/.stage.XXXXXX")
 trap 'rm -rf "$STAGE"' EXIT
-APP="$STAGE/Frazia.app"
+APP="$STAGE/${APP_OUTPUT:t}"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_DIR/Frazia" "$APP/Contents/MacOS/Frazia"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
-if [[ "$SIGNING_MODE" == release ]]; then
+if [[ "$SIGNING_MODE" == dev ]]; then
+  plutil -replace CFBundleIdentifier -string 'dev.voicehelper.VoiceHelper.dev' "$APP/Contents/Info.plist"
+  plutil -replace CFBundleDisplayName -string 'Frazia Dev' "$APP/Contents/Info.plist"
+  plutil -replace CFBundleName -string 'Frazia Dev' "$APP/Contents/Info.plist"
+  plutil -replace CFBundleURLTypes.0.CFBundleURLName -string 'dev.voicehelper.frazia.dev.analytics' "$APP/Contents/Info.plist"
+  plutil -replace CFBundleURLTypes.0.CFBundleURLSchemes -json '["frazia-dev"]' "$APP/Contents/Info.plist"
+fi
+if [[ -n "${VOICEHELPER_VERSION:-}" ]]; then
   plutil -replace CFBundleShortVersionString -string "$VOICEHELPER_VERSION" "$APP/Contents/Info.plist"
+fi
+if [[ -n "${VOICEHELPER_BUILD_NUMBER:-}" ]]; then
   plutil -replace CFBundleVersion -string "$VOICEHELPER_BUILD_NUMBER" "$APP/Contents/Info.plist"
 fi
 if [[ ! -f Resources/AppIcon.icns || Scripts/generate-icon.swift -nt Resources/AppIcon.icns ]]; then
@@ -98,17 +120,23 @@ plutil -lint "$APP/Contents/Info.plist"
 
 print '==> [4/4] sign, verify, and replace'
 zsh Scripts/sign-app.sh "$APP"
-PREVIOUS=''
+PREVIOUS_STAGE=''
 OUTPUT_PARENT="${APP_OUTPUT:h}"
 mkdir -p "$OUTPUT_PARENT"
 if [[ -d "$APP_OUTPUT" ]]; then
-  mkdir -p "$OUTPUT_PARENT/backups"
-  PREVIOUS="$OUTPUT_PARENT/backups/Frazia-$(date +%Y%m%d-%H%M%S).app"
-  mv "$APP_OUTPUT" "$PREVIOUS"
+  mkdir -p "$STAGE/previous"
+  PREVIOUS_STAGE="$STAGE/previous/${APP_OUTPUT:t}"
+  mv "$APP_OUTPUT" "$PREVIOUS_STAGE"
 fi
 if ! mv "$APP" "$APP_OUTPUT"; then
-  [[ -z "$PREVIOUS" ]] || mv "$PREVIOUS" "$APP_OUTPUT"
+  [[ -z "$PREVIOUS_STAGE" ]] || mv "$PREVIOUS_STAGE" "$APP_OUTPUT"
   exit 1
+fi
+if [[ -n "$PREVIOUS_STAGE" ]]; then
+  mkdir -p "$OUTPUT_PARENT/backups"
+  BACKUP_ARCHIVE="$OUTPUT_PARENT/backups/${APP_OUTPUT:t:r}-$(date +%Y%m%d-%H%M%S).app.zip"
+  ditto -c -k --sequesterRsrc --keepParent "$PREVIOUS_STAGE" "$BACKUP_ARCHIVE"
+  rm -rf "$PREVIOUS_STAGE"
 fi
 print "Done: $APP_OUTPUT"
 print "Run: open '$APP_OUTPUT'"

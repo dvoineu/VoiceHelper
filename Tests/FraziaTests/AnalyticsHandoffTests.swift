@@ -29,4 +29,14 @@ final class AnalyticsHandoffTests: XCTestCase {
         let expired = try XCTUnwrap(URL(string: "frazia://analytics-link?state=\(state)&visitor=\(visitor)"))
         XCTAssertNil(handoff.consume(expired, consented: true))
     }
+
+    func testDevelopmentSchemeRejectsProductionURLAndAcceptsDevURL() throws {
+        let state = UUID(), visitor = UUID()
+        let handoff = AnalyticsHandoff(scheme: "frazia-dev", now: { Date(timeIntervalSince1970: 0) }, newState: { state })
+        _ = handoff.begin(consented: true)
+        let prodURL = try XCTUnwrap(URL(string: "frazia://analytics-link?state=\(state)&visitor=\(visitor)"))
+        let devURL = try XCTUnwrap(URL(string: "frazia-dev://analytics-link?state=\(state)&visitor=\(visitor)"))
+        XCTAssertNil(handoff.consume(prodURL, consented: true))
+        XCTAssertEqual(handoff.consume(devURL, consented: true), visitor)
+    }
 }

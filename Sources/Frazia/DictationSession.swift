@@ -207,25 +207,90 @@ final class SessionLease: @unchecked Sendable {
 }
 
 struct SystemSessionKey: SessionKeyProviding {
-    func key(createIfMissing: Bool) throws -> SymmetricKey {
-        let context = LAContext(); context.interactionNotAllowed = true
-        let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+    static let account = "dictation-encryption-v1"
+    private let client: any KeychainClient
+
+    init(client: any KeychainClient = SystemKeychainClient()) {
+        self.client = client
+    }
+
+    private func baseQuery() -> [String: Any] {
+        [
+            kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: KeychainStore.service,
-            kSecAttrAccount as String: "dictation-encryption-v1",
-            kSecUseAuthenticationContext as String: context,
-            kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne]
-        var result: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &result)
-        if status == errSecSuccess, let data = result as? Data, data.count == 32 { return SymmetricKey(data: data) }
-        guard status == errSecItemNotFound, createIfMissing else { throw SessionStoreError.keyUnavailable }
+            kSecAttrAccount as String: Self.account,
+        ]
+    }
+
+    private func silentQuery(returnData: Bool = false) -> [String: Any] {
+        let context = LAContext()
+        context.interactionNotAllowed = true
+        var query = baseQuery()
+        query[kSecUseAuthenticationContext as String] = context
+        if returnData {
+            query[kSecReturnData as String] = true
+            query[kSecMatchLimit as String] = kSecMatchLimitOne
+        }
+        return query
+    }
+
+    private func isACLRejection(_ status: OSStatus) -> Bool {
+        status == errSecInteractionNotAllowed
+            || status == errSecAuthFailed
+            || status == errSecInvalidOwnerEdit
+            || status == errSecNoAccessForItem
+    }
+
+    private func addNewKey() throws -> (key: SymmetricKey, status: OSStatus) {
         let key = SymmetricKey(size: .bits256)
         let data = key.withUnsafeBytes { Data($0) }
-        let attributes: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: KeychainStore.service, kSecAttrAccount as String: "dictation-encryption-v1",
-            kSecValueData as String: data, kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]
-        let added = SecItemAdd(attributes as CFDictionary, nil)
-        if added == errSecDuplicateItem { return try self.key(createIfMissing: false) }
-        guard added == errSecSuccess else { throw SessionStoreError.keyUnavailable }
-        return key
+        var attributes = baseQuery()
+        attributes[kSecValueData as String] = data
+        attributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        let status = client.add(attributes as CFDictionary)
+        return (key, status)
+    }
+
+    private func replaceOrphanedKey() throws -> SymmetricKey {
+        var deleted = client.delete(silentQuery() as CFDictionary)
+        if isACLRejection(deleted) {
+            deleted = client.delete(baseQuery() as CFDictionary)
+        }
+        guard deleted == errSecSuccess || deleted == errSecItemNotFound else {
+            throw SessionStoreError.keyUnavailable
+        }
+        let created = try addNewKey()
+        guard created.status == errSecSuccess else { throw SessionStoreError.keyUnavailable }
+        return created.key
+    }
+
+    func key(createIfMissing: Bool) throws -> SymmetricKey {
+        var result: CFTypeRef?
+        let status = client.copy(silentQuery(returnData: true) as CFDictionary, result: &result)
+        if status == errSecSuccess, let data = result as? Data, data.count == 32 {
+            return SymmetricKey(data: data)
+        }
+        // Existing encrypted files on disk must never be orphaned by rotating the key.
+        guard createIfMissing else { throw SessionStoreError.keyUnavailable }
+
+        if isACLRejection(status) {
+            return try replaceOrphanedKey()
+        }
+        guard status == errSecItemNotFound else { throw SessionStoreError.keyUnavailable }
+
+        let created = try addNewKey()
+        if created.status == errSecDuplicateItem {
+            var retryResult: CFTypeRef?
+            let retryStatus = client.copy(silentQuery(returnData: true) as CFDictionary, result: &retryResult)
+            if retryStatus == errSecSuccess, let data = retryResult as? Data, data.count == 32 {
+                return SymmetricKey(data: data)
+            }
+            if isACLRejection(retryStatus) {
+                return try replaceOrphanedKey()
+            }
+            throw SessionStoreError.keyUnavailable
+        }
+        guard created.status == errSecSuccess else { throw SessionStoreError.keyUnavailable }
+        return created.key
     }
 }

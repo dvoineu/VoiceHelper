@@ -56,12 +56,30 @@ def identity():
     return matches[0][0]
 
 
-def verify_app(app):
+def local_identity():
+    requested = os.environ.get("VOICEHELPER_SIGN_ID", "")
+    if requested:
+        return identity()
+    identities = re.findall(r'\b([A-Fa-f0-9]{40}) "([^"]+)"',
+                            run(["security", "find-identity", "-v", "-p", "codesigning"]).stdout)
+    seen = {}
+    for sha, name in identities:
+        if name.startswith("Developer ID Application: "):
+            seen.setdefault(sha.upper(), (sha, name))
+    matches = list(seen.values())
+    if len(matches) != 1:
+        raise ReleaseError("No unique valid Developer ID Application certificate found; "
+                           "set VOICEHELPER_SIGN_ID or use default dev mode for Frazia Dev.app")
+    return matches[0][0]
+
+
+def verify_app(app, *, require_timestamp=True):
     run(["codesign", "--verify", "--deep", "--strict", "--verbose=2", app])
     details = run(["codesign", "-d", "--verbose=4", app])
     description = details.stdout + details.stderr
     if ("Authority=Developer ID Application:" not in description
-            or "runtime" not in description or "Timestamp=" not in description):
+            or "runtime" not in description
+            or (require_timestamp and "Timestamp=" not in description)):
         raise ReleaseError("Release signature lacks Developer ID, hardened runtime or secure timestamp")
     # Current codesign defaults to an abstract representation of DER entitlements.
     # --xml can be empty on DER-only signatures; older versions emit a plist.
@@ -77,9 +95,8 @@ def verify_app(app):
         raise ReleaseError("Unexpected release entitlements (no sandbox, debug or runtime exceptions allowed)")
 
 
-def sign(app):
+def _sign_bundle(app, *, sha, timestamp):
     app = Path(app).resolve()
-    sha = identity()
     info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
     if info.get("CFBundleIdentifier") != "dev.voicehelper.VoiceHelper":
         raise ReleaseError("Refusing to sign an unexpected bundle identifier")
@@ -94,12 +111,21 @@ def sign(app):
                     targets.append(path)
         elif path.is_dir() and path.suffix in (".app", ".xpc", ".framework"):
             targets.append(path)
+    ts_flag = "--timestamp" if timestamp else "--timestamp=none"
     # Seal embedded code and bundles from the inside out; never codesign --deep.
     for path in sorted(targets, key=lambda p: len(p.parts), reverse=True):
-        run(["codesign", "--force", "--options", "runtime", "--timestamp", "--sign", sha, path])
-    run(["codesign", "--force", "--options", "runtime", "--timestamp", "--sign", sha,
+        run(["codesign", "--force", "--options", "runtime", ts_flag, "--sign", sha, path])
+    run(["codesign", "--force", "--options", "runtime", ts_flag, "--sign", sha,
          "--entitlements", ROOT / "Resources/Release.entitlements", app])
-    verify_app(app)
+    verify_app(app, require_timestamp=timestamp)
+
+
+def sign(app):
+    _sign_bundle(app, sha=identity(), timestamp=True)
+
+
+def sign_local(app):
+    _sign_bundle(app, sha=local_identity(), timestamp=False)
 
 
 def profile_check(profile):
@@ -268,8 +294,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="action", required=True)
     sub.add_parser("check-signing")
+    sub.add_parser("check-local-signing")
     signing = sub.add_parser("sign")
     signing.add_argument("app")
+    local_signing = sub.add_parser("sign-local")
+    local_signing.add_argument("app")
     for action in ("check", "prepare", "release", "resume"):
         command = sub.add_parser(action)
         command.add_argument("--notary-profile", default=os.environ.get("VOICEHELPER_NOTARY_PROFILE"))
@@ -282,8 +311,12 @@ def main():
     try:
         if args.action == "check-signing":
             identity()
+        elif args.action == "check-local-signing":
+            local_identity()
         elif args.action == "sign":
             sign(args.app)
+        elif args.action == "sign-local":
+            sign_local(args.app)
         else:
             identity()
             if args.action == "prepare":

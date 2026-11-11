@@ -179,4 +179,64 @@ final class OnboardingTests: XCTestCase {
         XCTAssertTrue(trial.succeeded)
         state.shutdown()
     }
+
+    @MainActor
+    func testAccessibilitySetupErrorRespectsConsentDefersOnOpenAndDeduplicates() throws {
+        let d = defaults()
+        let client = AnalyticsClient(defaults: d, send: { _ in false })
+        var tracker = OnboardingSetupErrorTracker()
+
+        // Without consent, neither TCC reset nor skipping records any event.
+        tracker.noteAccessibilityResetRequested(analytics: client)
+        tracker.noteSkip(at: .accessibility, accessibilityTrusted: false, analytics: client)
+        tracker.noteWindowClosed(accessibilityTrusted: false, analytics: client)
+        XCTAssertEqual(client.pendingCount, 0)
+
+        client.enable(installClass: .unknown)
+        defer { client.disable() }
+
+        // Closing on Accessibility before attempting an Accessibility action ("resume later") emits no error.
+        var resumeLaterTracker = OnboardingSetupErrorTracker()
+        resumeLaterTracker.noteWindowClosed(accessibilityTrusted: false, analytics: client)
+        XCTAssertEqual(try queuedSetupErrors(in: d), [])
+
+        // Merely opening Accessibility Settings and then granting permission emits no error.
+        var grantedTracker = OnboardingSetupErrorTracker()
+        grantedTracker.noteAccessibilitySettingsOpened()
+        XCTAssertEqual(try queuedSetupErrors(in: d), [])
+        grantedTracker.noteWindowClosed(accessibilityTrusted: true, analytics: client)
+        XCTAssertEqual(try queuedSetupErrors(in: d), [])
+
+        // Opening Accessibility Settings and closing while still untrusted records permission_not_granted once.
+        var closedUntrustedTracker = OnboardingSetupErrorTracker()
+        closedUntrustedTracker.noteAccessibilitySettingsOpened()
+        closedUntrustedTracker.noteWindowClosed(accessibilityTrusted: false, analytics: client)
+        closedUntrustedTracker.noteWindowClosed(accessibilityTrusted: false, analytics: client)
+        XCTAssertEqual(
+            try queuedSetupErrors(in: d),
+            [["stage": "accessibility", "error_code": "permission_not_granted"]]
+        )
+
+        // Skipping on Accessibility followed by window close deduplicates permission_not_granted,
+        // and repeated TCC reset clicks emit tcc_reset_requested at most once.
+        var resetAndSkipTracker = OnboardingSetupErrorTracker()
+        resetAndSkipTracker.noteAccessibilityResetRequested(analytics: client)
+        resetAndSkipTracker.noteAccessibilityResetRequested(analytics: client)
+        resetAndSkipTracker.noteSkip(at: .accessibility, accessibilityTrusted: false, analytics: client)
+        resetAndSkipTracker.noteWindowClosed(accessibilityTrusted: false, analytics: client)
+        XCTAssertEqual(
+            try queuedSetupErrors(in: d),
+            [
+                ["stage": "accessibility", "error_code": "permission_not_granted"],
+                ["stage": "accessibility", "error_code": "tcc_reset_requested"],
+                ["stage": "accessibility", "error_code": "permission_not_granted"],
+            ]
+        )
+    }
+
+    private func queuedSetupErrors(in defaults: UserDefaults) throws -> [[String: String]] {
+        guard let data = defaults.data(forKey: "analytics.queue") else { return [] }
+        let events = try JSONDecoder().decode([AnalyticsClient.Event].self, from: data)
+        return events.filter { $0.name == "setup_error" }.map(\.properties)
+    }
 }

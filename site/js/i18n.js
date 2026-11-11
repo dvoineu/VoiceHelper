@@ -154,7 +154,7 @@ export const I18N = {
     dlStep2: 'Launch Frazia and allow Microphone and Accessibility.',
     dlStep3: 'Download the recommended model in Recognition.',
     dlStep4: 'Try a phrase in the setup field, then dictate anywhere with ⌥ Space.',
-    dlUpdate: 'Updating? Quit Frazia and replace the app in Applications. Settings, API keys and models are kept.',
+    dlUpdate: 'Updating? Quit Frazia, drag the new Frazia.app to Applications, and click Replace so Accessibility, settings, API keys and models stay saved.',
 
     faqKicker: 'Questions',
     faqTitle: 'Frequently asked questions',
@@ -163,7 +163,7 @@ export const I18N = {
     faqQ2: 'Why does Frazia need Accessibility?',
     faqA2: 'macOS only lets an app find the text cursor and insert text into another app’s window through Accessibility. Without it you can still dictate and copy the text from History yourself.',
     faqQ3: 'The text didn’t appear after dictation. What should I do?',
-    faqA3: 'First check that Frazia is turned on in System Settings → Privacy & Security → Accessibility. If you switched windows or a password field was active, Frazia deliberately doesn’t insert: press ⌥ Shift V to paste the last dictation, or copy it from History in the menu bar.',
+    faqA3: 'First check that Frazia is turned on in System Settings → Privacy & Security → Accessibility. If the switch is already on after an update, open Frazia Settings → General and click Reset & Request Again… (or remove Frazia with “−” in Accessibility and add it again from Applications). If you switched windows or a password field was active, Frazia deliberately doesn’t insert: press ⌥ Shift V to paste the last dictation, or copy it from History in the menu bar.',
     faqQ4: 'Which model should I choose?',
     faqA4: 'The one with the “Recommended for your Mac” badge. On Apple Silicon with 16 GB of memory or more it is Large v3 Turbo, the most accurate. With less memory it is Small for Russian and other languages, or Base for English.',
     faqQ5: 'Are my voice recordings saved?',
@@ -173,7 +173,7 @@ export const I18N = {
     faqQ7: 'How is it different from the built-in macOS Dictation?',
     faqA7: 'Frazia runs open Whisper models up to Large v3 Turbo on your Mac in 14 languages, shows its window next to the cursor without taking focus, understands voice commands and sending with Shift, and lets you switch to a cloud engine at any time.',
     faqQ8: 'How do I update or remove Frazia?',
-    faqA8: 'To update, quit Frazia and replace the app in Applications with the new version: settings, API keys and models are kept. There is no automatic updater yet. To remove it, quit the app and move it to the Trash.',
+    faqA8: 'To update, quit Frazia, drag the new Frazia.app into Applications and click Replace (or run brew upgrade --cask frazia): Accessibility, settings, API keys and models stay saved. Always open Frazia from Applications, not from the disk image. To remove it, quit the app and move it to the Trash.',
 
     footerRepository: 'Downloads repository',
     footerIssues: 'Report a problem',
@@ -330,7 +330,7 @@ export const I18N = {
     dlStep2: 'Запустите Frazia и разрешите Микрофон и Универсальный доступ.',
     dlStep3: 'Скачайте рекомендуемую модель в разделе «Распознавание».',
     dlStep4: 'Продиктуйте пробную фразу в окне настройки, а потом — где угодно через ⌥ Пробел.',
-    dlUpdate: 'Обновляете? Закройте Frazia и замените приложение в «Программах». Настройки, API-ключи и модели сохранятся.',
+    dlUpdate: 'Обновляете? Закройте Frazia, перетащите новый Frazia.app в «Программы» и нажмите «Заменить», чтобы Универсальный доступ, настройки, API-ключи и модели сохранились.',
 
     faqKicker: 'Вопросы',
     faqTitle: 'Частые вопросы',
@@ -339,7 +339,7 @@ export const I18N = {
     faqQ2: 'Зачем Frazia «Универсальный доступ»?',
     faqA2: 'macOS позволяет найти текстовый курсор и вставить текст в окно другого приложения только через Универсальный доступ. Без него диктовать всё равно можно, а текст — скопировать из «Истории» вручную.',
     faqQ3: 'Текст продиктован, но не появился. Что делать?',
-    faqA3: 'Сначала проверьте, что Frazia включён в Системных настройках → «Конфиденциальность и безопасность» → «Универсальный доступ». Если вы переключили окно или было активно поле пароля, Frazia намеренно не вставляет текст: нажмите ⌥ Shift V, чтобы вставить последнюю диктовку, или скопируйте её из «Истории» в строке меню.',
+    faqA3: 'Сначала проверьте, что Frazia включён в Системных настройках → «Конфиденциальность и безопасность» → «Универсальный доступ». Если переключатель уже включён после обновления, откройте настройки Frazia → «Основное» и нажмите «Сбросить и запросить заново…» (или удалите Frazia кнопкой «−» в Универсальном доступе и добавьте заново из «Программ»). Если вы переключили окно или было активно поле пароля, Frazia намеренно не вставляет текст: нажмите ⌥ Shift V, чтобы вставить последнюю диктовку, или скопируйте её из «Истории» в строке меню.',
     faqQ4: 'Какую модель выбрать?',
     faqA4: 'Ту, у которой бейдж «Рекомендуем для вашего Mac». На Apple Silicon с памятью 16 ГБ и больше это Large v3 Turbo — самая точная. При меньшем объёме памяти — Small для русского и других языков или Base для английского.',
     faqQ5: 'Сохраняются ли мои записи?',
@@ -349,7 +349,7 @@ export const I18N = {
     faqQ7: 'Чем это отличается от встроенной диктовки macOS?',
     faqA7: 'Frazia использует открытые модели Whisper вплоть до Large v3 Turbo прямо на Mac на 14 языках, показывает окошко записи у курсора, не забирая фокус, понимает голосовые команды и отправку с Shift и позволяет в любой момент переключиться на облачный движок.',
     faqQ8: 'Как обновить или удалить Frazia?',
-    faqA8: 'Чтобы обновить, закройте Frazia и замените приложение в «Программах» новой версией: настройки, API-ключи и модели сохранятся. Автообновления пока нет. Чтобы удалить, закройте приложение и перенесите его в Корзину.',
+    faqA8: 'Чтобы обновить, закройте Frazia, перетащите новый Frazia.app в «Программы» и нажмите «Заменить» (или выполните brew upgrade --cask frazia): Универсальный доступ, настройки, API-ключи и модели сохранятся. Всегда запускайте Frazia из папки «Программы», а не из образа диска. Чтобы удалить, закройте приложение и перенесите его в Корзину.',
 
     footerRepository: 'Репозиторий загрузок',
     footerIssues: 'Сообщить о проблеме',

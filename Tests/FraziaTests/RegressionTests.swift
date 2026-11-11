@@ -212,7 +212,7 @@ private final class FakeTransport: DeepgramTransport, @unchecked Sendable {
     }
 }
 
-private final class FakeKeychain: KeychainClient {
+private final class FakeKeychain: KeychainClient, @unchecked Sendable {
     var updateStatus = errSecSuccess
     var deleteCount = 0
     var addCount = 0

@@ -118,3 +118,42 @@ struct OnboardingReadiness {
         }
     }
 }
+
+/// Deduplicates `setup_error` telemetry per open setup window and defers
+/// Accessibility denial reporting until the user skips or closes without trust.
+@MainActor
+struct OnboardingSetupErrorTracker {
+    private var reported: Set<String> = []
+    private(set) var attemptedAccessibilityAction = false
+
+    mutating func report(stage: AnalyticsClient.SetupErrorStage,
+                         code: AnalyticsClient.SetupErrorCode,
+                         analytics: AnalyticsClient?) {
+        guard let analytics, analytics.isEnabled else { return }
+        let key = "\(stage.rawValue):\(code.rawValue)"
+        guard reported.insert(key).inserted else { return }
+        analytics.recordSetupError(stage: stage, code: code)
+    }
+
+    mutating func noteAccessibilitySettingsOpened() {
+        attemptedAccessibilityAction = true
+    }
+
+    mutating func noteAccessibilityResetRequested(analytics: AnalyticsClient?) {
+        attemptedAccessibilityAction = true
+        report(stage: .accessibility, code: .tccResetRequested, analytics: analytics)
+    }
+
+    mutating func noteSkip(at step: OnboardingStep,
+                           accessibilityTrusted: Bool,
+                           analytics: AnalyticsClient?) {
+        guard !accessibilityTrusted, step == .accessibility || attemptedAccessibilityAction else { return }
+        report(stage: .accessibility, code: .permissionNotGranted, analytics: analytics)
+    }
+
+    mutating func noteWindowClosed(accessibilityTrusted: Bool,
+                                   analytics: AnalyticsClient?) {
+        guard attemptedAccessibilityAction, !accessibilityTrusted else { return }
+        report(stage: .accessibility, code: .permissionNotGranted, analytics: analytics)
+    }
+}

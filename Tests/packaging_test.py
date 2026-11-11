@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -44,19 +45,40 @@ class PackagingTests(unittest.TestCase):
     def run_build(self):
         return subprocess.run(["zsh", "build.sh"], cwd=self.root, env=self.env, capture_output=True, text=True)
 
-    def previous_app(self):
-        old = self.root / "build/Frazia.app"
-        old.mkdir()
+    def previous_app(self, name="Frazia Dev.app"):
+        old = self.root / "build" / name
+        old.mkdir(parents=True, exist_ok=True)
         (old / "original").write_text("previous fixture")
         return old
 
+    def fixture_bundle(self, name, bundle_id):
+        app = self.root / name
+        (app / "Contents").mkdir(parents=True, exist_ok=True)
+        (app / "Contents/Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": bundle_id}))
+        return app
+
     def test_missing_identity_uses_adhoc_and_verifies(self):
-        result = subprocess.run(["zsh", "Scripts/sign-app.sh", "Fixture.app"], cwd=self.root,
+        app = self.fixture_bundle("Fixture Dev.app", "dev.voicehelper.VoiceHelper.dev")
+        result = subprocess.run(["zsh", "Scripts/sign-app.sh", str(app)], cwd=self.root,
                                 env=self.env, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         calls = (self.root / "calls").read_text()
         self.assertIn("--sign -", calls)
         self.assertIn("--verify --strict", calls)
+
+    def test_dev_signing_refuses_production_bundle_id(self):
+        app = self.fixture_bundle("Frazia.app", "dev.voicehelper.VoiceHelper")
+        result = subprocess.run(["zsh", "Scripts/sign-app.sh", str(app)], cwd=self.root,
+                                env=self.env, capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("production bundle identifier", result.stderr)
+        self.assertFalse((self.root / "calls").exists())
+
+    def test_dev_build_refuses_overwriting_applications_frazia(self):
+        self.env["VOICEHELPER_APP_OUTPUT"] = "/Applications/Frazia.app"
+        result = self.run_build()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Refusing to overwrite Frazia.app in Applications", result.stderr)
 
     def test_failed_verification_preserves_existing_app(self):
         old = self.previous_app()
@@ -66,15 +88,18 @@ class PackagingTests(unittest.TestCase):
         self.assertEqual((old / "original").read_text(), "previous fixture")
         self.assertEqual(list((self.root / "build").glob(".stage.*")), [])
 
-    def test_successful_replacement_keeps_previous_app(self):
+    def test_successful_replacement_isolates_dev_bundle_and_archives_backup(self):
         self.previous_app()
         result = self.run_build()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        app = self.root / "build/Frazia.app"
+        app = self.root / "build/Frazia Dev.app"
+        self.assertFalse((self.root / "build/Frazia.app").exists())
         info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
-        self.assertEqual(info["CFBundleIdentifier"], "dev.voicehelper.VoiceHelper")
-        self.assertEqual(info["CFBundleDisplayName"], "Frazia")
+        self.assertEqual(info["CFBundleIdentifier"], "dev.voicehelper.VoiceHelper.dev")
+        self.assertEqual(info["CFBundleDisplayName"], "Frazia Dev")
+        self.assertEqual(info["CFBundleName"], "Frazia Dev")
         self.assertEqual(info["CFBundleExecutable"], "Frazia")
+        self.assertEqual(info["CFBundleURLTypes"][0]["CFBundleURLSchemes"], ["frazia-dev"])
         self.assertEqual((app / "Contents/MacOS" / info["CFBundleExecutable"]).read_text(), "new fixture")
         self.assertTrue((app / "Contents/Resources/AppIcon.icns").exists())
         self.assertEqual((app / "Contents/Resources/SpeechDetection/silero-v6.2.0.bin").read_bytes(),
@@ -85,9 +110,11 @@ class PackagingTests(unittest.TestCase):
         self.assertTrue((app / "Contents/Resources/ru.lproj/Localizable.strings").exists())
         self.assertTrue((app / "Contents/Resources/ru.lproj/Localizable.stringsdict").exists())
         self.assertTrue((app / "Contents/Resources/ru.lproj/InfoPlist.strings").exists())
-        backups = list((self.root / "build/backups").glob("*.app"))
+        self.assertEqual(list((self.root / "build/backups").glob("*.app")), [])
+        backups = list((self.root / "build/backups").glob("*.app.zip"))
         self.assertEqual(len(backups), 1)
-        self.assertEqual((backups[0] / "original").read_text(), "previous fixture")
+        with zipfile.ZipFile(backups[0]) as archive:
+            self.assertEqual(archive.read("Frazia Dev.app/original").decode(), "previous fixture")
 
     def test_corrupt_speech_detector_preserves_existing_app(self):
         old = self.previous_app()

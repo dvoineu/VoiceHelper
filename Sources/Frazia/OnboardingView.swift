@@ -8,7 +8,13 @@ struct OnboardingView: View {
     @StateObject private var trial = OnboardingTrial()
     @State private var microphone = Permissions.microphoneAuthorized
     @State private var accessibility = Permissions.accessibilityTrusted
-    @State private var reportedSetupErrors: Set<String> = []
+    @State private var installLocation = Permissions.installLocation()
+    @State private var signatureKind = Permissions.currentSignatureKind()
+    @State private var duplicateURLs = Permissions.duplicateApplicationURLs()
+    @State private var resetOutcome: Permissions.AccessibilityResetOutcome?
+    @State private var isResettingAccessibility = false
+    @State private var setupErrors = OnboardingSetupErrorTracker()
+    private let isDevelopmentBuild = AppIdentity.isDevelopment()
     let close: () -> Void
 
     private var readiness: OnboardingReadiness {
@@ -61,7 +67,12 @@ struct OnboardingView: View {
             content.frame(maxWidth: .infinity, maxHeight: .infinity)
             Divider()
             HStack {
-                Button(String(localized: "Skip setup")) { onboarding.skip(); close() }
+                Button(String(localized: "Skip setup")) {
+                    let trusted = accessibility || Permissions.accessibilityTrusted
+                    setupErrors.noteSkip(at: onboarding.step, accessibilityTrusted: trusted, analytics: activeAnalytics)
+                    onboarding.skip()
+                    close()
+                }
                     .help(String(localized: "Dictation may need more setup. You can return from Settings → General."))
                     .disabled(state.phase != .idle)
                 Spacer()
@@ -86,12 +97,16 @@ struct OnboardingView: View {
         .frame(minWidth: 720, minHeight: 540)
         .background(Color(nsColor: .windowBackgroundColor))
         .task {
+            var ticks = 0
             while !Task.isCancelled {
-                refreshPermissions()
+                refreshPermissions(includeEnvironment: ticks % 5 == 0)
+                ticks += 1
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
             }
         }
         .onDisappear {
+            let trusted = accessibility || Permissions.accessibilityTrusted
+            setupErrors.noteWindowClosed(accessibilityTrusted: trusted, analytics: activeAnalytics)
             state.stopMicrophoneTest()
             if state.onboardingTrial === trial { state.onboardingTrial = nil }
         }
@@ -127,21 +142,53 @@ struct OnboardingView: View {
                 SettingCaption(String(localized: "You can close this window and resume later. Skip setup leaves dictation unconfigured."))
             }.padding(24)
         case .accessibility:
-            VStack(alignment: .leading, spacing: 18) {
-                Image(systemName: "accessibility").font(.system(size: 40)).foregroundStyle(Tone.accent.color)
-                Text(String(localized: "Insert text where you are typing")).font(.title2.bold())
-                Text(String(localized: "Allow Accessibility access so Frazia can insert dictation into the focused text field."))
-                SettingCaption(String(localized: "Enable Frazia in System Settings → Privacy & Security → Accessibility. This window checks access automatically."))
-                if accessibility {
-                    StatusBadge(String(localized: "Allowed"), tone: .success)
-                } else {
-                    Button(String(localized: "Open Accessibility Settings…")) {
-                        Permissions.promptForAccessibility()
-                        Permissions.openSystemSettings(.accessibility)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    Image(systemName: "accessibility").font(.system(size: 40)).foregroundStyle(Tone.accent.color)
+                    Text(String(localized: "Insert text where you are typing")).font(.title2.bold())
+                    Text(String(localized: "Allow Accessibility access so Frazia can insert dictation into the focused text field."))
+                    SettingCaption(String(localized: "Enable Frazia in System Settings → Privacy & Security → Accessibility. This window checks access automatically."))
+                    AccessibilityEnvironmentNotices(
+                        installLocation: installLocation,
+                        signatureKind: signatureKind,
+                        duplicateURLs: duplicateURLs,
+                        isDevelopmentBuild: isDevelopmentBuild
+                    )
+                    if accessibility {
+                        StatusBadge(String(localized: "Allowed"), tone: .success)
+                    } else {
+                        HStack(spacing: 10) {
+                            Button(String(localized: "Open Accessibility Settings…")) {
+                                setupErrors.noteAccessibilitySettingsOpened()
+                                Permissions.promptForAccessibility()
+                                Permissions.openSystemSettings(.accessibility)
+                            }
+                            .buttonStyle(.borderedProminent)
+                            Button(String(localized: "Reset & Request Again…")) {
+                                setupErrors.noteAccessibilityResetRequested(analytics: activeAnalytics)
+                                isResettingAccessibility = true
+                                Task {
+                                    let outcome = await Permissions.resetAndPromptForAccessibilityAsync()
+                                    resetOutcome = outcome
+                                    isResettingAccessibility = false
+                                    refreshPermissions(includeEnvironment: true)
+                                }
+                            }
+                            .disabled(isResettingAccessibility)
+                        }
+                        SettingCaption(String(localized: "Already switched on in System Settings after an update? Reset the outdated entry and turn Frazia on again."))
+                        if let resetOutcome {
+                            AccessibilityResetOutcomeNotice(outcome: resetOutcome)
+                        }
                     }
+                    Spacer(minLength: 0)
                 }
-                Spacer()
-            }.padding(28).frame(maxWidth: .infinity, alignment: .leading)
+                .padding(28)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .onChange(of: accessibility) { granted in
+                if granted { resetOutcome = nil }
+            }
         case .recognition:
             RecognitionTab(state: state, isOnboarding: true)
                 .onAppear {
@@ -171,16 +218,21 @@ struct OnboardingView: View {
         }
     }
 
-    private func refreshPermissions() {
+    private func refreshPermissions(includeEnvironment: Bool = false) {
         microphone = Permissions.microphoneAuthorized
         accessibility = Permissions.accessibilityTrusted
+        if includeEnvironment {
+            installLocation = Permissions.installLocation()
+            duplicateURLs = Permissions.duplicateApplicationURLs()
+        }
+    }
+
+    private var activeAnalytics: AnalyticsClient? {
+        state === AppState.shared ? AnalyticsClient.shared : nil
     }
 
     private func reportSetupError(stage: AnalyticsClient.SetupErrorStage, code: AnalyticsClient.SetupErrorCode) {
-        guard state === AppState.shared, AnalyticsClient.shared.isEnabled else { return }
-        let key = "\(stage.rawValue):\(code.rawValue)"
-        guard reportedSetupErrors.insert(key).inserted else { return }
-        AnalyticsClient.shared.recordSetupError(stage: stage, code: code)
+        setupErrors.report(stage: stage, code: code, analytics: activeAnalytics)
     }
 
     private func stepSymbol(_ step: OnboardingStep) -> String {

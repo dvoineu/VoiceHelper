@@ -7812,6 +7812,150 @@
           }
         }
       }
+    },
+    "Already switched on in System Settings after an update? Reset the outdated entry and turn Frazia on again.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Already switched on in System Settings after an update? Reset the outdated entry and turn Frazia on again."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Уже включено в Системных настройках после обновления? Сбросьте устаревшую запись и включите Frazia заново."
+          }
+        }
+      }
+    },
+    "Another copy of Frazia was found on this Mac. Keep only the copy in Applications so macOS applies permissions to the right version.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Another copy of Frazia was found on this Mac. Keep only the copy in Applications so macOS applies permissions to the right version."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "На этом Mac найдена ещё одна копия Frazia. Оставьте только копию в папке «Программы», чтобы macOS применяла разрешения к нужной версии."
+          }
+        }
+      }
+    },
+    "Could not reset automatically. In System Settings → Accessibility, select Frazia, click “−” to remove it, then add Frazia from Applications.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not reset automatically. In System Settings → Accessibility, select Frazia, click “−” to remove it, then add Frazia from Applications."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось сбросить запись автоматически. В «Системных настройках → Универсальный доступ» выберите Frazia, нажмите «−» для удаления и добавьте Frazia из «Программ»."
+          }
+        }
+      }
+    },
+    "Frazia is running from the disk image. Quit Frazia, drag it to Applications, and open it from there so permissions stay saved.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frazia is running from the disk image. Quit Frazia, drag it to Applications, and open it from there so permissions stay saved."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frazia запущена из образа диска. Завершите Frazia, перетащите её в «Программы» и откройте оттуда, чтобы разрешения сохранились."
+          }
+        }
+      }
+    },
+    "Frazia is running outside Applications. Quit Frazia, move it to Applications, and open it from there so permissions stay saved.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frazia is running outside Applications. Quit Frazia, move it to Applications, and open it from there so permissions stay saved."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frazia запущена не из папки «Программы». Завершите Frazia, переместите её в «Программы» и откройте оттуда, чтобы разрешения сохранились."
+          }
+        }
+      }
+    },
+    "Outdated Accessibility entry cleared. Turn Frazia on in System Settings.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Outdated Accessibility entry cleared. Turn Frazia on in System Settings."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Устаревшая запись Универсального доступа сброшена. Включите Frazia в Системных настройках."
+          }
+        }
+      }
+    },
+    "Reset & Request Again…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset & Request Again…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сбросить и запросить заново…"
+          }
+        }
+      }
+    },
+    "Show Duplicate": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show Duplicate"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Показать копию"
+          }
+        }
+      }
+    },
+    "This test build has no developer certificate, so macOS will ask for Accessibility again after an update.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This test build has no developer certificate, so macOS will ask for Accessibility again after an update."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "У этой тестовой сборки нет сертификата разработчика, поэтому после обновления macOS запросит Универсальный доступ заново."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -5,10 +5,14 @@ import Foundation
 @MainActor
 final class AnalyticsHandoff {
     private var pending: (state: UUID, expires: Date)?
+    private let scheme: String
     private let now: () -> Date
     private let newState: () -> UUID
 
-    init(now: @escaping () -> Date = Date.init, newState: @escaping () -> UUID = UUID.init) {
+    init(scheme: String = AppIdentity.urlScheme(),
+         now: @escaping () -> Date = Date.init,
+         newState: @escaping () -> UUID = UUID.init) {
+        self.scheme = scheme
         self.now = now
         self.newState = newState
     }
@@ -24,7 +28,7 @@ final class AnalyticsHandoff {
         guard consented else { pending = nil; return nil }
         guard let pending, now() < pending.expires,
               let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
-              components.scheme == "frazia", components.host == "analytics-link",
+              components.scheme == scheme, components.host == "analytics-link",
               components.path.isEmpty, components.fragment == nil,
               components.user == nil, components.password == nil, components.port == nil,
               let items = components.queryItems, items.count == 2,

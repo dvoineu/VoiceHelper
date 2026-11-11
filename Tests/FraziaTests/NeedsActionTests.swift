@@ -67,6 +67,31 @@ final class NeedsActionTests: XCTestCase {
     }
 
     @MainActor
+    func testPermissionDeniedCardRequestsAccessibilityAndDismissesWithoutPasting() async {
+        var insertAttempts = 0
+        var requestedAccessibility = 0
+        let state = AppState(
+            recorder: EpicRecorder(),
+            requestMicrophone: { true },
+            systemIntegration: false,
+            recognize: { _, _ in "keep this text" },
+            insertText: { _, _, _, _, _ in insertAttempts += 1; return .failed(.permissionDenied) },
+            sessionStore: temporaryStore(),
+            requestAccessibilitySettings: { requestedAccessibility += 1 }
+        )
+        state.overlayMode = .nearText
+        await runDictation(state)
+        XCTAssertEqual(state.hudResult.needsAction?.opensAccessibilitySettings, true)
+        XCTAssertEqual(insertAttempts, 1)
+
+        state.pasteFromCard()
+        XCTAssertEqual(requestedAccessibility, 1)
+        XCTAssertEqual(insertAttempts, 1)
+        XCTAssertEqual(state.hudResult, .none)
+        state.shutdown()
+    }
+
+    @MainActor
     func testCopyReplacesTheCardWithCopied() async {
         let state = await refusedState()
         state.copyFromCard()
