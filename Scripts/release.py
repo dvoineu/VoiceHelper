@@ -223,6 +223,13 @@ def gatekeeper(app):
     run(["spctl", "--assess", "--type", "execute", "--verbose=2", app])
 
 
+def cleanup_completed_workspace(work):
+    # Remove staged .app bundles so LaunchServices does not treat them as duplicates of /Applications/Frazia.app.
+    for directory in ("Frazia.app", "image", "swift-build", "mounted"):
+        shutil.rmtree(work / directory, ignore_errors=True)
+    (work / "app-for-notarization.zip").unlink(missing_ok=True)
+
+
 def finish(work, state, profile):
     if state.get("ready"):
         raise ReleaseError("Workspace already completed; its final release must not be overwritten")
@@ -287,6 +294,7 @@ def finish(work, state, profile):
     final.rename(RELEASES / name)
     state["ready"] = True
     save(work, state)
+    cleanup_completed_workspace(work)
     print(f"Verified release: {RELEASES / name}")
 
 
