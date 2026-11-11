@@ -340,5 +340,110 @@ class FraziaSiteTests(unittest.TestCase):
         self.assertIn('Frazia <span data-release="label">1.1 (8)</span>', html)
 
 
+def load_dictionary_from(filename):
+    source = (SITE_DIR / "js" / filename).read_text(encoding="utf-8")
+    english, russian = source.split("\n  ru: {", 1)
+    pattern = re.compile(r"^    (\w+): '((?:[^'\\]|\\.)*)',$", re.MULTILINE)
+    return {
+        "en": dict(pattern.findall(english)),
+        "ru": dict(pattern.findall(russian)),
+    }
+
+
+class FraziaSiteV2Tests(unittest.TestCase):
+    def test_v2_and_compare_files_exist(self):
+        required = [
+            SITE_DIR / "v2.html",
+            SITE_DIR / "compare.html",
+            SITE_DIR / "css" / "v2.css",
+            SITE_DIR / "css" / "compare.css",
+            SITE_DIR / "js" / "v2.js",
+            SITE_DIR / "js" / "i18n-v2.js",
+            SITE_DIR / "js" / "scene3d-v2.js",
+            SITE_DIR / "js" / "compare.js",
+        ]
+        for path in required:
+            self.assertTrue(path.is_file(), f"Missing v2/compare file: {path}")
+
+    def test_v2_semantics_seo_and_local_assets(self):
+        html_text = (SITE_DIR / "v2.html").read_text(encoding="utf-8")
+        self.assertTrue(html_text.startswith("<!DOCTYPE html>"))
+        inspector = SemanticHTMLInspector()
+        inspector.feed(html_text)
+
+        self.assertEqual(sum(1 for level in inspector.headings if level == 1), 1)
+        for prev, curr in zip(inspector.headings, inspector.headings[1:]):
+            self.assertLessEqual(curr - prev, 1, f"Heading skipped from h{prev} to h{curr}")
+
+        for img in inspector.images:
+            self.assertIn("width", img)
+            self.assertIn("height", img)
+            self.assertIn("alt", img)
+
+        self.assertEqual(len(inspector.json_ld_blocks), 1)
+        ld_data = json.loads(inspector.json_ld_blocks[0])
+        graph_types = {item.get("@type") for item in ld_data.get("@graph", [])}
+        self.assertTrue({"WebSite", "SoftwareApplication", "VideoObject", "FAQPage"}.issubset(graph_types))
+
+        resources = inspector.local_resources + [
+            link["href"] for link in inspector.link_tags
+            if link.get("rel") in {"stylesheet", "icon", "apple-touch-icon", "manifest"}
+        ]
+        for resource in resources:
+            self.assertFalse(urlparse(resource).netloc, resource)
+            resolved = urljoin(PUBLIC_SITE, resource)
+            relative = urlparse(resolved).path.removeprefix(urlparse(PUBLIC_SITE).path)
+            self.assertTrue((SITE_DIR / relative).is_file(), relative)
+
+    def test_v2_homebrew_prominence_and_copy_controls(self):
+        html_text = (SITE_DIR / "v2.html").read_text(encoding="utf-8")
+        self.assertGreaterEqual(
+            html_text.count("brew tap dvoineu/tap &amp;&amp; brew install --cask frazia"),
+            2,
+            "Homebrew install command must appear in both Hero and Download sections",
+        )
+        self.assertIn("brew upgrade --cask frazia", html_text)
+        self.assertGreaterEqual(html_text.count('command="--copy"'), 3)
+        self.assertGreaterEqual(html_text.count('role="status"'), 3)
+
+    def test_v2_translations_and_english_fallback_match(self):
+        dictionary = load_dictionary_from("i18n-v2.js")
+        self.assertGreater(len(dictionary["en"]), 100)
+        self.assertEqual(set(dictionary["en"]), set(dictionary["ru"]))
+
+        collector = I18nTextCollector()
+        collector.feed((SITE_DIR / "v2.html").read_text(encoding="utf-8"))
+        used = set(collector.keys["text"] + collector.keys["html"] + collector.keys["aria"])
+        missing = used - set(dictionary["en"])
+        self.assertFalse(missing, f"Missing keys in i18n-v2.js: {sorted(missing)}")
+
+        for key, texts in collector.texts.items():
+            value = (
+                dictionary["en"][key]
+                .replace("{version}", "1.1")
+                .replace("{build}", "8")
+                .replace("\\n", " ")
+            )
+            expected = " ".join(value.replace("&amp;", "&").split())
+            for text in texts:
+                self.assertEqual(text, expected, key)
+
+    def test_v2_dark_mode_motion_and_release_hooks(self):
+        css_text = (SITE_DIR / "css" / "v2.css").read_text(encoding="utf-8")
+        self.assertIn("prefers-color-scheme: dark", css_text)
+        self.assertIn("light-dark(", css_text)
+        self.assertIn("prefers-reduced-motion: reduce", css_text)
+        self.assertIn("max-width: 640px", css_text)
+
+        html_text = (SITE_DIR / "v2.html").read_text(encoding="utf-8")
+        for kind in ["dmg", "zip", "install", "checksums", "notes", "label"]:
+            self.assertIn(f'data-release="{kind}"', html_text)
+
+        compare_inspector = SemanticHTMLInspector()
+        compare_inspector.feed((SITE_DIR / "compare.html").read_text(encoding="utf-8"))
+        for resource in compare_inspector.local_resources:
+            self.assertFalse(urlparse(resource).netloc, resource)
+
+
 if __name__ == "__main__":
     unittest.main()

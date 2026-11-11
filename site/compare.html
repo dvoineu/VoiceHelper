@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="referrer" content="no-referrer">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="color-scheme" content="dark">
+  <title>Frazia — Сравнение старой (v1) и новой (v2) версий сайта</title>
+  <link rel="icon" href="./assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./css/compare.css">
+</head>
+<body>
+  <div class="studio">
+    <header class="studio-topbar">
+      <div class="studio-brand">
+        <img src="./assets/icon-192.png" alt="" width="24" height="24">
+        <span>Frazia Design Compare</span>
+        <span class="studio-badge">v1 vs v2</span>
+      </div>
+
+      <div class="studio-controls">
+        <div class="ctrl-group" role="group" aria-label="Режим просмотра">
+          <button type="button" class="ctrl-btn" data-mode="split" aria-pressed="true">Рядом 50 / 50</button>
+          <button type="button" class="ctrl-btn" data-mode="new" aria-pressed="false">Только новая (v2)</button>
+          <button type="button" class="ctrl-btn" data-mode="old" aria-pressed="false">Только старая (v1)</button>
+        </div>
+
+        <div class="ctrl-group" role="group" aria-label="Язык контента">
+          <button type="button" class="ctrl-btn" data-lang="ru" aria-pressed="true">RU</button>
+          <button type="button" class="ctrl-btn" data-lang="en" aria-pressed="false">EN</button>
+        </div>
+
+        <div class="ctrl-group" role="group" aria-label="Тема оформления">
+          <button type="button" class="ctrl-btn" data-theme="auto" aria-pressed="true">Auto</button>
+          <button type="button" class="ctrl-btn" data-theme="light" aria-pressed="false">Light</button>
+          <button type="button" class="ctrl-btn" data-theme="dark" aria-pressed="false">Dark</button>
+        </div>
+
+        <div class="ctrl-group" role="group" aria-label="Ширина экрана">
+          <button type="button" class="ctrl-btn" data-device="desktop" aria-pressed="true">Desktop</button>
+          <button type="button" class="ctrl-btn" data-device="mobile" aria-pressed="false">Mobile 390px</button>
+        </div>
+      </div>
+
+      <div class="studio-links">
+        <a id="open-old-link" class="open-link" href="./index.html?lang=ru" target="_blank" rel="noopener">Старая отдельно ↗</a>
+        <a id="open-new-link" class="open-link is-primary" href="./v2.html?lang=ru" target="_blank" rel="noopener">Новая v2 отдельно ↗</a>
+      </div>
+    </header>
+
+    <nav class="studio-jumpbar" aria-label="Быстрый переход по секциям">
+      <div class="jump-pills">
+        <span class="jump-label">Секции:</span>
+        <button type="button" class="jump-btn" data-jump="top">1. Hero + Brew</button>
+        <button type="button" class="jump-btn" data-jump="benefits">2. Почему Frazia (Bento)</button>
+        <button type="button" class="jump-btn" data-jump="start">3. Настройка + Модели</button>
+        <button type="button" class="jump-btn" data-jump="shortcuts">4. Клавиши и голос</button>
+        <button type="button" class="jump-btn" data-jump="video">5. Видео</button>
+        <button type="button" class="jump-btn" data-jump="whats-new">6. Что нового</button>
+        <button type="button" class="jump-btn" data-jump="download">7. Скачать + Homebrew</button>
+        <button type="button" class="jump-btn" data-jump="faq">8. FAQ</button>
+      </div>
+
+      <label class="sync-toggle">
+        <input type="checkbox" id="sync-scroll" checked>
+        <span>Синхронный скролл</span>
+      </label>
+    </nav>
+
+    <main class="stage-grid" id="stage-grid" data-mode="split" data-device="desktop">
+      <section class="pane pane-old" aria-label="Текущая версия сайта (v1)">
+        <div class="pane-header">
+          <span class="pane-tag"><span class="pane-dot"></span>Текущая версия (до изменений)</span>
+          <span class="pane-path">site/index.html</span>
+        </div>
+        <div class="pane-viewport">
+          <iframe id="frame-old" class="pane-frame" title="Текущая версия сайта Frazia (v1)"></iframe>
+        </div>
+      </section>
+
+      <section class="pane pane-new" aria-label="Новая версия сайта (v2)">
+        <div class="pane-header">
+          <span class="pane-tag"><span class="pane-dot"></span>Новая версия (полный редизайн + Homebrew)</span>
+          <span class="pane-path">site/v2.html</span>
+        </div>
+        <div class="pane-viewport">
+          <iframe id="frame-new" class="pane-frame" title="Новая версия сайта Frazia (v2)"></iframe>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script type="module" src="./js/compare.js"></script>
+</body>
+</html>
