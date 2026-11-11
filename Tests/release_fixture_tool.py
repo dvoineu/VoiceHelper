@@ -11,12 +11,21 @@ with open(os.environ["VH_RELEASE_CALLS"], "a") as log:
     log.write(json.dumps([name] + args) + "\n")
 scenario = os.environ.get("VH_RELEASE_FAILURE", "")
 if name == "security":
-    if scenario != "missing-identity":
+    if scenario == "multiple-identities":
+        print(f'  1) {"A" * 40} "Developer ID Application: Fixture One (TEAMONE)"')
+        print(f'  2) {"B" * 40} "Developer ID Application: Fixture Two (TEAMTWO)"')
+    elif scenario != "missing-identity":
         kind = "Apple Development" if scenario == "wrong-identity" else "Developer ID Application"
         print(f'  1) {"A" * 40} "{kind}: Fixture (TESTTEAM)"')
 elif name == "codesign":
     if scenario == "sign" and "--sign" in args:
         sys.exit(1)
+    if "--sign" in args and Path(args[-1]).is_dir():
+        marker = Path(args[-1]) / "Contents/.fixture-no-timestamp"
+        if "--timestamp=none" in args:
+            marker.write_text("1")
+        elif marker.exists():
+            marker.unlink()
     if scenario == "verify" and "--verify" in args:
         sys.exit(1)
     if "--entitlements" in args and "-d" in args:
@@ -24,7 +33,11 @@ elif name == "codesign":
         if scenario == "extra-entitlements":
             print('[Key] com.apple.security.get-task-allow\n[Value]\n[Bool] true')
     elif "-d" in args:
-        print("Authority=Developer ID Application: Fixture (TESTTEAM)\nflags=0x10000(runtime)\nTimestamp=fixture")
+        no_timestamp = scenario == "no-timestamp" or (Path(args[-1]) / "Contents/.fixture-no-timestamp").exists()
+        lines = ["Authority=Developer ID Application: Fixture (TESTTEAM)", "flags=0x10000(runtime)"]
+        if not no_timestamp:
+            lines.append("Timestamp=fixture")
+        print("\n".join(lines))
 elif name == "lipo":
     import platform
     print(platform.machine())

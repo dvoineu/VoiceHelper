@@ -49,7 +49,7 @@ final class SessionStore: @unchecked Sendable {
 
     static func standard(retention: DictationRetention) -> SessionStore {
         let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("VoiceHelper/Dictations", isDirectory: true)
+            .appendingPathComponent(AppIdentity.dictationsSubpath(), isDirectory: true)
         return SessionStore(directory: root, retention: retention)
     }
 

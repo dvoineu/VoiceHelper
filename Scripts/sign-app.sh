@@ -5,8 +5,21 @@ MODE="${VOICEHELPER_SIGNING_MODE:-dev}"
 if [[ "$MODE" == release ]]; then
   exec python3 "${0:A:h}/release.py" sign "$APP"
 fi
+if [[ "$MODE" == local-release ]]; then
+  exec python3 "${0:A:h}/release.py" sign-local "$APP"
+fi
 if [[ "$MODE" != dev ]]; then
   print -u2 "Unknown signing mode: $MODE"
+  exit 1
+fi
+PLIST="$APP/Contents/Info.plist"
+if [[ ! -f "$PLIST" ]]; then
+  print -u2 "Missing Info.plist in $APP"
+  exit 1
+fi
+BUNDLE_ID=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$PLIST" 2>/dev/null || true)
+if [[ -z "$BUNDLE_ID" || "$BUNDLE_ID" == "dev.voicehelper.VoiceHelper" ]]; then
+  print -u2 "Refusing dev/ad-hoc signing for production bundle identifier (${BUNDLE_ID:-missing}); use dev.voicehelper.VoiceHelper.dev or VOICEHELPER_SIGNING_MODE=local-release."
   exit 1
 fi
 SIGN_ID="${VOICEHELPER_SIGN_ID:-}"

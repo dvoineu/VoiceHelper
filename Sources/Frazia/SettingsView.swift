@@ -119,17 +119,29 @@ private struct SectionIcon: View {
 private final class PermissionMonitor: ObservableObject {
     @Published private(set) var micGranted = Permissions.microphoneAuthorized
     @Published private(set) var axGranted = Permissions.accessibilityTrusted
+    @Published private(set) var installLocation = Permissions.installLocation()
+    @Published private(set) var signatureKind = Permissions.currentSignatureKind()
+    @Published private(set) var duplicateURLs = Permissions.duplicateApplicationURLs()
+    let isDevelopmentBuild = AppIdentity.isDevelopment()
     private var timer: AnyCancellable?
+    private var ticks = 0
 
     init() {
         timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
             .sink { [weak self] _ in self?.refresh() }
     }
 
-    func refresh() {
+    func refresh(includeEnvironment: Bool = false) {
         let mic = Permissions.microphoneAuthorized, ax = Permissions.accessibilityTrusted
         if mic != micGranted { micGranted = mic }
         if ax != axGranted { axGranted = ax }
+        ticks += 1
+        if includeEnvironment || ticks % 5 == 0 {
+            let location = Permissions.installLocation()
+            if location != installLocation { installLocation = location }
+            let duplicates = Permissions.duplicateApplicationURLs()
+            if duplicates != duplicateURLs { duplicateURLs = duplicates }
+        }
     }
 }
 
@@ -222,21 +234,19 @@ private struct GeneralTab: View {
             }
             Section(String(localized: "Analytics")) {
                 Toggle(String(localized: "Share usage analytics"), isOn: Binding(
-                    get: { state === AppState.shared && analyticsEnabled },
+                    get: { state === AppState.shared && AnalyticsClient.shared.isAvailable && analyticsEnabled },
                     set: { enabled in
-                        guard state === AppState.shared else { return }
+                        guard state === AppState.shared, AnalyticsClient.shared.isAvailable else { return }
                         if enabled { AnalyticsClient.shared.enable(installClass: AnalyticsClient.storedInstallClass()) }
                         else { AnalyticsClient.shared.disable(); (NSApp.delegate as? AppDelegate)?.cancelAnalyticsLink() }
                     }
                 ))
-                #if DEBUG
-                .disabled(true)
-                #endif
+                .disabled(!AnalyticsClient.shared.isAvailable || state !== AppState.shared)
                 SettingCaption(String(localized: "Send limited usage events to PostHog to help improve Frazia. Audio and dictation text are not included."))
                 Button(String(localized: "Connect website visit…")) {
                     (NSApp.delegate as? AppDelegate)?.beginAnalyticsLink()
                 }
-                .disabled(!analyticsEnabled || state !== AppState.shared)
+                .disabled(!analyticsEnabled || !AnalyticsClient.shared.isAvailable || state !== AppState.shared)
                 SettingCaption(String(localized: "Opens your browser to connect this installation with your website visit."))
             }
             Section(String(localized: "About")) {
@@ -274,6 +284,7 @@ private struct GeneralTab: View {
         .formStyle(.grouped)
         .onAppear {
             loginStatus = SMAppService.mainApp.status
+            permissions.refresh(includeEnvironment: true)
         }
     }
 
@@ -314,6 +325,8 @@ private struct GeneralTab: View {
 
 private struct PermissionStatusSection: View {
     @ObservedObject var permissions: PermissionMonitor
+    @State private var resetOutcome: Permissions.AccessibilityResetOutcome?
+    @State private var isResettingAccessibility = false
     private var micGranted: Bool { permissions.micGranted }
     private var axGranted: Bool { permissions.axGranted }
 
@@ -330,6 +343,37 @@ private struct PermissionStatusSection: View {
                 Permissions.promptForAccessibility()
                 Permissions.openSystemSettings(.accessibility)
             }
+            if !axGranted {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(alignment: .center, spacing: 8) {
+                        SettingCaption(String(localized: "Already switched on in System Settings after an update? Reset the outdated entry and turn Frazia on again."))
+                        Spacer(minLength: 8)
+                        Button(String(localized: "Reset & Request Again…")) {
+                            isResettingAccessibility = true
+                            Task {
+                                let outcome = await Permissions.resetAndPromptForAccessibilityAsync()
+                                resetOutcome = outcome
+                                isResettingAccessibility = false
+                                permissions.refresh(includeEnvironment: true)
+                            }
+                        }
+                        .controlSize(.small)
+                        .disabled(isResettingAccessibility)
+                    }
+                    if let resetOutcome {
+                        AccessibilityResetOutcomeNotice(outcome: resetOutcome)
+                    }
+                }
+            }
+            AccessibilityEnvironmentNotices(
+                installLocation: permissions.installLocation,
+                signatureKind: permissions.signatureKind,
+                duplicateURLs: permissions.duplicateURLs,
+                isDevelopmentBuild: permissions.isDevelopmentBuild
+            )
+        }
+        .onChange(of: axGranted) { granted in
+            if granted { resetOutcome = nil }
         }
     }
 
@@ -350,6 +394,57 @@ private struct PermissionStatusSection: View {
         .listRowBackground(granted ? nil : Tone.attention.fill)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(Text("\(title), \(granted ? String(localized: "Allowed") : String(localized: "Not allowed"))"))
+    }
+}
+
+struct AccessibilityEnvironmentNotices: View {
+    let installLocation: Permissions.InstallLocation
+    let signatureKind: Permissions.SignatureKind
+    let duplicateURLs: [URL]
+    let isDevelopmentBuild: Bool
+
+    var body: some View {
+        if installLocation.needsMoveToApplications(isDevelopmentBuild: isDevelopmentBuild) {
+            InlineNotice(
+                tone: .attention,
+                text: installLocation == .diskImage
+                    ? String(localized: "Frazia is running from the disk image. Quit Frazia, drag it to Applications, and open it from there so permissions stay saved.")
+                    : String(localized: "Frazia is running outside Applications. Quit Frazia, move it to Applications, and open it from there so permissions stay saved."),
+                action: (String(localized: "Show in Finder"), { Permissions.revealCurrentAppInFinder() })
+            )
+        }
+        if !isDevelopmentBuild && signatureKind.losesAccessibilityOnUpdate {
+            InlineNotice(
+                tone: .attention,
+                text: String(localized: "This test build has no developer certificate, so macOS will ask for Accessibility again after an update.")
+            )
+        }
+        if let duplicate = duplicateURLs.first {
+            InlineNotice(
+                tone: .attention,
+                text: String(localized: "Another copy of Frazia was found on this Mac. Keep only the copy in Applications so macOS applies permissions to the right version."),
+                action: (String(localized: "Show Duplicate"), { Permissions.revealInFinder(duplicate) })
+            )
+        }
+    }
+}
+
+struct AccessibilityResetOutcomeNotice: View {
+    let outcome: Permissions.AccessibilityResetOutcome
+
+    var body: some View {
+        switch outcome {
+        case .resetAndPrompted:
+            InlineNotice(
+                tone: .neutral,
+                text: String(localized: "Outdated Accessibility entry cleared. Turn Frazia on in System Settings.")
+            )
+        case .resetFailed:
+            InlineNotice(
+                tone: .attention,
+                text: String(localized: "Could not reset automatically. In System Settings → Accessibility, select Frazia, click “−” to remove it, then add Frazia from Applications.")
+            )
+        }
     }
 }
 

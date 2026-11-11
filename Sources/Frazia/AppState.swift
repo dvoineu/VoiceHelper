@@ -501,6 +501,7 @@ final class AppState: ObservableObject {
     private var insertionLease: SessionLease?
     private var typingProgress: TypingProgress?
     private let captureInsertionTarget: @MainActor () async -> InsertionDestination
+    private let requestAccessibilitySettings: @MainActor () -> Void
     private var insertionTarget: InsertionDestination = .manual(.unknownTarget)
     private let makeStream: (DeepgramStream.Config) -> DeepgramStream
     private var hudWork: Task<Void, Never>?
@@ -564,9 +565,14 @@ final class AppState: ObservableObject {
          audioDevices: AudioDeviceManager? = nil,
          sessionStore: SessionStore? = nil,
          modifierFlags: (() -> CGEventFlags)? = nil,
-         pressReturn: (@MainActor (pid_t) -> Void)? = nil) {
+         pressReturn: (@MainActor (pid_t) -> Void)? = nil,
+         requestAccessibilitySettings: (@MainActor () -> Void)? = nil) {
         self.modifierFlags = modifierFlags ?? (systemIntegration ? { CGEventSource.flagsState(.combinedSessionState) } : { [] })
         self.pressReturn = pressReturn ?? (systemIntegration ? { pid in SubmitKey.postReturn(to: pid) } : { _ in })
+        self.requestAccessibilitySettings = requestAccessibilitySettings ?? (systemIntegration ? {
+            Permissions.promptForAccessibility()
+            Permissions.openSystemSettings(.accessibility)
+        } : {})
         self.recorder = recorder
         self.requestMicrophone = requestMicrophone
         self.systemIntegration = systemIntegration
@@ -1363,7 +1369,7 @@ final class AppState: ObservableObject {
     func pasteFromCard() {
         guard let action = hudResult.needsAction else { return }
         if action.opensAccessibilitySettings {
-            if systemIntegration { Permissions.openSystemSettings(.accessibility) }
+            requestAccessibilitySettings()
             dismissHUD(); return
         }
         dismissHUD()

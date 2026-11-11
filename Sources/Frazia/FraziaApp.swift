@@ -9,7 +9,8 @@ enum FraziaMain {
     static func main() {
         #if !DEBUG
         let diagnosticFlags = ["--transcribe-test", "--insert-test", "--record-test", "--list-audio-inputs", "--onboarding", "--settings"]
-        if !CommandLine.arguments.contains(where: { diagnosticFlags.contains($0) }) {
+        if AppIdentity.allowsProductionAnalytics(),
+           !CommandLine.arguments.contains(where: { diagnosticFlags.contains($0) }) {
             AnalyticsClient.classifyAtLaunch()
         }
         #endif

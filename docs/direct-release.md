@@ -5,6 +5,15 @@ Bundle ID `dev.voicehelper.VoiceHelper` и текущую Accessibility-инте
 Sandbox-прототип и Mac App Store pipeline сюда не входят. Публикация файлов,
 теги и GitHub Releases скриптом не выполняются.
 
+Чтобы локальная разработка не сбивала TCC-запись Accessibility у установленного
+`/Applications/Frazia.app`, в `build.sh` и `Scripts/sign-app.sh` разделены три режима:
+
+- `dev` (по умолчанию): собирает `build/Frazia Dev.app` с `CFBundleIdentifier = dev.voicehelper.VoiceHelper.dev` и отказывается подписывать production Bundle ID через `Apple Development` или `ad-hoc`.
+- `local-release`: собирает локальный `build/Frazia.app` с `dev.voicehelper.VoiceHelper`, но требует валидный сертификат **Developer ID Application** (`--options runtime --timestamp=none`, без нотаризации).
+- `release`: полный нотаризованный выпуск через `Scripts/release.py` (ниже).
+
+Резервные копии при пересборке архивируются в `build/backups/*.app.zip`, чтобы на диске не оставались распакованные дубликаты `.app` с одинаковым Bundle ID.
+
 ## Предварительная настройка на Mac сборки
 
 Нужны Xcode/Command Line Tools, Python 3, cmake и доступ к Apple Developer.

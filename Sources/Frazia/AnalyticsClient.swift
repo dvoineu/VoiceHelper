@@ -7,7 +7,7 @@ final class AnalyticsClient {
     #if DEBUG
     static let shared = AnalyticsClient(available: false)
     #else
-    static let shared = AnalyticsClient()
+    static let shared = AnalyticsClient(available: AppIdentity.allowsProductionAnalytics())
     #endif
     enum InstallClass: String { case new, existing, unknown }
     enum SetupOutcome: String { case completed, skipped }
@@ -53,6 +53,7 @@ final class AnalyticsClient {
         }
     }
 
+    var isAvailable: Bool { available }
     var isEnabled: Bool { available && defaults.bool(forKey: Self.consentKey) }
     var pendingCount: Int { queue.count }
 
