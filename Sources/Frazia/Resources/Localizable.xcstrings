@@ -5937,6 +5937,22 @@
         }
       }
     },
+    "The microphone did not respond in time. Check the microphone or choose another in Settings → Microphone.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The microphone did not respond in time. Check the microphone or choose another in Settings → Microphone."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Микрофон не ответил вовремя. Проверьте микрофон или выберите другой в Настройках → Микрофон."
+          }
+        }
+      }
+    },
     "The microphone is unavailable. Choose an available microphone in Settings → Recognition.": {
       "localizations": {
         "en": {

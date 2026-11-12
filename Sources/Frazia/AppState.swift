@@ -717,7 +717,10 @@ final class AppState: ObservableObject {
                 try Task.checkCancellation()
                 guard microphoneTestID == id else { return }
                 guard granted else { throw AudioRecorder.RecorderError.startFailed(String(localized: "Microphone access is denied. Enable it in System Settings → Privacy → Microphone.")) }
-                recorder.inputDeviceID = try audioDevices.beginUse().id
+                let selectedDevice = try await audioDevices.beginUseAsync()
+                try Task.checkCancellation()
+                guard microphoneTestID == id else { return }
+                recorder.inputDeviceID = selectedDevice.id
                 recorder.onChunk = nil
                 recorder.onLevel = { [weak self] value in
                     Task { @MainActor [weak self] in
@@ -735,7 +738,9 @@ final class AppState: ObservableObject {
                         self?.audioInterrupted(reason)
                     }
                 }
-                try recorder.start()
+                try await recorder.startAsync()
+                try Task.checkCancellation()
+                guard microphoneTestID == id else { return }
                 if let duration {
                     try await Task.sleep(nanoseconds: UInt64(duration * 1_000_000_000))
                     guard microphoneTestID == id else { return }
@@ -920,16 +925,25 @@ final class AppState: ObservableObject {
                     }
                 }
 
+                try await dictations.begin(id, config: savedConfig(for: activeConfig ?? transcriptionConfig))
+                guard !Task.isCancelled, sessionID == id else { targetCapture.cancel(); dictations.discardRecording(id); return }
+                if let targetApp { await dictations.setTargetApp(id, app: targetApp) }
+
                 if manageAudioInput {
+                    let input = try await audioDevices.beginUseAsync()
+                    guard !Task.isCancelled, sessionID == id else {
+                        if sessionID == id {
+                            audioDevices.endUse()
+                            dictations.discardRecording(id)
+                        }
+                        targetCapture.cancel()
+                        return
+                    }
                     let substituted = audioDevices.autoSubstituted
-                    let input = try audioDevices.beginUse()
                     recorder.inputDeviceID = input.id
                     microphoneNotice = Self.microphoneNotice(input: input, previous: lastUsedInput, substituted: substituted) ?? ""
                     lastUsedInput = input
                 }
-                try await dictations.begin(id, config: savedConfig(for: activeConfig ?? transcriptionConfig))
-                guard !Task.isCancelled, sessionID == id else { dictations.discardRecording(id); return }
-                if let targetApp { await dictations.setTargetApp(id, app: targetApp) }
 
                 recorder.onLevel = { [weak self] value in
                     Task { @MainActor in
@@ -977,15 +991,27 @@ final class AppState: ObservableObject {
                     })
                 }
 
-                try recorder.start()
+                try await recorder.startAsync()
+                guard !Task.isCancelled, sessionID == id else {
+                    if sessionID == id {
+                        recorder.cancel()
+                        audioDevices.endUse()
+                        dictations.discardRecording(id)
+                    }
+                    targetCapture.cancel()
+                    return
+                }
                 log("audio engine running")
                 let destination = await targetCapture.value
                 guard !Task.isCancelled, sessionID == id else { return }
                 insertionTarget = destination
+            } catch is CancellationError {
+                targetCapture.cancel()
             } catch {
+                targetCapture.cancel()
                 log("start failed: \(error.localizedDescription)")
                 guard sessionID == id, !Task.isCancelled else { return }
-                fail(error.localizedDescription)
+                fail(error.localizedDescription, code: DictationLibrary.failureCode(error))
             }
         }
     }

@@ -146,7 +146,7 @@ final class AnalyticsClient {
         switch code {
         case "speech-empty", "speech-noSpeech", "speech-lowSignal": category = "no_speech"
         case "speech-invalid": category = "invalid_audio"
-        case "timeout": category = "timeout"
+        case "timeout", "audio-timeout": category = "timeout"
         case "storage": category = "storage"
         case "resource-limit": category = "resource_limit"
         case "insertion": category = "insertion"

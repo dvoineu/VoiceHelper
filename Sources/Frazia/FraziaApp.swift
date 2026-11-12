@@ -461,14 +461,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         if !diagnostic { installStatusItem() }
         if !diagnostic && state === AppState.shared { AnalyticsClient.shared.resume(installClass: AnalyticsClient.storedInstallClass()) }
         if CommandLine.arguments.contains("--list-audio-inputs") {
-            do {
-                let snapshot = try CoreAudioInputs.snapshot()
-                for input in snapshot.inputs {
-                    log("audio-input: id=\(input.id), default=\(input.id == snapshot.defaultID), name=\(input.name), rate=\(input.sampleRate), channels=\(input.channels)")
-                }
-                diagnosticExitCode = 0
-            } catch { diagnosticExitCode = 1; log("audio-input ERROR: unavailable") }
-            NSApp.terminate(nil); return
+            Task { @MainActor in
+                do {
+                    let snapshot = try await CoreAudioInputs.snapshotAsync()
+                    for input in snapshot.inputs {
+                        log("audio-input: id=\(input.id), default=\(input.id == snapshot.defaultID), name=\(input.name), rate=\(input.sampleRate), channels=\(input.channels)")
+                    }
+                    diagnosticExitCode = 0
+                } catch { diagnosticExitCode = 1; log("audio-input ERROR: unavailable") }
+                NSApp.terminate(nil)
+            }
+            return
         }
         // Hardware smoke test: capture briefly into memory and discard the audio.
         if CommandLine.arguments.contains("--record-test") {
@@ -488,6 +491,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
                 recorder.onInterruption = stopInterrupted
                 defer { devices.shutdown(); recorder.cancel(); recorder.onInterruption = nil }
                 do {
+                    await devices.refreshAsync()
                     if let index = CommandLine.arguments.firstIndex(of: "--input-device-id"), CommandLine.arguments.count > index + 1 {
                         guard let id = UInt32(CommandLine.arguments[index + 1]), id > 0 else { throw AudioRecorder.RecorderError.unavailable }
                         recorder.inputDeviceID = id
@@ -500,13 +504,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
                         NSApp.terminate(nil)
                         return
                     }
-                    recorder.inputDeviceID = try devices.beginUse().id
+                    recorder.inputDeviceID = try await devices.beginUseAsync().id
                     var milliseconds = 350
                     if let index = CommandLine.arguments.firstIndex(of: "--record-duration-ms"), CommandLine.arguments.count > index + 1 {
                         guard let value = Int(CommandLine.arguments[index + 1]), (100...5000).contains(value) else { throw AudioRecorder.RecorderError.noInput }
                         milliseconds = value
                     }
-                    try recorder.start()
+                    try await recorder.startAsync()
                     try await Task.sleep(nanoseconds: UInt64(milliseconds) * 1_000_000)
                     if CommandLine.arguments.contains("--cancel") {
                         let start = ContinuousClock.now
