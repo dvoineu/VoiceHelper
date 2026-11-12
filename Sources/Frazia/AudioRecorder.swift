@@ -10,6 +10,7 @@ protocol AudioRecording: AnyObject {
     var inputDeviceID: UInt32? { get set }
     var canAcceptInitialConfiguration: Bool { get }
     func start() throws
+    func startAsync() async throws
     func stop() -> AudioRecorder.Recording
     func cancel()
 }
@@ -18,6 +19,7 @@ extension AudioRecording {
     var onInterruption: ((AudioInterruption) -> Void)? { get { nil } set {} }
     var inputDeviceID: UInt32? { get { nil } set {} }
     var canAcceptInitialConfiguration: Bool { false }
+    func startAsync() async throws { try start() }
 }
 
 struct PCMChunkBuffer {
@@ -37,18 +39,45 @@ struct PCMChunkBuffer {
 
 /// Lifecycle methods run on the main thread; tap work belongs to AudioCaptureBuffer.
 final class AudioRecorder: AudioRecording {
+    private static let startupQueue = DispatchQueue(label: "dev.voicehelper.recorder.startup", qos: .userInitiated)
+
+    private struct StartedCapture: @unchecked Sendable {
+        let engine: any AudioCaptureEngine
+        let capture: AudioCaptureBuffer
+    }
+
+    private struct StartupParameters: @unchecked Sendable {
+        let id: UUID
+        let deviceID: UInt32?
+        let maxSamples: Int
+        let timeout: TimeInterval
+        let onLevel: ((Float) -> Void)?
+        let onChunk: ((Data) -> Void)?
+        let makeEngine: () -> any AudioCaptureEngine
+    }
+
     struct Recording: Sendable {
         let samples: [Float]
         let duration: TimeInterval
         var interruption: AudioInterruption? = nil
     }
-    enum RecorderError: LocalizedError {
-        case noInput, unavailable, conversion, startFailed(String)
+    enum RecorderError: LocalizedError, Equatable {
+        case noInput, unavailable, conversion, timeout, startFailed(String)
+        var code: String {
+            switch self {
+            case .noInput: return "audio-noInput"
+            case .unavailable: return "audio-unavailable"
+            case .conversion: return AudioInterruption.conversionFailed.code
+            case .timeout: return "audio-timeout"
+            case .startFailed: return "audio-startFailed"
+            }
+        }
         var errorDescription: String? {
             switch self {
             case .noInput: return String(localized: "No microphone input is available.")
             case .unavailable: return String(localized: "The selected microphone is unavailable. Choose an available microphone in Settings → Recognition.")
             case .conversion: return AudioInterruption.conversionFailed.message
+            case .timeout: return String(localized: "The microphone did not respond in time. Check the microphone or choose another in Settings → Microphone.")
             case .startFailed(let message): return String(localized: "Could not start recording: \(message)")
             }
         }
@@ -59,6 +88,9 @@ final class AudioRecorder: AudioRecording {
     var inputDeviceID: UInt32?
     private let makeEngine: () -> any AudioCaptureEngine
     private let maxSamples: Int
+    private let startupTimeout: TimeInterval
+    private let startupLock = NSLock()
+    private var pendingStartup: AudioHardwareDeadline.Handle?
     private var engine: (any AudioCaptureEngine)?
     private var capture: AudioCaptureBuffer?
     private var recordingID: UUID?
@@ -69,22 +101,40 @@ final class AudioRecorder: AudioRecording {
         isRunning && capture?.hasReceivedInput == false && engine?.interruptionReason() == nil
     }
 
-    init(maxSamples: Int = ResourceLimits.recordingSamples, makeEngine: @escaping () -> any AudioCaptureEngine = { NativeAudioCaptureEngine() }) {
+    init(maxSamples: Int = ResourceLimits.recordingSamples,
+         startupTimeout: TimeInterval = 3,
+         makeEngine: @escaping () -> any AudioCaptureEngine = { NativeAudioCaptureEngine() }) {
         self.maxSamples = maxSamples
+        self.startupTimeout = startupTimeout
         self.makeEngine = makeEngine
     }
-    deinit { watchdog?.invalidate(); capture?.discard(); engine?.stop() }
+    deinit {
+        abortPendingStartup()
+        watchdog?.invalidate()
+        capture?.discard()
+        engine?.stop()
+    }
+
+    private func abortPendingStartup() {
+        let handle = startupLock.withLock { () -> AudioHardwareDeadline.Handle? in
+            let current = pendingStartup
+            pendingStartup = nil
+            return current
+        }
+        handle?.abort(with: CancellationError())
+    }
 
     func start() throws {
         guard !isRunning else { return }
+        abortPendingStartup()
         let backend = makeEngine(), id = UUID()
         do {
             let format = try backend.configure(deviceID: inputDeviceID)
             let capture = try AudioCaptureBuffer(format: format, maxSamples: maxSamples, onLevel: onLevel, onChunk: onChunk,
                 onInterruption: { [weak self] reason in self?.enqueueInterruption(reason, id: id) })
             self.capture = capture; engine = backend; recordingID = id
-            backend.installTap({ capture.consume($0) }, configurationChanged: {
-                capture.interrupt(.configurationChanged)
+            backend.installTap({ capture.consume($0) }, configurationChanged: { [weak backend] in
+                capture.interrupt(backend?.interruptionReason() ?? .configurationChanged)
             })
             try backend.start()
             isRunning = true
@@ -98,8 +148,111 @@ final class AudioRecorder: AudioRecording {
         }
     }
 
+    func startAsync() async throws {
+        let params: StartupParameters? = await MainActor.run {
+            guard !isRunning else { return nil }
+            abortPendingStartup()
+            let id = UUID()
+            recordingID = id
+            return StartupParameters(
+                id: id,
+                deviceID: inputDeviceID,
+                maxSamples: maxSamples,
+                timeout: startupTimeout,
+                onLevel: onLevel,
+                onChunk: onChunk,
+                makeEngine: makeEngine
+            )
+        }
+        guard let params else { return }
+
+        do {
+            let started = try await AudioHardwareDeadline.run(
+                timeout: params.timeout,
+                on: Self.startupQueue,
+                onHandle: { [startupLock] handle in
+                    startupLock.withLock { self.pendingStartup = handle }
+                },
+                onAbandoned: { (abandoned: StartedCapture) in
+                    abandoned.capture.discard()
+                    abandoned.engine.stop()
+                },
+                operation: { [weak self] handle in
+                    let backend = params.makeEngine()
+                    let format: AVAudioFormat
+                    do {
+                        format = try backend.configure(deviceID: params.deviceID)
+                    } catch {
+                        backend.stop()
+                        throw error
+                    }
+                    if handle.isAborted {
+                        backend.stop()
+                        throw CancellationError()
+                    }
+                    let capture: AudioCaptureBuffer
+                    do {
+                        capture = try AudioCaptureBuffer(
+                            format: format,
+                            maxSamples: params.maxSamples,
+                            onLevel: params.onLevel,
+                            onChunk: params.onChunk,
+                            onInterruption: { [weak self] reason in self?.enqueueInterruption(reason, id: params.id) }
+                        )
+                    } catch {
+                        backend.stop()
+                        throw error
+                    }
+                    if handle.isAborted {
+                        capture.discard()
+                        backend.stop()
+                        throw CancellationError()
+                    }
+                    backend.installTap({ capture.consume($0) }, configurationChanged: { [weak backend] in
+                        capture.interrupt(backend?.interruptionReason() ?? .configurationChanged)
+                    })
+                    do {
+                        try backend.start()
+                    } catch {
+                        capture.discard()
+                        backend.stop()
+                        throw error
+                    }
+                    return StartedCapture(engine: backend, capture: capture)
+                }
+            )
+            try await MainActor.run {
+                startupLock.withLock { pendingStartup = nil }
+                guard recordingID == params.id, !Task.isCancelled else {
+                    started.capture.discard()
+                    started.engine.stop()
+                    throw CancellationError()
+                }
+                self.capture = started.capture
+                self.engine = started.engine
+                self.isRunning = true
+                let capturedBuffer = started.capture
+                let timer = Timer(timeInterval: 0.5, repeats: true) { [weak capturedBuffer] _ in
+                    capturedBuffer?.checkForStall()
+                }
+                self.watchdog = timer
+                RunLoop.main.add(timer, forMode: .common)
+                log("audio: engine started")
+            }
+        } catch {
+            await MainActor.run {
+                startupLock.withLock { pendingStartup = nil }
+                if recordingID == params.id, !isRunning {
+                    recordingID = nil
+                }
+            }
+            throw error
+        }
+    }
+
     func stop() -> Recording {
-        guard let capture else { return .init(samples: [], duration: 0) }
+        abortPendingStartup()
+        guard let capture else { recordingID = nil; isRunning = false; return .init(samples: [], duration: 0) }
         watchdog?.invalidate(); watchdog = nil
         if let reason = engine?.interruptionReason() { capture.interrupt(reason) }
         recordingID = nil; isRunning = false
@@ -108,6 +261,7 @@ final class AudioRecorder: AudioRecording {
         return recording
     }
     func cancel() {
+        abortPendingStartup()
         watchdog?.invalidate(); watchdog = nil
         recordingID = nil; isRunning = false
         capture?.discard(); capture = nil

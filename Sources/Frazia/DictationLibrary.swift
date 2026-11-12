@@ -125,6 +125,7 @@ final class DictationLibrary: ObservableObject {
         if case TranscriptionError.http(let status, _) = error { return "http-\(status)" }
         if error is CancellationError { return "cancelled" }
         if error is TranscriptionTimeout { return "timeout" }
+        if let recorder = error as? AudioRecorder.RecorderError { return recorder.code }
         if error is SessionStoreError { return "storage" }
         if error is ResourceLimitError { return "resource-limit" }
         if let speech = error as? SpeechRecognitionFailure { return speech.code }
