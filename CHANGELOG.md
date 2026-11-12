@@ -4,6 +4,13 @@
 
 ## English
 
+### Frazia 1.1 (9)
+
+- Replaced `AVAudioEngine` with a direct input-only CoreAudio `AUHAL` backend so recording with Bluetooth headsets (such as AirPods Pro) or separate microphones alongside virtual audio drivers (Teams, Zoom, Virtual Desktop) never creates Aggregate Devices, spikes `coreaudiod` CPU, or freezes the app.
+- Moved microphone enumeration and capture startup off the main thread with bounded timeouts (`AudioHardwareDeadline`), keeping the menu bar icon, `⌥ Space`, `Esc` cancellation, and Quit responsive even if an audio driver stalls.
+
+[Download and full release notes](https://github.com/dvoineu/VoiceHelper-downloads/releases/tag/v1.1-build.9).
+
 ### Frazia 1.1 (8)
 
 - Accessibility permission stays saved across official updates; local development builds now use a separate `Frazia Dev` bundle identifier so they do not reset Accessibility for the installed app.
@@ -42,6 +49,13 @@ First public Developer ID signed and Apple notarized DMG/ZIP for Apple Silicon, 
 [Previous release](https://github.com/dvoineu/VoiceHelper-downloads/releases/tag/v1.1-build.3).
 
 ## Русский
+
+### Frazia 1.1 (9)
+
+- Заменён `AVAudioEngine` на прямой input-only захват CoreAudio `AUHAL`: запись с Bluetooth-наушников (например, AirPods Pro) и отдельных микрофонов при установленных виртуальных драйверах (Teams, Zoom, Virtual Desktop) больше не создаёт Aggregate Device, не раскручивает CPU `coreaudiod` и не блокирует приложение.
+- Опрос микрофонов и старт записи вынесены с главного потока с жёсткими таймаутами (`AudioHardwareDeadline`): иконка в строке меню, `⌥ Пробел`, отмена по `Esc` и выход из приложения остаются мгновенными даже при зависшем аудиодрайвере.
+
+[Скачать и прочитать полное описание](https://github.com/dvoineu/VoiceHelper-downloads/releases/tag/v1.1-build.9).
 
 ### Frazia 1.1 (8)
 
