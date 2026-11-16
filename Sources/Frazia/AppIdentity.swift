@@ -30,8 +30,11 @@ enum AppIdentity {
 
     static func allowsProductionAnalytics(
         bundleID: String? = currentBundleID,
-        signature: Permissions.SignatureKind = Permissions.currentSignatureKind()
+        signature: Permissions.SignatureKind = Permissions.currentSignatureKind(),
+        arguments: [String] = CommandLine.arguments
     ) -> Bool {
-        isProduction(bundleID: bundleID) && signature.isDeveloperID
+        let diagnosticFlags = ["--transcribe-test", "--insert-test", "--record-test", "--list-audio-inputs", "--onboarding", "--settings"]
+        return isProduction(bundleID: bundleID) && signature.isDeveloperID &&
+            !arguments.contains(where: { diagnosticFlags.contains($0) })
     }
 }

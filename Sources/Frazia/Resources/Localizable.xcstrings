@@ -49,34 +49,34 @@
           }
         }
       },
-      "Share usage analytics": {
+      "Frazia automatically sends limited usage statistics to PostHog. Audio and dictation text are not included.": {
         "localizations": {
           "en": {
             "stringUnit": {
               "state": "translated",
-              "value": "Share usage analytics"
+              "value": "Frazia automatically sends limited usage statistics to PostHog. Audio and dictation text are not included."
             }
           },
           "ru": {
             "stringUnit": {
               "state": "translated",
-              "value": "Отправлять статистику использования"
+              "value": "Frazia автоматически отправляет в PostHog ограниченную статистику использования. Аудио и текст диктовок не передаются."
             }
           }
         }
       },
-      "Send limited usage events to PostHog to help improve Frazia. Audio and dictation text are not included.": {
+      "Usage analytics are disabled in this build.": {
         "localizations": {
           "en": {
             "stringUnit": {
               "state": "translated",
-              "value": "Send limited usage events to PostHog to help improve Frazia. Audio and dictation text are not included."
+              "value": "Usage analytics are disabled in this build."
             }
           },
           "ru": {
             "stringUnit": {
               "state": "translated",
-              "value": "Отправлять в PostHog ограниченную статистику использования для улучшения Frazia. Аудио и текст диктовок не передаются."
+              "value": "В этой сборке аналитика использования отключена."
             }
           }
         }

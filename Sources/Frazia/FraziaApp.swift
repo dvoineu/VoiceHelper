@@ -8,9 +8,7 @@ import Darwin
 enum FraziaMain {
     static func main() {
         #if !DEBUG
-        let diagnosticFlags = ["--transcribe-test", "--insert-test", "--record-test", "--list-audio-inputs", "--onboarding", "--settings"]
-        if AppIdentity.allowsProductionAnalytics(),
-           !CommandLine.arguments.contains(where: { diagnosticFlags.contains($0) }) {
+        if AppIdentity.allowsProductionAnalytics() {
             AnalyticsClient.classifyAtLaunch()
         }
         #endif
@@ -66,17 +64,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private var statusItem: NSStatusItem?
 
     func beginAnalyticsLink() {
-        guard let state = analyticsHandoff.begin(consented: AnalyticsClient.shared.isEnabled),
+        guard let state = analyticsHandoff.begin(analyticsAvailable: AnalyticsClient.shared.isEnabled),
               var components = URLComponents(string: "https://dvoineu.github.io/Frazia/analytics-link.html") else { return }
         components.fragment = "state=\(state.uuidString.lowercased())"
         if let url = components.url { NSWorkspace.shared.open(url) }
     }
 
-    func cancelAnalyticsLink() { analyticsHandoff.cancel() }
-
     func application(_ application: NSApplication, open urls: [URL]) {
         for url in urls {
-            guard let visitor = analyticsHandoff.consume(url, consented: AnalyticsClient.shared.isEnabled) else { continue }
+            guard let visitor = analyticsHandoff.consume(url, analyticsAvailable: AnalyticsClient.shared.isEnabled) else { continue }
             _ = AnalyticsClient.shared.linkWebsiteVisitor(visitor)
         }
     }
@@ -451,6 +447,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         log("application: will terminate")
         TextInjector.leavePendingClipboardOnQuit()
         state.shutdown()
+        if state === AppState.shared { AnalyticsClient.shared.shutdown() }
         // Native drain has already finished; the deadline path uses _exit and
         // never reaches this notification or C++/Metal static destructors.
         if let diagnosticExitCode { exit(diagnosticExitCode) }

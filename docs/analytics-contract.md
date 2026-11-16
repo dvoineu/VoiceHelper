@@ -1,8 +1,9 @@
-# Frazia analytics contract (draft)
+# Frazia analytics contract
 
-Issue #119; epic #118. This is a proposed contract, not a description of
-implemented telemetry. PostHog setup, identity linking and consent remain to be
-verified before collection is enabled.
+Issue #119; epic #118. Collection policy updated by #159 on 2026-11-16:
+production website and app analytics run by default without an opt-in prompt.
+This supersedes the earlier consent-gated collection policy. Reporting and
+identity limitations below still apply.
 
 Project setup observed on 2026-11-02: EU Cloud project 331823, ingest host
 `https://eu.i.posthog.com`, Free plan selected with no card requested. The
@@ -71,8 +72,8 @@ confirmed. Do not transmit typing progress or reason strings.
 
 ## Identity and reporting
 
-The website and app do not share an ID automatically. Issue #122 must validate a
-consent-compatible handoff and PostHog identity merge, including events sent
+The website and app do not share an ID automatically. Issue #122 must validate an
+explicitly initiated handoff and PostHog identity merge, including events sent
 before linking, without registration, IP matching or fingerprinting. A browser
 handoff is a candidate, not a completed solution. Missing, rejected or ambiguous
 links stay unlinked; never infer a match. Report linked, unlinked and unknown
@@ -84,10 +85,11 @@ of such evidence is not proof of a new user. Use `unknown` when classification
 is ambiguous. Never classify an update of a known existing installation as new.
 Define and test the exact migration evidence with #121 before implementation.
 Reinstallation or clearing storage may create a new ID.
-Withdrawing consent deletes the installation ID and unsent events. If consent
-is later granted again, a new ID and first-observed event are created, so this
-can count the same physical installation twice; do not interpret it as a new
-person. A discarded offline first-observed event is not reconstructed.
+The installation ID and first-observed marker survive app restarts and updates.
+Removing app data or browser storage may create a new identity and count the
+same physical installation/browser again; do not interpret it as a new person.
+Legacy `analytics.allowed` and `frazia-analytics-choice` values no longer gate
+collection. Events from before collection began are not reconstructed.
 
 The initial conversion window is 14 days; reporting timezone is Europe/Minsk.
 Setup completion and trial success are separate diagnostics, not required
@@ -98,13 +100,25 @@ observation day. Preserve original timestamps for offline events.
 
 ## Collection controls and operations
 
-Resolve collection choice, disclosure, deletion and queued-event behavior with
-the existing privacy work #4 before enabling telemetry. Refusing or disabling
-analytics must not block dictation or installation. On disable, stop collection
-and discard queued unsent events. Bound any offline queue; SDK/network failure
-must not block the main thread. Test builds, CI and previews must not send to
-the production project. Only the public project token may ship in clients;
-administrative keys must never be embedded.
+The production website sends explicit visit and DMG/ZIP-click events on load
+and click without a consent action. The signed production app starts observation
+on normal launch and records subsequent setup, dictation and bounded errors.
+Previously saved allow/decline preferences do not control the new policy.
+RU/EN UI describes automatic collection; it does not claim the stable IDs are
+fully anonymous. This product decision is not a legal-compliance determination.
+
+Debug/dev builds, diagnostic arguments, CI, previews and local websites must not
+send production events. Browser storage failures and network errors must not
+block downloads or dictation. The app keeps a bounded persistent offline queue,
+reuses event UUIDs/timestamps on retry, and cancels delivery on shutdown without
+dropping queued events. No capture is backfilled for earlier onboarding.
+Only the public project token may ship in clients; administrative keys must
+never be embedded.
+
+Browser/app linking still requires the explicit linking action and a matching
+unexpired, single-use state. The browser must have a valid visitor ID and a
+download click from the preceding 24 hours. It no longer requires an obsolete
+consent flag. Homebrew/direct GitHub downloads are outside `download_clicked`.
 
 Use the Free plan with no payment card or paid features. As stated on the
 [pricing page](https://posthog.com/pricing) when this contract was drafted,

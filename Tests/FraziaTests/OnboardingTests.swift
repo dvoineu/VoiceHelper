@@ -181,19 +181,20 @@ final class OnboardingTests: XCTestCase {
     }
 
     @MainActor
-    func testAccessibilitySetupErrorRespectsConsentDefersOnOpenAndDeduplicates() throws {
+    func testAccessibilitySetupErrorRespectsAvailabilityDefersOnOpenAndDeduplicates() throws {
         let d = defaults()
-        let client = AnalyticsClient(defaults: d, send: { _ in false })
+        let unavailable = AnalyticsClient(defaults: d, available: false, send: { _ in false })
         var tracker = OnboardingSetupErrorTracker()
 
-        // Without consent, neither TCC reset nor skipping records any event.
-        tracker.noteAccessibilityResetRequested(analytics: client)
-        tracker.noteSkip(at: .accessibility, accessibilityTrusted: false, analytics: client)
-        tracker.noteWindowClosed(accessibilityTrusted: false, analytics: client)
-        XCTAssertEqual(client.pendingCount, 0)
+        // An unavailable client never records events, including setup errors.
+        tracker.noteAccessibilityResetRequested(analytics: unavailable)
+        tracker.noteSkip(at: .accessibility, accessibilityTrusted: false, analytics: unavailable)
+        tracker.noteWindowClosed(accessibilityTrusted: false, analytics: unavailable)
+        XCTAssertEqual(unavailable.pendingCount, 0)
 
-        client.enable(installClass: .unknown)
-        defer { client.disable() }
+        let client = AnalyticsClient(defaults: d, send: { _ in false })
+        client.resume(installClass: .unknown)
+        defer { client.shutdown() }
 
         // Closing on Accessibility before attempting an Accessibility action ("resume later") emits no error.
         var resumeLaterTracker = OnboardingSetupErrorTracker()
