@@ -38,6 +38,16 @@ final class PermissionsTests: XCTestCase {
         ))
     }
 
+    func testDiagnosticLaunchesCannotSendProductionAnalytics() {
+        for flag in ["--transcribe-test", "--insert-test", "--record-test", "--list-audio-inputs", "--onboarding", "--settings"] {
+            XCTAssertFalse(AppIdentity.allowsProductionAnalytics(
+                bundleID: AppIdentity.productionBundleID,
+                signature: .developerID(teamID: "5W9K96U25G"),
+                arguments: ["Frazia", flag]
+            ), flag)
+        }
+    }
+
     func testInstallLocationClassifiesApplicationsDiskImageTranslocationAndBuildDir() {
         let home = URL(fileURLWithPath: "/Users/tester", isDirectory: true)
 

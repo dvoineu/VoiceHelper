@@ -19,12 +19,15 @@ function run(values, hash = `#state=${state}`) {
   return { elements, cleared };
 }
 
-const values = { 'frazia-analytics-choice': 'allow', 'frazia-analytics-id': visitor, 'frazia-analytics-download': String(Date.now()) };
+const values = { 'frazia-analytics-id': visitor, 'frazia-analytics-download': String(Date.now()) };
 const valid = run(values);
 assert.equal(valid.elements.connect.hidden, false);
 assert.equal(valid.elements.connect.href, `frazia://analytics-link?state=${state}&visitor=${visitor}`);
 assert.equal(valid.cleared, true);
-assert.equal(run({ ...values, 'frazia-analytics-choice': 'decline' }).elements.connect.hidden, true);
+assert.equal(run({ ...values, 'frazia-analytics-choice': 'decline' }).elements.connect.hidden, false);
+assert.equal(run({ ...values, 'frazia-analytics-id': undefined }).elements.connect.hidden, true);
+assert.equal(run({ ...values, 'frazia-analytics-download': undefined }).elements.connect.hidden, true);
+assert.equal(run({ ...values, 'frazia-analytics-download': String(Date.now() + 60_000) }).elements.connect.hidden, true);
 assert.equal(run({ ...values, 'frazia-analytics-download': String(Date.now() - 25 * 60 * 60 * 1000) }).elements.connect.hidden, true);
 assert.equal(run(values, '#state=invalid').elements.connect.hidden, true);
 console.log('analytics handoff page tests passed');

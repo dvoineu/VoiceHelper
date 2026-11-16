@@ -18,58 +18,118 @@ final class AnalyticsClientTests: XCTestCase {
         XCTAssertNil(defaults.string(forKey: "analytics.installationID"))
     }
 
-    func testConsentAndQueueRemoval() throws {
-        let suite = "analytics-test-\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let client = AnalyticsClient(defaults: defaults, send: { _ in false })
-        client.resume(installClass: .unknown)
-        XCTAssertFalse(client.isEnabled)
-        XCTAssertEqual(client.pendingCount, 0)
-        client.enable(installClass: .existing)
-        XCTAssertEqual(client.pendingCount, 1)
-        XCTAssertNotNil(defaults.data(forKey: "analytics.queue"))
-        XCTAssertNotNil(defaults.string(forKey: "analytics.installationID"))
-        client.resume(installClass: .new)
-        XCTAssertEqual(client.pendingCount, 1)
-        client.disable()
-        XCTAssertFalse(client.isEnabled)
-        XCTAssertEqual(client.pendingCount, 0)
-        XCTAssertNil(defaults.data(forKey: "analytics.queue"))
-        XCTAssertNil(defaults.string(forKey: "analytics.installationID"))
+    func testFreshAndLegacyPreferencesCollectByDefault() throws {
+        for legacyChoice in [nil, false, true] as [Bool?] {
+            let suite = "analytics-test-\(UUID().uuidString)"
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            if let legacyChoice { defaults.set(legacyChoice, forKey: "analytics.allowed") }
+            let client = AnalyticsClient(defaults: defaults, send: { _ in false })
+            defer { client.shutdown() }
+            XCTAssertTrue(client.isEnabled)
+            client.resume(installClass: .existing)
+            client.resume(installClass: .unknown)
+            client.recordSetup(.completed)
+            client.recordDictation(trial: false, delivery: .verified)
+            let events = try queuedEvents(in: defaults)
+            XCTAssertEqual(events.map(\.name), ["app_first_observed", "setup_outcome", "dictation_finished"])
+            XCTAssertEqual(events.first?.properties["install_class"], "existing")
+            XCTAssertEqual(Set(events.map(\.distinctID)).count, 1)
+        }
     }
 
-    func testQueueSurvivesRestartOnlyWhileAllowed() throws {
+    func testRestartPreservesQueueIdentityAndFirstObservation() throws {
         let suite = "analytics-test-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let first = AnalyticsClient(defaults: defaults, send: { _ in false })
-        first.enable(installClass: .unknown)
+        first.resume(installClass: .unknown)
+        first.recordDictation(trial: false, delivery: .manual)
+        let original = try queuedEvents(in: defaults)
+        first.shutdown()
         let restarted = AnalyticsClient(defaults: defaults, send: { _ in false })
-        XCTAssertEqual(restarted.pendingCount, 1)
-        restarted.disable()
-        let disabled = AnalyticsClient(defaults: defaults, send: { _ in false })
-        XCTAssertEqual(disabled.pendingCount, 0)
+        defer { restarted.shutdown() }
+        restarted.resume(installClass: .existing)
+        let afterRestart = try queuedEvents(in: defaults)
+        XCTAssertEqual(restarted.pendingCount, 2)
+        XCTAssertEqual(afterRestart.map(\.uuid), original.map(\.uuid))
+        XCTAssertEqual(afterRestart.map(\.distinctID), original.map(\.distinctID))
+        XCTAssertEqual(afterRestart.map(\.timestamp), original.map(\.timestamp))
+        XCTAssertEqual(afterRestart.filter { $0.name == "app_first_observed" }.count, 1)
     }
 
-    func testReenabledConsentStartsANewAnonymousObservation() throws {
+    func testUpgradePreservesPreviouslyObservedInstallation() throws {
+        let suite = "analytics-test-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let existingID = UUID().uuidString.lowercased()
+        defaults.set(existingID, forKey: "analytics.installationID")
+        defaults.set(true, forKey: "analytics.firstObserved")
+        defaults.set(true, forKey: "analytics.linkRequested")
+        defaults.set(false, forKey: "analytics.allowed")
+        let client = AnalyticsClient(defaults: defaults, send: { _ in false })
+        defer { client.shutdown() }
+        client.resume(installClass: .existing)
+        client.recordDictation(trial: false, delivery: .verified)
+        let events = try queuedEvents(in: defaults)
+        XCTAssertEqual(events.map(\.name), ["dictation_finished"])
+        XCTAssertEqual(events.first?.distinctID, existingID)
+        XCTAssertFalse(client.linkWebsiteVisitor(UUID()), "an existing link must not be repeated")
+    }
+
+    func testUnavailableClientDoesNotChangeStorageOrDeliver() throws {
+        let suite = "analytics-test-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(false, forKey: "analytics.allowed")
+        let before = defaults.dictionaryRepresentation() as NSDictionary
+        let client = AnalyticsClient(defaults: defaults, available: false, send: { _ in
+            XCTFail("unavailable clients must never deliver events")
+            return true
+        })
+        client.resume(installClass: .unknown)
+        client.recordSetup(.completed)
+        client.recordSetupError(stage: .provider, code: .offline)
+        client.recordDictation(trial: false, delivery: .verified)
+        client.recordDictationFailure(trial: false, stage: .recognition, code: "timeout")
+        XCTAssertFalse(client.linkWebsiteVisitor(UUID()))
+        client.shutdown()
+        XCTAssertFalse(client.isEnabled)
+        XCTAssertEqual(client.pendingCount, 0)
+        XCTAssertEqual(defaults.dictionaryRepresentation() as NSDictionary, before)
+    }
+
+    func testOfflineQueueStaysBounded() throws {
         let suite = "analytics-test-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let client = AnalyticsClient(defaults: defaults, send: { _ in false })
-        client.enable(installClass: .unknown)
-        let firstID = try XCTUnwrap(defaults.string(forKey: "analytics.installationID"))
-        client.disable()
-        XCTAssertNil(defaults.string(forKey: "analytics.installationID"))
-        client.enable(installClass: .unknown)
-        let secondID = try XCTUnwrap(defaults.string(forKey: "analytics.installationID"))
-        XCTAssertNotEqual(firstID, secondID)
-        let data = try XCTUnwrap(defaults.data(forKey: "analytics.queue"))
-        let events = try JSONDecoder().decode([AnalyticsClient.Event].self, from: data)
-        XCTAssertEqual(events.map(\.name), ["app_first_observed"])
-        XCTAssertEqual(events[0].distinctID, secondID)
-        XCTAssertTrue(client.linkWebsiteVisitor(UUID()))
-        client.disable()
+        defer { client.shutdown() }
+        client.resume(installClass: .unknown)
+        for _ in 0..<150 { client.recordDictation(trial: false, delivery: .verified) }
+        XCTAssertEqual(client.pendingCount, 100)
+        XCTAssertEqual(try queuedEvents(in: defaults).count, 100)
+    }
+
+    private func queuedEvents(in defaults: UserDefaults) throws -> [AnalyticsClient.Event] {
+        guard let data = defaults.data(forKey: "analytics.queue") else { return [] }
+        return try JSONDecoder().decode([AnalyticsClient.Event].self, from: data)
+    }
+
+    func testLaunchDeliversWithoutAnOptInAction() async throws {
+        let suite = "analytics-test-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(false, forKey: "analytics.allowed")
+        let delivered = expectation(description: "first observation delivered")
+        let client = AnalyticsClient(defaults: defaults, send: { event in
+            XCTAssertEqual(event.name, "app_first_observed")
+            delivered.fulfill()
+            return true
+        })
+        defer { client.shutdown() }
+        client.resume(installClass: .existing)
+        await fulfillment(of: [delivered], timeout: 2)
     }
 
     func testSetupAndTrialAreExplicitAndContainNoDictationText() throws {
@@ -77,9 +137,7 @@ final class AnalyticsClientTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let client = AnalyticsClient(defaults: defaults, send: { _ in false })
-        client.recordSetup(.completed)
-        XCTAssertEqual(client.pendingCount, 0)
-        client.enable(installClass: .unknown)
+        client.resume(installClass: .unknown)
         client.recordSetup(.skipped)
         client.recordDictation(trial: true, delivery: .unverified)
         client.recordDictation(trial: false, delivery: .manual)
@@ -92,7 +150,7 @@ final class AnalyticsClientTests: XCTestCase {
         XCTAssertEqual(events[3].properties["context"], "regular")
         XCTAssertEqual(events[3].properties["delivery"], "manual")
         XCTAssertNil(events[3].properties["text"])
-        client.disable()
+        client.shutdown()
     }
 
     func testLinkRequestUsesExistingInstallationAndCannotRepeat() throws {
@@ -102,7 +160,7 @@ final class AnalyticsClientTests: XCTestCase {
         let client = AnalyticsClient(defaults: defaults, send: { _ in false })
         let visitor = UUID()
         XCTAssertFalse(client.linkWebsiteVisitor(visitor))
-        client.enable(installClass: .unknown)
+        client.resume(installClass: .unknown)
         XCTAssertTrue(client.linkWebsiteVisitor(visitor))
         XCTAssertFalse(client.linkWebsiteVisitor(visitor))
         let data = try XCTUnwrap(defaults.data(forKey: "analytics.queue"))
@@ -118,17 +176,15 @@ final class AnalyticsClientTests: XCTestCase {
         XCTAssertEqual(properties["$anon_distinct_id"] as? String, visitor.uuidString.lowercased())
         XCTAssertEqual(properties["$geoip_disable"] as? Bool, true)
         XCTAssertNil(properties["text"])
-        client.disable()
+        client.shutdown()
     }
 
-    func testFailureEventsUseBoundedCodesAndRespectConsent() throws {
+    func testFailureEventsUseBoundedCodesByDefault() throws {
         let suite = "analytics-test-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let client = AnalyticsClient(defaults: defaults, send: { _ in false })
-        client.recordDictationFailure(trial: false, stage: .recognition, code: "private details")
-        XCTAssertEqual(client.pendingCount, 0)
-        client.enable(installClass: .unknown)
+        client.resume(installClass: .unknown)
         client.recordDictationFailure(trial: true, stage: .recognition, code: "http-503")
         client.recordDictationFailure(trial: false, stage: .recording, code: "private details")
         let data = try XCTUnwrap(defaults.data(forKey: "analytics.queue"))
@@ -139,19 +195,15 @@ final class AnalyticsClientTests: XCTestCase {
         XCTAssertEqual(events[1].properties["stage"], "recognition")
         XCTAssertEqual(events[2].properties["error_code"], "other")
         XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("private details"))
-        client.disable()
+        client.shutdown()
     }
 
-    func testSetupErrorUsesOnlyTypedCategoriesAndRequiresConsent() throws {
+    func testSetupErrorUsesOnlyTypedCategoriesByDefault() throws {
         let suite = "analytics-test-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let client = AnalyticsClient(defaults: defaults, send: { _ in false })
-        client.recordSetupError(stage: .provider, code: .offline)
-        client.recordSetupError(stage: .accessibility, code: .permissionNotGranted)
-        client.recordSetupError(stage: .accessibility, code: .tccResetRequested)
-        XCTAssertEqual(client.pendingCount, 0)
-        client.enable(installClass: .unknown)
+        client.resume(installClass: .unknown)
         client.recordSetupError(stage: .provider, code: .offline)
         client.recordSetupError(stage: .accessibility, code: .permissionNotGranted)
         client.recordSetupError(stage: .accessibility, code: .tccResetRequested)
@@ -170,7 +222,7 @@ final class AnalyticsClientTests: XCTestCase {
                 ["distinct_id", "schema_version", "source", "environment", "$geoip_disable", "stage", "error_code"]
             )
         }
-        client.disable()
+        client.shutdown()
     }
 
     func testUnsuccessfulDictationsNeverReportSuccessfulRecognition() throws {
@@ -178,13 +230,13 @@ final class AnalyticsClientTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let client = AnalyticsClient(defaults: defaults, send: { _ in false })
-        client.enable(installClass: .unknown)
+        client.resume(installClass: .unknown)
         client.recordUnsuccessfulDictation(trial: false, outcome: .empty)
         client.recordUnsuccessfulDictation(trial: true, outcome: .cancelled)
         let data = try XCTUnwrap(defaults.data(forKey: "analytics.queue"))
         let events = try JSONDecoder().decode([AnalyticsClient.Event].self, from: data)
         XCTAssertEqual(events[1].properties, ["context": "regular", "recognition": "empty", "delivery": "not_attempted"])
         XCTAssertEqual(events[2].properties, ["context": "trial", "recognition": "cancelled", "delivery": "not_attempted"])
-        client.disable()
+        client.shutdown()
     }
 }

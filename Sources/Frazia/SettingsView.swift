@@ -205,7 +205,6 @@ private struct GeneralTab: View {
     @State private var interfaceLanguage = InterfaceLanguage.current()
     @State private var initialLanguage = InterfaceLanguage.current()
     @State private var loginStatus = SMAppService.mainApp.status
-    @AppStorage("analytics.allowed") private var analyticsEnabled = false
 
     var body: some View {
         Form {
@@ -233,20 +232,13 @@ private struct GeneralTab: View {
                 }
             }
             Section(String(localized: "Analytics")) {
-                Toggle(String(localized: "Share usage analytics"), isOn: Binding(
-                    get: { state === AppState.shared && AnalyticsClient.shared.isAvailable && analyticsEnabled },
-                    set: { enabled in
-                        guard state === AppState.shared, AnalyticsClient.shared.isAvailable else { return }
-                        if enabled { AnalyticsClient.shared.enable(installClass: AnalyticsClient.storedInstallClass()) }
-                        else { AnalyticsClient.shared.disable(); (NSApp.delegate as? AppDelegate)?.cancelAnalyticsLink() }
-                    }
-                ))
-                .disabled(!AnalyticsClient.shared.isAvailable || state !== AppState.shared)
-                SettingCaption(String(localized: "Send limited usage events to PostHog to help improve Frazia. Audio and dictation text are not included."))
+                SettingCaption(AnalyticsClient.shared.isAvailable
+                    ? String(localized: "Frazia automatically sends limited usage statistics to PostHog. Audio and dictation text are not included.")
+                    : String(localized: "Usage analytics are disabled in this build."))
                 Button(String(localized: "Connect website visit…")) {
                     (NSApp.delegate as? AppDelegate)?.beginAnalyticsLink()
                 }
-                .disabled(!analyticsEnabled || !AnalyticsClient.shared.isAvailable || state !== AppState.shared)
+                .disabled(!AnalyticsClient.shared.isAvailable || state !== AppState.shared)
                 SettingCaption(String(localized: "Opens your browser to connect this installation with your website visit."))
             }
             Section(String(localized: "About")) {

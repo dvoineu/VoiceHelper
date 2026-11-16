@@ -1,7 +1,7 @@
 import Foundation
 
-/// A bounded, explicitly controlled PostHog queue. No SDK-owned queue is used:
-/// withdrawing consent cancels the active request and removes unsent events.
+/// A bounded PostHog queue, active by default in eligible production builds.
+/// Shutdown cancels delivery while preserving queued events for the next launch.
 @MainActor
 final class AnalyticsClient {
     #if DEBUG
@@ -32,7 +32,6 @@ final class AnalyticsClient {
 
     nonisolated private static let token = "phc_p7Qa9Q6PK4WoNhAgPx8S6gEJf655xJoMrV6VMpzjiEGc"
     nonisolated private static let endpoint = URL(string: "https://eu.i.posthog.com/i/v0/e/")!
-    private static let consentKey = "analytics.allowed"
     private static let idKey = "analytics.installationID"
     private static let queueKey = "analytics.queue"
     private static let observedKey = "analytics.firstObserved"
@@ -42,7 +41,7 @@ final class AnalyticsClient {
     private let available: Bool
     private let send: @Sendable (Event) async -> Bool
     private var worker: Task<Void, Never>?
-    private var generation = 0
+    private var stopped = false
     private var queue: [Event]
     private let maxQueueSize = 100
 
@@ -51,7 +50,7 @@ final class AnalyticsClient {
         self.defaults = defaults
         self.available = available
         self.send = send
-        if available, defaults.bool(forKey: Self.consentKey), let data = defaults.data(forKey: Self.queueKey) {
+        if available, let data = defaults.data(forKey: Self.queueKey) {
             queue = (try? JSONDecoder().decode([Event].self, from: data)) ?? []
         } else {
             queue = []
@@ -60,7 +59,7 @@ final class AnalyticsClient {
     }
 
     var isAvailable: Bool { available }
-    var isEnabled: Bool { available && defaults.bool(forKey: Self.consentKey) }
+    var isEnabled: Bool { available && !stopped }
     var pendingCount: Int { queue.count }
 
     /// Capture legacy evidence before onboarding can create the same keys in a
@@ -76,12 +75,6 @@ final class AnalyticsClient {
         defaults.string(forKey: installClassKey).flatMap(InstallClass.init(rawValue:)) ?? .unknown
     }
 
-    func enable(installClass: InstallClass) {
-        guard available else { return }
-        defaults.set(true, forKey: Self.consentKey)
-        resume(installClass: installClass)
-    }
-
     func resume(installClass: InstallClass) {
         guard isEnabled else { return }
         if !defaults.bool(forKey: Self.observedKey) {
@@ -91,18 +84,11 @@ final class AnalyticsClient {
         startWorker()
     }
 
-    func disable() {
+    func shutdown() {
         guard available else { return }
-        defaults.set(false, forKey: Self.consentKey)
-        generation += 1
+        stopped = true
         worker?.cancel()
         worker = nil
-        queue.removeAll()
-        defaults.removeObject(forKey: Self.queueKey)
-        defaults.removeObject(forKey: Self.idKey)
-        defaults.removeObject(forKey: Self.linkedKey)
-        // A later opt-in starts a new anonymous observation with a new ID.
-        defaults.removeObject(forKey: Self.observedKey)
     }
 
     func recordSetup(_ outcome: SetupOutcome) {
@@ -179,19 +165,18 @@ final class AnalyticsClient {
 
     private func startWorker() {
         guard isEnabled, worker == nil, !queue.isEmpty else { return }
-        let currentGeneration = generation
         worker = Task { [weak self] in
             guard let self else { return }
-            while !Task.isCancelled, self.isEnabled, currentGeneration == self.generation, let event = self.queue.first {
+            while !Task.isCancelled, self.isEnabled, let event = self.queue.first {
                 let delivered = await self.send(event)
-                guard !Task.isCancelled, self.isEnabled, currentGeneration == self.generation else { return }
+                guard !Task.isCancelled, self.isEnabled else { return }
                 if delivered {
                     if self.queue.first?.uuid == event.uuid { self.queue.removeFirst(); self.persist() }
                 } else {
                     do { try await Task.sleep(nanoseconds: 30_000_000_000) } catch { return }
                 }
             }
-            if currentGeneration == self.generation { self.worker = nil }
+            self.worker = nil
         }
     }
 

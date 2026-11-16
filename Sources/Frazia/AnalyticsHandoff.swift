@@ -17,15 +17,15 @@ final class AnalyticsHandoff {
         self.newState = newState
     }
 
-    func begin(consented: Bool) -> UUID? {
-        guard consented else { return nil }
+    func begin(analyticsAvailable: Bool) -> UUID? {
+        guard analyticsAvailable else { return nil }
         let state = newState()
         pending = (state, now().addingTimeInterval(600))
         return state
     }
 
-    func consume(_ url: URL, consented: Bool) -> UUID? {
-        guard consented else { pending = nil; return nil }
+    func consume(_ url: URL, analyticsAvailable: Bool) -> UUID? {
+        guard analyticsAvailable else { pending = nil; return nil }
         guard let pending, now() < pending.expires,
               let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
               components.scheme == scheme, components.host == "analytics-link",
