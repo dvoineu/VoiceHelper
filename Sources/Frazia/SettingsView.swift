@@ -7,7 +7,14 @@ import SwiftUI
 /// top of every section, one-line explanations under each setting.
 struct SettingsView: View {
     @ObservedObject var state: AppState
+    @ObservedObject var updates: UpdateController
     @StateObject private var permissions = PermissionMonitor()
+
+    @MainActor
+    init(state: AppState, updates: UpdateController? = nil) {
+        self.state = state
+        self.updates = updates ?? UpdateController(state: state, startSparkle: false)
+    }
 
     var body: some View {
         NavigationSplitView {
@@ -41,7 +48,7 @@ struct SettingsView: View {
 
     @ViewBuilder private var detail: some View {
         switch state.settingsTab {
-        case .general: GeneralTab(state: state, permissions: permissions)
+        case .general: GeneralTab(state: state, updates: updates, permissions: permissions)
         case .microphone: MicrophoneTab(state: state)
         case .recognition: RecognitionTab(state: state)
         case .insertion: InsertionTab(state: state)
@@ -201,6 +208,7 @@ private struct PermissionBanner: View {
 
 private struct GeneralTab: View {
     @ObservedObject var state: AppState
+    @ObservedObject var updates: UpdateController
     @ObservedObject var permissions: PermissionMonitor
     @State private var interfaceLanguage = InterfaceLanguage.current()
     @State private var initialLanguage = InterfaceLanguage.current()
@@ -241,23 +249,42 @@ private struct GeneralTab: View {
                 .disabled(!AnalyticsClient.shared.isAvailable || state !== AppState.shared)
                 SettingCaption(String(localized: "Opens your browser to connect this installation with your website visit."))
             }
+            Section(String(localized: "Updates")) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Frazia \(versionString)")
+                        if updates.isInstallDeferredForDictation {
+                            SettingCaption(String(localized: "Update will finish installing after dictation ends"))
+                        } else if let version = updates.availableUpdateVersion {
+                            SettingCaption(String(localized: "Update \(version) is available"))
+                        } else if let reason = updates.eligibility.disabledReason {
+                            SettingCaption(reason)
+                        }
+                    }
+                    Spacer()
+                    Button(String(localized: "Check for Updates…")) {
+                        updates.checkForUpdates()
+                    }
+                    .disabled(!updates.eligibility.isEnabled || !updates.canCheckForUpdates || state.phase != .idle)
+                }
+                Toggle(String(localized: "Check for updates automatically"), isOn: $updates.automaticallyChecksForUpdates)
+                    .disabled(!updates.eligibility.isEnabled)
+                Picker(String(localized: "Update channel"), selection: $updates.channel) {
+                    ForEach(UpdateChannel.allCases) { channel in
+                        Text(channel.title).tag(channel)
+                    }
+                }
+                .disabled(!updates.eligibility.isEnabled)
+                if let error = updates.lastUpdateError {
+                    InlineNotice(tone: .attention, text: error)
+                }
+                SettingCaption(String(localized: "Frazia checks dvoineu.github.io over HTTPS for signed release metadata. Audio, dictation text, and device details are not sent."))
+            }
             Section(String(localized: "About")) {
                 Button(String(localized: "Set Up Frazia Again…")) {
                     (NSApp.delegate as? AppDelegate)?.showOnboardingWindow(restart: true)
                 }
                 .disabled(state.phase != .idle)
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Frazia \(versionString)")
-                        if FeatureFlags.updates {
-                            SettingCaption(String(localized: "Automatic update checks enabled"))
-                        }
-                    }
-                    Spacer()
-                    if FeatureFlags.updates {
-                        Button(String(localized: "Check for Updates")) {}
-                    }
-                }
                 if FeatureFlags.supportReport {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {

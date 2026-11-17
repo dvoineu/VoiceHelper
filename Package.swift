@@ -44,6 +44,9 @@ let package = Package(
     name: "Frazia",
     defaultLocalization: "en",
     platforms: [.macOS(.v13)],
+    dependencies: [
+        .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.9.6"),
+    ],
     targets: [
         .target(
             name: "CWhisper",
@@ -56,7 +59,10 @@ let package = Package(
         ),
         .executableTarget(
             name: "Frazia",
-            dependencies: ["CWhisper"],
+            dependencies: [
+                "CWhisper",
+                .product(name: "Sparkle", package: "Sparkle"),
+            ],
             path: "Sources/Frazia",
             resources: [
                 .copy("Resources/SpeechDetection"),
@@ -66,6 +72,9 @@ let package = Package(
             swiftSettings: [
                 // whisper.h includes <ggml.h>, which lives in the vendored tree.
                 .unsafeFlags(["-Xcc", "-I\(ggmlIncludeDir)"]),
+            ],
+            linkerSettings: [
+                .unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"]),
             ]
         ),
         .testTarget(name: "FraziaTests", dependencies: ["Frazia"]),

@@ -18,7 +18,11 @@ for local recognition. User data and downloaded models are kept outside the app;
 replacing the app is not a data reset. Use History to manage saved dictations.
 
 If a new version has a problem, quit it and restore your previous trusted copy
-of Frazia.app. This package does not install an automatic updater.
+of Frazia.app by replacing Frazia.app in Applications. Signed updates are built
+in via Sparkle (Settings > General > Updates): Frazia checks dvoineu.github.io
+over HTTPS for Ed25519-signed release metadata, verifies the Developer ID
+signature before replacing Frazia.app in place, and lets you choose Stable or
+Beta updates or disable automatic checks.
 
 Русский
 
@@ -40,4 +44,9 @@ Frazia заново…». Замена официального выпуска �
 После загрузки модели локальная диктовка работает без интернета и оплаты.
 Облачные сервисы необязательны; они используют ваш API-ключ и могут взимать плату.
 Замена приложения сохраняет пользовательские данные и модели. Историей диктовок
-можно управлять в приложении. Автоматическое обновление в пакет не включено.
+можно управлять в приложении. Встроенная проверка обновлений (Настройки >
+Основное > Обновления) работает через Sparkle: Frazia запрашивает подписанные
+Ed25519 метаданные на dvoineu.github.io по HTTPS, проверяет подпись
+Developer ID перед заменой Frazia.app на месте и позволяет выбрать канал
+(Стабильный или Бета) либо отключить автопроверку. При откате закройте Frazia
+и замените Frazia.app в «Программах» предыдущей проверенной сборкой.

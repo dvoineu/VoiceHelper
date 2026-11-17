@@ -28,8 +28,18 @@ if [[ -z "$SIGN_ID" ]]; then
 fi
 SIGN_ID="${SIGN_ID:--}"
 print "    signing with: $SIGN_ID"
+SPARKLE="$APP/Contents/Frameworks/Sparkle.framework"
+if [[ -d "$SPARKLE/Versions/B/Updater.app" ]]; then
+  codesign --force --sign "$SIGN_ID" "$SPARKLE/Versions/B/Updater.app"
+fi
+if [[ -f "$SPARKLE/Versions/B/Autoupdate" ]]; then
+  codesign --force --sign "$SIGN_ID" "$SPARKLE/Versions/B/Autoupdate"
+fi
+if [[ -d "$SPARKLE" ]]; then
+  codesign --force --sign "$SIGN_ID" "$SPARKLE"
+fi
 codesign --force --sign "$SIGN_ID" "$APP"
-codesign --verify --strict --verbose=2 "$APP"
+codesign --verify --strict --deep --verbose=2 "$APP"
 if [[ "$SIGN_ID" == "-" ]]; then
   print 'Note: ad-hoc signing; macOS may request permissions again after a rebuild.'
 fi

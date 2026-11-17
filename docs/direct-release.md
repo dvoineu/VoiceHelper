@@ -141,9 +141,54 @@ workspace сохранён, но после изменения файла/неп
 - Подтвердить privacy/data-retention работу #4 и аппаратную матрицу #18;
   воспроизводимость/CI относится к #6. Открытые зависимости не считать выполненными.
 
-Возврат: завершить app и заменить его предыдущим проверенным пакетом, сохранив
-Bundle ID. Данные находятся вне app; будущие необратимые миграции потребуют
-отдельного плана. Автообновление относится к #16 и сейчас не добавлено.
+Возврат: завершить app и заменить его предыдущим проверенным пакетом в
+`/Applications`, сохранив Bundle ID и не удаляя его заранее в Корзину. Данные
+находятся вне app; будущие изменения форматов/миграций пользовательских данных
+должны сохранять обратимость для безопасного отката.
+
+## Автообновление через Sparkle 2 (Issue #16)
+
+- **Модель доверия и совместимости:** обновления доставляются в виде ZIP с
+  прикреплённым notarization ticket по HTTPS (фид `SUFeedURL` =
+  `https://dvoineu.github.io/Frazia/appcast.xml`, архивы на GitHub Releases).
+  Sparkle 2 при наличии `SUPublicEDKey` проверяет EdDSA вместо обязательной
+  проверки Apple Code Signature (режим `OR`), поэтому перед заменой бандла на
+  месте (`replaceItemAtURL`) встроенный шлюз `SignatureVerifyingUserDriver` /
+  `BundleCodeSignatureValidator` дополнительно выполняет fail-closed проверку
+  распакованного `.app` через `SecStaticCodeCheckValidityWithErrors` по
+  Designated Requirement работающего приложения (`identifier "dev.voicehelper.VoiceHelper"`,
+  `Developer ID Application`, Team ID `5W9K96U25G`, наличие `Sparkle.framework`),
+  чтобы невалидный или ad-hoc пакет не сломал запись `csreq` в TCC. Фид задаёт
+  `sparkle:minimumSystemVersion` (`13.0`), `sparkle:hardwareRequirements`
+  (`arm64`) и монотонный `CFBundleVersion` для защиты от несовместимой ОС,
+  архитектуры и случайного downgrade. Отложенная установка при выходе
+  (`willInstallUpdateOnQuit` / `SUAllowsAutomaticUpdates`) отключена.
+- **Упаковка без sandbox:** в `Contents/Frameworks/Sparkle.framework` удаляются
+  неиспользуемые `XPCServices` (включая symlink на верхнем уровне). Скрипты
+  подписывают вложенные `Updater.app`, `Autoupdate` и `Sparkle.framework`
+  изнутри наружу с hardened runtime и secure timestamp (без `codesign --deep`).
+- **Ключ Ed25519 в Keychain:** закрытый ключ хранится в локальном macOS
+  Keychain под аккаунтом `dev.voicehelper.VoiceHelper` (`generate_keys --account
+  dev.voicehelper.VoiceHelper`). Не экспортируйте и не коммитьте закрытый ключ.
+  Во время `check`/`prepare`/`release`/`resume` `Scripts/release.py` проверяет
+  совпадение открытого ключа из Keychain с `SUPublicEDKey`, подписывает итоговый
+  `.zip` и записывает `sparkle.ed_signature` и `length` в `release.json`.
+- **Генерация `site/appcast.xml`:** после проверки финальной папки релиза:
+
+```sh
+python3 Scripts/release.py appcast \
+  --release-dir build/releases/Frazia-<version>-<build>-arm64 \
+  --notes docs/releases/v<version>-build.<build>.md \
+  --channel stable
+```
+
+  Для предрелизного канала передайте `--channel beta` (`<sparkle:channel>beta</sparkle:channel>`).
+  Команда сохраняет актуальный элемент каждого канала (`stable` / `beta`) и
+  архитектуры; для отката фида повторно сгенерируйте `site/appcast.xml` из
+  предыдущей проверенной папки релиза и откатите PR.
+- **Поведение приложения:** `SUSendProfileInfo = false`, проверка по расписанию
+  (`86400` с) отключается в `dev`-сборках и при запуске вне `/Applications`, а
+  перезапуск для установки откладывается, пока активна диктовка.
 
 ## Локальные проверки разработки
 

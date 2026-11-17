@@ -1,10 +1,14 @@
 """Disposable external-tool fixtures for release_test.py. Never invokes Apple services."""
+import base64
 import json
 import os
 from pathlib import Path
 import shutil
 import sys
 import zipfile
+
+FIXTURE_SPARKLE_PUB = base64.b64encode(b"S" * 32).decode()
+FIXTURE_SPARKLE_SIG = base64.b64encode(b"E" * 64).decode()
 
 name, args = sys.argv[1], sys.argv[2:]
 with open(os.environ["VH_RELEASE_CALLS"], "a") as log:
@@ -21,7 +25,7 @@ elif name == "codesign":
     if scenario == "sign" and "--sign" in args:
         sys.exit(1)
     if "--sign" in args and Path(args[-1]).is_dir():
-        marker = Path(args[-1]) / "Contents/.fixture-no-timestamp"
+        marker = Path(args[-1]) / ".fixture-no-timestamp"
         if "--timestamp=none" in args:
             marker.write_text("1")
         elif marker.exists():
@@ -33,11 +37,25 @@ elif name == "codesign":
         if scenario == "extra-entitlements":
             print('[Key] com.apple.security.get-task-allow\n[Value]\n[Bool] true')
     elif "-d" in args:
-        no_timestamp = scenario == "no-timestamp" or (Path(args[-1]) / "Contents/.fixture-no-timestamp").exists()
+        no_timestamp = scenario == "no-timestamp" or (Path(args[-1]) / ".fixture-no-timestamp").exists()
         lines = ["Authority=Developer ID Application: Fixture (TESTTEAM)", "flags=0x10000(runtime)"]
         if not no_timestamp:
             lines.append("Timestamp=fixture")
         print("\n".join(lines))
+elif name == "generate_keys":
+    if scenario == "sparkle-keychain-fail":
+        sys.exit(1)
+    if scenario == "sparkle-key-mismatch":
+        print(base64.b64encode(b"M" * 32).decode())
+    else:
+        print(FIXTURE_SPARKLE_PUB)
+elif name == "sign_update":
+    if "--verify" in args:
+        sys.exit(0 if args[-1] == FIXTURE_SPARKLE_SIG else 1)
+    if scenario == "sparkle-sign-fail":
+        sys.exit(1)
+    zip_path = Path(args[-1])
+    print(f'sparkle:edSignature="{FIXTURE_SPARKLE_SIG}" length="{zip_path.stat().st_size}"')
 elif name == "lipo":
     import platform
     print(platform.machine())

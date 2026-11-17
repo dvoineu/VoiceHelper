@@ -31,10 +31,15 @@ enum AppIdentity {
     static func allowsProductionAnalytics(
         bundleID: String? = currentBundleID,
         signature: Permissions.SignatureKind = Permissions.currentSignatureKind(),
-        arguments: [String] = CommandLine.arguments
+        arguments: [String] = CommandLine.arguments,
+        feedURL: String? = Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") as? String
     ) -> Bool {
-        let diagnosticFlags = ["--transcribe-test", "--insert-test", "--record-test", "--list-audio-inputs", "--onboarding", "--settings"]
-        return isProduction(bundleID: bundleID) && signature.isDeveloperID &&
+        let diagnosticFlags = [
+            "--transcribe-test", "--insert-test", "--record-test", "--list-audio-inputs",
+            "--onboarding", "--settings", "--sparkle-verify-feed", "--sparkle-e2e-report",
+        ]
+        let allowedFeed = feedURL == nil || feedURL?.hasPrefix("https://dvoineu.github.io/") == true
+        return isProduction(bundleID: bundleID) && signature.isDeveloperID && allowedFeed &&
             !arguments.contains(where: { diagnosticFlags.contains($0) })
     }
 }
