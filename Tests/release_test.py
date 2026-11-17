@@ -1,4 +1,5 @@
 """Integration tests of actual release scripts, with Apple/build tools replaced by fixtures."""
+import base64
 import json
 import hashlib
 import os
@@ -8,10 +9,13 @@ import shlex
 import shutil
 import subprocess
 import unittest
+import xml.etree.ElementTree as ET
 
 import packaging_test
 
 ROOT = packaging_test.ROOT
+FIXTURE_SPARKLE_PUB = base64.b64encode(b"S" * 32).decode()
+FIXTURE_SPARKLE_SIG = base64.b64encode(b"E" * 64).decode()
 
 
 class ReleaseTests(unittest.TestCase):
@@ -22,11 +26,16 @@ class ReleaseTests(unittest.TestCase):
         packaging_test.PackagingTests.setUp(self)
         for name in ["Scripts/release.py", "Resources/Release.entitlements", "Resources/INSTALL.txt"]:
             shutil.copy2(ROOT / name, self.root / name)
+        info_path = self.root / "Resources/Info.plist"
+        info = plistlib.loads(info_path.read_bytes())
+        info["SUPublicEDKey"] = FIXTURE_SPARKLE_PUB
+        info_path.write_bytes(plistlib.dumps(info))
         fixture = ROOT / "Tests/release_fixture_tool.py"
         self.env.update(VOICEHELPER_SIGN_ID="Developer ID Application: Fixture (TESTTEAM)",
+                        VOICEHELPER_SPARKLE_BIN=str(self.root / "bin"),
                         VH_RELEASE_CALLS=str(self.root / "release-calls"),
                         VH_REAL_XCRUN=shutil.which("xcrun"))
-        for tool in ["security", "codesign", "xcrun", "lipo", "ditto", "hdiutil", "spctl"]:
+        for tool in ["security", "codesign", "xcrun", "lipo", "ditto", "hdiutil", "spctl", "generate_keys", "sign_update"]:
             self.command(tool, f'exec {shlex.quote(os.sys.executable)} {shlex.quote(str(fixture))} {tool} "$@"')
 
     def release(self, *args):
@@ -114,6 +123,13 @@ class ReleaseTests(unittest.TestCase):
         manifest = json.loads((output / "release.json").read_text())
         self.assertTrue(manifest["ready"])
         self.assertEqual(manifest["build"], "3")
+        zip_file = next(output.glob("*.zip"))
+        self.assertEqual(manifest["sparkle"], {"ed_signature": FIXTURE_SPARKLE_SIG, "length": zip_file.stat().st_size})
+        sign_calls = [x for x in self.calls() if x[0] == "codesign" and "--sign" in x]
+        self.assertTrue(all("--deep" not in x for x in sign_calls))
+        sparkle_idx = next(i for i, x in enumerate(sign_calls) if x[-1].endswith("Sparkle.framework"))
+        app_idx = next(i for i, x in enumerate(sign_calls) if x[-1].endswith("Frazia.app"))
+        self.assertLess(sparkle_idx, app_idx)
         self.assertEqual(len(list(output.glob("*.dmg"))), 1)
         self.assertEqual(len(list(output.glob("*.zip"))), 1)
         self.assertEqual(len((output / "SHA256SUMS").read_text().splitlines()), 2)
@@ -177,6 +193,68 @@ class ReleaseTests(unittest.TestCase):
         result = self.release("prepare", "--version", "1.1", "--build-number", "3")
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(self.final_dirs(), [])
+
+    def test_missing_or_mismatched_sparkle_key_stops_before_build(self):
+        for scenario in ["sparkle-keychain-fail", "sparkle-key-mismatch"]:
+            with self.subTest(scenario=scenario):
+                self.env["VH_RELEASE_FAILURE"] = scenario
+                result = self.release("prepare", "--version", "1.1", "--build-number", "3")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(self.final_dirs(), [])
+                self.assertFalse((self.root / "build/releases").exists() and list((self.root / "build/releases").glob(".work-*")))
+
+    def test_appcast_generation_channels_https_and_rollback(self):
+        sparkle_ns = "{http://www.andymatuschak.org/xml-namespaces/sparkle}"
+        out = self.root / "site/appcast.xml"
+        notes = self.root / "notes.md"
+        notes.write_text("# Release 1.1 (10)\n\n- Improved updates\n")
+
+        z10 = self.root / "Frazia-1.1-10-arm64.zip"
+        z10.write_bytes(b"zip-10")
+        z11 = self.root / "Frazia-1.2-11-arm64.zip"
+        z11.write_bytes(b"zip-11-beta")
+        z9 = self.root / "Frazia-1.1-9-arm64.zip"
+        z9.write_bytes(b"zip-9-rollback")
+
+        insecure = self.release(
+            "appcast", "--zip", str(z10), "--version", "1.1", "--build-number", "10",
+            "--arch", "arm64", "--download-prefix", "http://insecure.example.com", "--output", str(out)
+        )
+        self.assertNotEqual(insecure.returncode, 0)
+        self.assertFalse(out.exists())
+
+        res10 = self.release(
+            "appcast", "--zip", str(z10), "--version", "1.1", "--build-number", "10",
+            "--arch", "arm64", "--channel", "stable", "--notes", str(notes), "--output", str(out)
+        )
+        self.assertEqual(res10.returncode, 0, res10.stderr)
+
+        res11 = self.release(
+            "appcast", "--zip", str(z11), "--version", "1.2", "--build-number", "11",
+            "--arch", "arm64", "--channel", "beta", "--output", str(out)
+        )
+        self.assertEqual(res11.returncode, 0, res11.stderr)
+
+        tree = ET.parse(out)
+        items = tree.getroot().findall("channel/item")
+        self.assertEqual(len(items), 2)
+        self.assertEqual(items[0].findtext(sparkle_ns + "version"), "11")
+        self.assertEqual(items[0].findtext(sparkle_ns + "channel"), "beta")
+        self.assertEqual(items[1].findtext(sparkle_ns + "version"), "10")
+        self.assertIsNone(items[1].find(sparkle_ns + "channel"))
+        self.assertIn("<ul><li>Improved updates</li></ul>", items[1].findtext("description"))
+
+        # Rolling back the stable channel replaces build 10 with build 9 while preserving beta.
+        res9 = self.release(
+            "appcast", "--zip", str(z9), "--version", "1.1", "--build-number", "9",
+            "--arch", "arm64", "--channel", "stable", "--output", str(out)
+        )
+        self.assertEqual(res9.returncode, 0, res9.stderr)
+        items = ET.parse(out).getroot().findall("channel/item")
+        stable = [item for item in items if item.find(sparkle_ns + "channel") is None]
+        beta = [item for item in items if item.findtext(sparkle_ns + "channel") == "beta"]
+        self.assertEqual([i.findtext(sparkle_ns + "version") for i in stable], ["9"])
+        self.assertEqual([i.findtext(sparkle_ns + "version") for i in beta], ["11"])
 
 
 if __name__ == "__main__":

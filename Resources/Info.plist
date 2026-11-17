@@ -49,6 +49,18 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>SUFeedURL</key>
+	<string>https://dvoineu.github.io/Frazia/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>/YGn7rCgHJeQ5C6np+wo20Pmz6Nyp2NU20oPHZ2N1n8=</string>
+	<key>SUEnableAutomaticChecks</key>
+	<true/>
+	<key>SUAllowsAutomaticUpdates</key>
+	<false/>
+	<key>SUSendProfileInfo</key>
+	<false/>
+	<key>SUScheduledCheckInterval</key>
+	<integer>86400</integer>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 </dict>

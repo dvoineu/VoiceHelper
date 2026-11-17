@@ -23,6 +23,26 @@ class PackagingTests(unittest.TestCase):
         for catalog in (ROOT / "Sources/Frazia/Resources").glob("*.xcstrings"):
             shutil.copy2(catalog, self.root / "Sources/Frazia/Resources" / catalog.name)
         (self.root / "fake-bin/Frazia").write_text("new fixture")
+        fw = self.root / "fake-bin/Sparkle.framework"
+        (fw / "Versions/B/Updater.app/Contents/MacOS").mkdir(parents=True, exist_ok=True)
+        (fw / "Versions/B/Updater.app/Contents/Info.plist").write_bytes(plistlib.dumps({
+            "CFBundleIdentifier": "org.sparkle-project.Sparkle.Updater",
+            "CFBundleExecutable": "Updater",
+        }))
+        (fw / "Versions/B/Updater.app/Contents/MacOS/Updater").write_bytes(b"\xfe\xed\xfa\xcfupdater")
+        (fw / "Versions/B/XPCServices/Installer.xpc/Contents/MacOS").mkdir(parents=True, exist_ok=True)
+        (fw / "Versions/B/XPCServices/Installer.xpc/Contents/MacOS/Installer").write_bytes(b"\xfe\xed\xfa\xcfinstaller")
+        (fw / "Versions/B/Autoupdate").write_bytes(b"\xfe\xed\xfa\xcfautoupdate")
+        (fw / "Versions/B/Sparkle").write_bytes(b"\xfe\xed\xfa\xcfsparkle")
+        (fw / "Versions/B/Resources").mkdir(parents=True, exist_ok=True)
+        (fw / "Versions/B/Resources/Info.plist").write_bytes(plistlib.dumps({
+            "CFBundleIdentifier": "org.sparkle-project.Sparkle",
+            "CFBundleExecutable": "Sparkle",
+        }))
+        (fw / "Versions/Current").symlink_to("B")
+        for entry in ("Sparkle", "Autoupdate", "Updater.app", "XPCServices", "Resources"):
+            (fw / entry).symlink_to(f"Versions/Current/{entry}")
+        (self.root / "fake-bin/Sparkle-LICENSE.txt").write_text("MIT Sparkle fixture license\n")
         self.command("cmake", "exit 0")
         revision = (ROOT / "whisper-revision.txt").read_text().strip()
         (self.root / "Vendor/whisper.cpp/LICENSE").write_text("MIT fixture license\n")
@@ -100,12 +120,27 @@ class PackagingTests(unittest.TestCase):
         self.assertEqual(info["CFBundleName"], "Frazia Dev")
         self.assertEqual(info["CFBundleExecutable"], "Frazia")
         self.assertEqual(info["CFBundleURLTypes"][0]["CFBundleURLSchemes"], ["frazia-dev"])
+        self.assertIs(info["SUEnableAutomaticChecks"], False)
         self.assertEqual((app / "Contents/MacOS" / info["CFBundleExecutable"]).read_text(), "new fixture")
+        sparkle = app / "Contents/Frameworks/Sparkle.framework"
+        self.assertTrue((sparkle / "Versions/B/Sparkle").is_file())
+        self.assertTrue((sparkle / "Sparkle").is_symlink())
+        self.assertFalse((sparkle / "XPCServices").exists())
+        self.assertFalse((sparkle / "XPCServices").is_symlink())
+        self.assertFalse((sparkle / "Versions/B/XPCServices").exists())
         self.assertTrue((app / "Contents/Resources/AppIcon.icns").exists())
         self.assertEqual((app / "Contents/Resources/SpeechDetection/silero-v6.2.0.bin").read_bytes(),
                          (ROOT / "Sources/Frazia/Resources/SpeechDetection/silero-v6.2.0.bin").read_bytes())
         self.assertTrue((app / "Contents/Resources/SpeechDetection/LICENSE").exists())
         self.assertEqual((app / "Contents/Resources/ThirdPartyNotices/whisper.cpp-LICENSE.txt").read_text(), "MIT fixture license\n")
+        self.assertEqual((app / "Contents/Resources/ThirdPartyNotices/Sparkle-LICENSE.txt").read_text(), "MIT Sparkle fixture license\n")
+        sign_lines = [line for line in (self.root / "calls").read_text().splitlines() if "--sign" in line]
+        self.assertEqual(len(sign_lines), 4)
+        self.assertTrue(all("--deep" not in line for line in sign_lines))
+        self.assertIn("Updater.app", sign_lines[0])
+        self.assertIn("Autoupdate", sign_lines[1])
+        self.assertTrue(sign_lines[2].endswith("Sparkle.framework"))
+        self.assertTrue(sign_lines[3].endswith("Frazia Dev.app"))
         self.assertTrue((app / "Contents/Resources/en.lproj/Localizable.strings").exists())
         self.assertTrue((app / "Contents/Resources/ru.lproj/Localizable.strings").exists())
         self.assertTrue((app / "Contents/Resources/ru.lproj/Localizable.stringsdict").exists())
@@ -130,6 +165,14 @@ class PackagingTests(unittest.TestCase):
         result = self.run_build()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("revision mismatch", result.stderr)
+        self.assertEqual((old / "original").read_text(), "previous fixture")
+
+    def test_missing_sparkle_framework_preserves_existing_app(self):
+        old = self.previous_app()
+        shutil.rmtree(self.root / "fake-bin/Sparkle.framework")
+        result = self.run_build()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Sparkle.framework", result.stderr)
         self.assertEqual((old / "original").read_text(), "previous fixture")
 
 

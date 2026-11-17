@@ -11,6 +11,10 @@ else
 fi
 APP_OUTPUT="${VOICEHELPER_APP_OUTPUT:-$DEFAULT_APP_OUTPUT}"
 if [[ "$SIGNING_MODE" == release ]]; then
+  if [[ -n "${VOICEHELPER_SPARKLE_PUBLIC_KEY:-}" || -n "${VOICEHELPER_SPARKLE_FEED_URL:-}" ]]; then
+    print -u2 'Release builds refuse Sparkle public key or feed URL overrides.'
+    exit 1
+  fi
   python3 Scripts/release.py check-signing
   if [[ -z "${VOICEHELPER_APP_OUTPUT:-}" || -z "${VOICEHELPER_VERSION:-}" || -z "${VOICEHELPER_BUILD_NUMBER:-}" || -e "$APP_OUTPUT" ]]; then
     print -u2 'Release needs a new isolated output path, version and build number; use Scripts/release.py.'
@@ -83,8 +87,47 @@ mkdir -p build
 STAGE=$(mktemp -d "$PWD/build/.stage.XXXXXX")
 trap 'rm -rf "$STAGE"' EXIT
 APP="$STAGE/${APP_OUTPUT:t}"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Frameworks" "$APP/Contents/Resources"
 cp "$BIN_DIR/Frazia" "$APP/Contents/MacOS/Frazia"
+
+SCRATCH_ROOT="${VOICEHELPER_SWIFT_SCRATCH:-$PWD/.build}"
+SPARKLE_FRAMEWORK=''
+if [[ -d "$BIN_DIR/Sparkle.framework" ]]; then
+  SPARKLE_FRAMEWORK="$BIN_DIR/Sparkle.framework"
+else
+  for candidate in "$SCRATCH_ROOT"/artifacts/*/Sparkle/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework(N) \
+                   "$PWD"/.build/artifacts/*/Sparkle/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework(N); do
+    if [[ -d "$candidate" ]]; then
+      SPARKLE_FRAMEWORK="$candidate"
+      break
+    fi
+  done
+fi
+if [[ -z "$SPARKLE_FRAMEWORK" || ! -d "$SPARKLE_FRAMEWORK" ]]; then
+  print -u2 'Missing Sparkle.framework; run swift package resolve or build first.'
+  exit 1
+fi
+ditto "$SPARKLE_FRAMEWORK" "$APP/Contents/Frameworks/Sparkle.framework"
+rm -rf "$APP/Contents/Frameworks/Sparkle.framework/XPCServices" \
+       "$APP/Contents/Frameworks/Sparkle.framework/Versions/B/XPCServices"
+
+SPARKLE_LICENSE=''
+if [[ -f "$BIN_DIR/Sparkle-LICENSE.txt" ]]; then
+  SPARKLE_LICENSE="$BIN_DIR/Sparkle-LICENSE.txt"
+else
+  for candidate in "$SCRATCH_ROOT"/artifacts/*/Sparkle/LICENSE(N) \
+                   "$PWD"/.build/artifacts/*/Sparkle/LICENSE(N); do
+    if [[ -f "$candidate" ]]; then
+      SPARKLE_LICENSE="$candidate"
+      break
+    fi
+  done
+fi
+if [[ -z "$SPARKLE_LICENSE" || ! -f "$SPARKLE_LICENSE" ]]; then
+  print -u2 'Missing Sparkle LICENSE file.'
+  exit 1
+fi
+
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 if [[ "$SIGNING_MODE" == dev ]]; then
   plutil -replace CFBundleIdentifier -string 'dev.voicehelper.VoiceHelper.dev' "$APP/Contents/Info.plist"
@@ -92,6 +135,14 @@ if [[ "$SIGNING_MODE" == dev ]]; then
   plutil -replace CFBundleName -string 'Frazia Dev' "$APP/Contents/Info.plist"
   plutil -replace CFBundleURLTypes.0.CFBundleURLName -string 'dev.voicehelper.frazia.dev.analytics' "$APP/Contents/Info.plist"
   plutil -replace CFBundleURLTypes.0.CFBundleURLSchemes -json '["frazia-dev"]' "$APP/Contents/Info.plist"
+  plutil -replace SUEnableAutomaticChecks -bool false "$APP/Contents/Info.plist"
+elif [[ "$SIGNING_MODE" == local-release ]]; then
+  if [[ -n "${VOICEHELPER_SPARKLE_PUBLIC_KEY:-}" ]]; then
+    plutil -replace SUPublicEDKey -string "$VOICEHELPER_SPARKLE_PUBLIC_KEY" "$APP/Contents/Info.plist"
+  fi
+  if [[ -n "${VOICEHELPER_SPARKLE_FEED_URL:-}" ]]; then
+    plutil -replace SUFeedURL -string "$VOICEHELPER_SPARKLE_FEED_URL" "$APP/Contents/Info.plist"
+  fi
 fi
 if [[ -n "${VOICEHELPER_VERSION:-}" ]]; then
   plutil -replace CFBundleShortVersionString -string "$VOICEHELPER_VERSION" "$APP/Contents/Info.plist"
@@ -113,6 +164,7 @@ fi
 cp -R Sources/Frazia/Resources/SpeechDetection "$APP/Contents/Resources/SpeechDetection"
 mkdir -p "$APP/Contents/Resources/ThirdPartyNotices"
 cp Vendor/whisper.cpp/LICENSE "$APP/Contents/Resources/ThirdPartyNotices/whisper.cpp-LICENSE.txt"
+cp "$SPARKLE_LICENSE" "$APP/Contents/Resources/ThirdPartyNotices/Sparkle-LICENSE.txt"
 for catalog in Sources/Frazia/Resources/*.xcstrings; do
   xcrun xcstringstool compile "$catalog" --output-directory "$APP/Contents/Resources"
 done

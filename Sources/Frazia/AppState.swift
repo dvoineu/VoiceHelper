@@ -5,7 +5,7 @@ import ServiceManagement
 enum FeatureFlags {
     static var appProfiles = false
     static var dictionary = false
-    static var updates = false
+    static var updates = true
     static var supportReport = false
 }
 

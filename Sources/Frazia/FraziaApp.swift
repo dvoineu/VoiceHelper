@@ -46,10 +46,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private let setupEnvironment: SetupEnvironment
     private let onboarding: OnboardingState
     private let analyticsHandoff = AnalyticsHandoff()
+    let updates: UpdateController
 
-    init(state: AppState? = nil, setupEnvironment: SetupEnvironment? = nil, onboarding: OnboardingState? = nil) {
+    init(state: AppState? = nil, setupEnvironment: SetupEnvironment? = nil, onboarding: OnboardingState? = nil, updates: UpdateController? = nil) {
         let resolvedState = state ?? AppState.shared
         self.state = resolvedState
+        self.updates = updates ?? UpdateController(state: resolvedState)
         self.onboarding = onboarding ?? OnboardingState(onOutcome: { outcome in
             guard resolvedState === AppState.shared else { return }
             AnalyticsClient.shared.recordSetup(outcome == .completed ? .completed : .skipped)
@@ -77,6 +79,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         }
     }
     private var statusObservation: AnyCancellable?
+    private var updatesObservation: AnyCancellable?
 
     private func installStatusItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -91,6 +94,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         statusObservation = state.objectWillChange
             .receive(on: DispatchQueue.main)
             .sink { [weak self] in self?.updateStatusItem() }
+        updatesObservation = updates.objectWillChange
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] in self?.updateStatusItem() }
     }
 
     func statusItemAppearance() -> (symbol: String, label: String) {
@@ -98,6 +104,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         case .idle:
             if let problem = setupProblem {
                 return ("waveform.badge.exclamationmark", "Frazia — \(problem.title)")
+            }
+            if let version = updates.availableUpdateVersion {
+                let symbol = NSImage(systemSymbolName: "waveform.badge.plus", accessibilityDescription: nil) != nil
+                    ? "waveform.badge.plus"
+                    : "waveform"
+                return (symbol, String(localized: "Frazia — Update \(version) available"))
             }
             return ("waveform", "Frazia")
         case .recording:
@@ -180,6 +192,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
         menu.addItem(withTitle: String(localized: "History…"), action: #selector(openDictations), keyEquivalent: "").target = self
         menu.addItem(withTitle: String(localized: "Settings…"), action: #selector(openSettings), keyEquivalent: ",").target = self
+        if let version = updates.availableUpdateVersion {
+            let install = menu.addItem(withTitle: String(localized: "Install Update \(version)…"), action: #selector(checkForUpdates), keyEquivalent: "")
+            install.target = self
+            install.isEnabled = state.phase == .idle && updates.canCheckForUpdates
+        } else if updates.eligibility.isEnabled {
+            let check = menu.addItem(withTitle: String(localized: "Check for Updates…"), action: #selector(checkForUpdates), keyEquivalent: "")
+            check.target = self
+            check.isEnabled = state.phase == .idle && updates.canCheckForUpdates
+        }
         let setup = menu.addItem(withTitle: String(localized: "Set Up Frazia…"), action: #selector(openOnboarding), keyEquivalent: "")
         setup.target = self
         setup.isEnabled = state.phase == .idle
@@ -309,6 +330,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         let root = NSMenu()
         let application = NSMenu(title: "Frazia")
         application.addItem(withTitle: String(localized: "Settings…"), action: #selector(openSettings), keyEquivalent: ",").target = self
+        if updates.eligibility.isEnabled {
+            application.addItem(withTitle: String(localized: "Check for Updates…"), action: #selector(checkForUpdates), keyEquivalent: "").target = self
+        }
         application.addItem(withTitle: String(localized: "Quit Frazia"), action: #selector(quit), keyEquivalent: "q").target = self
         root.addItem(withTitle: "Frazia", action: nil, keyEquivalent: "").submenu = application
         let edit = NSMenu(title: String(localized: "Edit"))
@@ -345,6 +369,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     @objc private func pasteLast() { state.pasteLastDictation() }
     @objc private func copyLast() { state.copyLastDictation() }
     @objc private func openSettings() { showSettingsWindow() }
+    @objc private func checkForUpdates() { updates.checkForUpdates() }
     @objc private func openOnboarding() { showOnboardingWindow(restart: !onboarding.needsPresentation) }
     @objc private func openDictations() { state.settingsTab = .history; showSettingsWindow() }
     @objc private func quit() { NSApp.terminate(nil) }
@@ -358,7 +383,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     func showSettingsWindow() {
         if settingsWindow == nil {
-            let host = NSHostingController(rootView: SettingsView(state: state))
+            let host = NSHostingController(rootView: SettingsView(state: state, updates: updates))
             let window = NSWindow(contentViewController: host)
             window.title = String(localized: "Frazia Settings")
             window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
@@ -454,7 +479,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let diagnostic = CommandLine.arguments.contains("--transcribe-test") || CommandLine.arguments.contains("--insert-test") || CommandLine.arguments.contains("--record-test") || CommandLine.arguments.contains("--list-audio-inputs")
+        let e2e = CommandLine.arguments.contains("--sparkle-e2e-report")
+        let diagnostic = e2e || CommandLine.arguments.contains("--transcribe-test") || CommandLine.arguments.contains("--insert-test") || CommandLine.arguments.contains("--record-test") || CommandLine.arguments.contains("--list-audio-inputs")
         if !diagnostic { installStatusItem() }
         if !diagnostic && state === AppState.shared { AnalyticsClient.shared.resume(installClass: AnalyticsClient.storedInstallClass()) }
         if CommandLine.arguments.contains("--list-audio-inputs") {
@@ -619,7 +645,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         // hasShownSettings never marks the new onboarding as completed.
         let forceSettings = CommandLine.arguments.contains("--settings")
         let forceOnboarding = CommandLine.arguments.contains("--onboarding")
-        guard onboarding.needsPresentation || forceSettings || forceOnboarding else { return }
+        let e2eReport = CommandLine.arguments.contains("--sparkle-e2e-report")
+        guard !e2eReport, onboarding.needsPresentation || forceSettings || forceOnboarding else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
             if forceOnboarding { self.showOnboardingWindow(restart: true) }
             else if forceSettings { self.showSettingsWindow() }
