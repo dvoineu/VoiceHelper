@@ -250,6 +250,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private var engineTitle: String {
         switch state.provider {
         case .local:
+            if let model = ModelStore.shared.model(for: state.localModelID) {
+                switch model.engine {
+                case .whisper, .none:
+                    return "Whisper \(model.displayName)"
+                case .qwen3ASR, .gemma4Audio:
+                    return model.displayName
+                }
+            }
             let name = state.localModelID.split(separator: "-").map { $0.capitalized }.joined(separator: " ")
             return "Whisper \(name)"
         case .openai: return "\(state.provider.shortLabel) · \(state.openAIModel)"
@@ -450,6 +458,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             let group = DispatchGroup()
             group.enter(); state.flushDictations { group.leave() }
             group.enter(); WhisperEngine.shared.shutdown { group.leave() }
+            group.enter(); MLXAudioASREngine.shared.shutdown { group.leave() }
+            group.enter(); LlamaAudioEngine.shared.shutdown { group.leave() }
+            group.enter(); MLXTextPostProcessor.shared.shutdown { group.leave() }
             group.enter(); SpeechDetector.shared.shutdown { group.leave() }
             group.notify(queue: .global(qos: .userInitiated), execute: completion)
         }, completed: { [weak self] in

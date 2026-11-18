@@ -17,7 +17,8 @@ final class SessionProcessTests: XCTestCase {
             try await Task.sleep(nanoseconds: 20_000_000)
         }
         guard FileManager.default.fileExists(atPath: marker.path) else {
-            throw NSError(domain: "Child never committed recording", code: Int(child.terminationStatus))
+            let status = child.isRunning ? -1 : Int(child.terminationStatus)
+            throw NSError(domain: "Child never committed recording", code: status)
         }
         kill(child.processIdentifier, SIGKILL); child.waitUntilExit()
         XCTAssertEqual(child.terminationReason, .uncaughtSignal)
@@ -87,6 +88,9 @@ final class SessionProcessTests: XCTestCase {
         process.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
         process.arguments = ["xctest", "-XCTest", "FraziaTests.SessionProcessTests/testWorker", Bundle(for: SessionProcessTests.self).bundleURL.path]
         var env = ProcessInfo.processInfo.environment
+        for key in Array(env.keys) where key.hasPrefix("XCTest") || key.hasPrefix("IDE") || key == "DYLD_INSERT_LIBRARIES" {
+            env.removeValue(forKey: key)
+        }
         env["VH_SESSION_WORKER"] = mode; env["VH_SESSION_ROOT"] = root.path
         process.environment = env
         process.standardOutput = FileHandle.nullDevice

@@ -33,9 +33,10 @@ else
   exit 1
 fi
 
-MIN_MACOS=13.0
+MIN_MACOS=15.0
 ARCH=$(uname -m)
-WHISPER_BUILD=Vendor/whisper.cpp/build-macos13
+WHISPER_BUILD=Vendor/whisper.cpp/build-macos15
+LLAMA_BUILD=Vendor/llama.cpp/build-macos15
 GGML_NATIVE=ON
 if [[ "$SIGNING_MODE" == release ]]; then
   GGML_NATIVE=OFF
@@ -44,7 +45,12 @@ JOBS="${VOICEHELPER_BUILD_JOBS:-$(sysctl -n hw.ncpu)}"
 export CLANG_MODULE_CACHE_PATH="${CLANG_MODULE_CACHE_PATH:-$PWD/.build/ModuleCache}"
 export SWIFTPM_MODULECACHE_OVERRIDE="${SWIFTPM_MODULECACHE_OVERRIDE:-$CLANG_MODULE_CACHE_PATH}"
 
-print '==> [1/4] whisper.cpp static libs (macOS 13+)'
+if ! command -v cmake >/dev/null 2>&1; then
+  print -u2 'cmake is required (brew install cmake)'
+  exit 1
+fi
+
+print '==> [1/5] whisper.cpp static libs (macOS 15+)'
 WHISPER_REV=$(<whisper-revision.txt)
 if [[ ! -d Vendor/whisper.cpp ]]; then
   git clone --no-checkout --depth 1 https://github.com/ggml-org/whisper.cpp.git Vendor/whisper.cpp
@@ -56,10 +62,6 @@ if [[ "$(git -C Vendor/whisper.cpp rev-parse HEAD)" != "$WHISPER_REV" ]]; then
   exit 1
 fi
 git -C Vendor/whisper.cpp diff --quiet HEAD -- include src ggml LICENSE
-if ! command -v cmake >/dev/null 2>&1; then
-  print -u2 'cmake is required (brew install cmake)'
-  exit 1
-fi
 cmake -S Vendor/whisper.cpp -B "$WHISPER_BUILD" \
   -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET="$MIN_MACOS" \
   -DCMAKE_OSX_ARCHITECTURES="$ARCH" -DBUILD_SHARED_LIBS=OFF -DGGML_BLAS=OFF \
@@ -68,34 +70,61 @@ cmake -S Vendor/whisper.cpp -B "$WHISPER_BUILD" \
   -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_EXAMPLES=OFF -DWHISPER_BUILD_SERVER=OFF
 cmake --build "$WHISPER_BUILD" --config Release -j "$JOBS"
 
-print '==> [2/4] Swift release build'
-SWIFT_ARGS=(-c release)
-if [[ -n "${VOICEHELPER_SWIFT_SCRATCH:-}" ]]; then
-  SWIFT_ARGS+=(--scratch-path "$VOICEHELPER_SWIFT_SCRATCH")
+print '==> [2/5] llama.cpp native server for Gemma 4 Audio (macOS 15+)'
+LLAMA_REV=$(<llama-revision.txt)
+if [[ ! -d Vendor/llama.cpp ]]; then
+  git clone --no-checkout --depth 1 https://github.com/ggml-org/llama.cpp.git Vendor/llama.cpp
+  git -C Vendor/llama.cpp fetch --depth 1 origin "$LLAMA_REV"
+  git -C Vendor/llama.cpp checkout --detach "$LLAMA_REV"
 fi
-if [[ "${VOICEHELPER_DISABLE_SWIFT_SANDBOX:-0}" == 1 ]]; then
-  SWIFT_ARGS+=(--disable-sandbox)
+if [[ "$(git -C Vendor/llama.cpp rev-parse HEAD)" != "$LLAMA_REV" ]]; then
+  print -u2 "llama.cpp revision mismatch; expected $LLAMA_REV (see llama-revision.txt)"
+  exit 1
 fi
-if [[ "${VOICEHELPER_NO_DEBUG_SYMBOLS:-0}" == 1 ]]; then
-  SWIFT_ARGS+=(-debug-info-format none)
-fi
-swift build "${SWIFT_ARGS[@]}"
-BIN_DIR=$(swift build "${SWIFT_ARGS[@]}" --show-bin-path)
+cmake -S Vendor/llama.cpp -B "$LLAMA_BUILD" \
+  -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET="$MIN_MACOS" \
+  -DCMAKE_OSX_ARCHITECTURES="$ARCH" -DBUILD_SHARED_LIBS=OFF -DGGML_BLAS=OFF \
+  -DGGML_NATIVE="$GGML_NATIVE" \
+  -DGGML_METAL=ON -DGGML_METAL_EMBED_LIBRARY=ON \
+  -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF \
+  -DLLAMA_BUILD_TOOLS=ON -DLLAMA_BUILD_SERVER=ON \
+  -DLLAMA_CURL=OFF -DLLAMA_OPENSSL=OFF
+cmake --build "$LLAMA_BUILD" --target llama-server --config Release -j "$JOBS"
 
-print '==> [3/4] app icon and staged bundle'
+print '==> [3/5] Xcode release build (Swift + MLX Metal shaders)'
+XCODE_DERIVED="${VOICEHELPER_XCODE_DERIVED:-$PWD/.build/xcode-release}"
+xcodebuild build \
+  -scheme Frazia \
+  -configuration Release \
+  -destination "platform=macOS,arch=$ARCH" \
+  -derivedDataPath "$XCODE_DERIVED" \
+  CODE_SIGNING_ALLOWED=NO \
+  ONLY_ACTIVE_ARCH=YES
+BIN_DIR="$XCODE_DERIVED/Build/Products/Release"
+
+print '==> [4/5] app icon and staged bundle'
 mkdir -p build
 STAGE=$(mktemp -d "$PWD/build/.stage.XXXXXX")
 trap 'rm -rf "$STAGE"' EXIT
 APP="$STAGE/${APP_OUTPUT:t}"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Frameworks" "$APP/Contents/Resources"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Helpers" "$APP/Contents/Frameworks" "$APP/Contents/Resources"
 cp "$BIN_DIR/Frazia" "$APP/Contents/MacOS/Frazia"
+cp "$LLAMA_BUILD/bin/llama-server" "$APP/Contents/Helpers/frazia-llama-server"
+chmod +x "$APP/Contents/Helpers/frazia-llama-server"
 
-SCRATCH_ROOT="${VOICEHELPER_SWIFT_SCRATCH:-$PWD/.build}"
-SPARKLE_FRAMEWORK=''
-if [[ -d "$BIN_DIR/Sparkle.framework" ]]; then
-  SPARKLE_FRAMEWORK="$BIN_DIR/Sparkle.framework"
-else
-  for candidate in "$SCRATCH_ROOT"/artifacts/*/Sparkle/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework(N) \
+# Copy SwiftPM resource bundles (including MLX's compiled Metal shader library).
+for bundle in "$BIN_DIR"/*.bundle(N); do
+  [[ "${bundle:t}" == "Frazia_Frazia.bundle" ]] && continue
+  ditto "$bundle" "$APP/Contents/Resources/${bundle:t}"
+done
+if [[ ! -f "$APP/Contents/Resources/mlx-swift_Cmlx.bundle/Contents/Resources/default.metallib" ]]; then
+  print -u2 'Missing MLX Metal shader library (mlx-swift_Cmlx.bundle/Contents/Resources/default.metallib).'
+  exit 1
+fi
+
+SPARKLE_FRAMEWORK="$BIN_DIR/Sparkle.framework"
+if [[ ! -d "$SPARKLE_FRAMEWORK" ]]; then
+  for candidate in "$XCODE_DERIVED"/SourcePackages/artifacts/*/Sparkle/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework(N) \
                    "$PWD"/.build/artifacts/*/Sparkle/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework(N); do
     if [[ -d "$candidate" ]]; then
       SPARKLE_FRAMEWORK="$candidate"
@@ -103,8 +132,8 @@ else
     fi
   done
 fi
-if [[ -z "$SPARKLE_FRAMEWORK" || ! -d "$SPARKLE_FRAMEWORK" ]]; then
-  print -u2 'Missing Sparkle.framework; run swift package resolve or build first.'
+if [[ ! -d "$SPARKLE_FRAMEWORK" ]]; then
+  print -u2 'Missing Sparkle.framework in Xcode build products.'
   exit 1
 fi
 ditto "$SPARKLE_FRAMEWORK" "$APP/Contents/Frameworks/Sparkle.framework"
@@ -112,17 +141,14 @@ rm -rf "$APP/Contents/Frameworks/Sparkle.framework/XPCServices" \
        "$APP/Contents/Frameworks/Sparkle.framework/Versions/B/XPCServices"
 
 SPARKLE_LICENSE=''
-if [[ -f "$BIN_DIR/Sparkle-LICENSE.txt" ]]; then
-  SPARKLE_LICENSE="$BIN_DIR/Sparkle-LICENSE.txt"
-else
-  for candidate in "$SCRATCH_ROOT"/artifacts/*/Sparkle/LICENSE(N) \
-                   "$PWD"/.build/artifacts/*/Sparkle/LICENSE(N); do
-    if [[ -f "$candidate" ]]; then
-      SPARKLE_LICENSE="$candidate"
-      break
-    fi
-  done
-fi
+for candidate in "$BIN_DIR/Sparkle-LICENSE.txt" \
+                 "$XCODE_DERIVED"/SourcePackages/artifacts/*/Sparkle/LICENSE(N) \
+                 "$PWD"/.build/artifacts/*/Sparkle/LICENSE(N); do
+  if [[ -f "$candidate" ]]; then
+    SPARKLE_LICENSE="$candidate"
+    break
+  fi
+done
 if [[ -z "$SPARKLE_LICENSE" || ! -f "$SPARKLE_LICENSE" ]]; then
   print -u2 'Missing Sparkle LICENSE file.'
   exit 1
@@ -164,13 +190,14 @@ fi
 cp -R Sources/Frazia/Resources/SpeechDetection "$APP/Contents/Resources/SpeechDetection"
 mkdir -p "$APP/Contents/Resources/ThirdPartyNotices"
 cp Vendor/whisper.cpp/LICENSE "$APP/Contents/Resources/ThirdPartyNotices/whisper.cpp-LICENSE.txt"
+cp Vendor/llama.cpp/LICENSE "$APP/Contents/Resources/ThirdPartyNotices/llama.cpp-LICENSE.txt"
 cp "$SPARKLE_LICENSE" "$APP/Contents/Resources/ThirdPartyNotices/Sparkle-LICENSE.txt"
 for catalog in Sources/Frazia/Resources/*.xcstrings; do
   xcrun xcstringstool compile "$catalog" --output-directory "$APP/Contents/Resources"
 done
 plutil -lint "$APP/Contents/Info.plist"
 
-print '==> [4/4] sign, verify, and replace'
+print '==> [5/5] sign, verify, and replace'
 zsh Scripts/sign-app.sh "$APP"
 PREVIOUS_STAGE=''
 OUTPUT_PARENT="${APP_OUTPUT:h}"

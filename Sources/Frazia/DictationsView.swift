@@ -94,6 +94,7 @@ struct DictationsTab: View {
     @State private var pendingRetention: DictationRetention?
     @State private var pendingDelete: SavedDictation?
     @State private var pendingRetry: SavedDictation?
+    @State private var comparingRecord: SavedDictation?
     @State private var showOriginalText = false
     @State private var showDetails = false
 
@@ -159,6 +160,9 @@ struct DictationsTab: View {
         }
         .sheet(isPresented: $showingRetentionSheet) {
             retentionSheet
+        }
+        .sheet(item: $comparingRecord) { record in
+            ModelComparisonSheet(state: state, record: record)
         }
         .confirmationDialog(String(localized: "Change saved dictations?"), isPresented: Binding(get: { pendingRetention != nil }, set: { if !$0 { pendingRetention = nil } })) {
             Button(pendingRetention == .off ? String(localized: "Delete Saved Dictations and Turn Off") : String(localized: "Change Saving"), role: pendingRetention == .off ? .destructive : nil) {
@@ -358,6 +362,10 @@ struct DictationsTab: View {
                     .disabled(record.bestText == nil)
                 if record.audioBytes > 0 && !record.config.endpointWasRedacted {
                     Button(String(localized: "Recognize Again")) { triggerRetry(record) }
+                        .disabled(state.phase != .idle)
+                }
+                if record.audioBytes > 0 {
+                    Button(String(localized: "Compare models…")) { comparingRecord = record }
                         .disabled(state.phase != .idle)
                 }
                 Spacer()

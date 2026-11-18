@@ -1,86 +1,86 @@
 {
   "sourceLanguage": "en",
   "strings": {
-      "Connect website visit…": {
-        "localizations": {
-          "en": {
-            "stringUnit": {
-              "state": "translated",
-              "value": "Connect website visit…"
-            }
-          },
-          "ru": {
-            "stringUnit": {
-              "state": "translated",
-              "value": "Связать с посещением сайта…"
-            }
+    "Connect website visit…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connect website visit…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Связать с посещением сайта…"
           }
         }
-      },
-      "Opens your browser to connect this installation with your website visit.": {
-        "localizations": {
-          "en": {
-            "stringUnit": {
-              "state": "translated",
-              "value": "Opens your browser to connect this installation with your website visit."
-            }
-          },
-          "ru": {
-            "stringUnit": {
-              "state": "translated",
-              "value": "Открывает браузер, чтобы связать эту установку с посещением сайта."
-            }
+      }
+    },
+    "Opens your browser to connect this installation with your website visit.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opens your browser to connect this installation with your website visit."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Открывает браузер, чтобы связать эту установку с посещением сайта."
           }
         }
-      },
-      "Analytics": {
-        "localizations": {
-          "en": {
-            "stringUnit": {
-              "state": "translated",
-              "value": "Analytics"
-            }
-          },
-          "ru": {
-            "stringUnit": {
-              "state": "translated",
-              "value": "Аналитика"
-            }
+      }
+    },
+    "Analytics": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Analytics"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Аналитика"
           }
         }
-      },
-      "Frazia automatically sends limited usage statistics to PostHog. Audio and dictation text are not included.": {
-        "localizations": {
-          "en": {
-            "stringUnit": {
-              "state": "translated",
-              "value": "Frazia automatically sends limited usage statistics to PostHog. Audio and dictation text are not included."
-            }
-          },
-          "ru": {
-            "stringUnit": {
-              "state": "translated",
-              "value": "Frazia автоматически отправляет в PostHog ограниченную статистику использования. Аудио и текст диктовок не передаются."
-            }
+      }
+    },
+    "Frazia automatically sends limited usage statistics to PostHog. Audio and dictation text are not included.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frazia automatically sends limited usage statistics to PostHog. Audio and dictation text are not included."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frazia автоматически отправляет в PostHog ограниченную статистику использования. Аудио и текст диктовок не передаются."
           }
         }
-      },
-      "Usage analytics are disabled in this build.": {
-        "localizations": {
-          "en": {
-            "stringUnit": {
-              "state": "translated",
-              "value": "Usage analytics are disabled in this build."
-            }
-          },
-          "ru": {
-            "stringUnit": {
-              "state": "translated",
-              "value": "В этой сборке аналитика использования отключена."
-            }
+      }
+    },
+    "Usage analytics are disabled in this build.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usage analytics are disabled in this build."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В этой сборке аналитика использования отключена."
           }
         }
-      },
+      }
+    },
     "%@ (virtual)": {
       "localizations": {
         "en": {
@@ -8225,6 +8225,918 @@
           "stringUnit": {
             "state": "translated",
             "value": "Для обновлений нужна сборка Frazia с подписью Developer ID"
+          }
+        }
+      }
+    },
+    "Add combined cross-check pass (first two models → %@)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add combined cross-check pass (first two models → %@)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Добавить сверку двух моделей (первые две модели → %@)"
+          }
+        }
+      }
+    },
+    "Also removes hesitation sounds, repetitions, and false starts.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Also removes hesitation sounds, repetitions, and false starts."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Также убирает паузы-запинки, повторы и оговорки."
+          }
+        }
+      }
+    },
+    "Also run text cleanup with %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Also run text cleanup with %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Также запускать очистку текста с %@"
+          }
+        }
+      }
+    },
+    "Alternative text cleanup model with strong grammar": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alternative text cleanup model with strong grammar"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Альтернативная модель очистки текста с сильной грамматикой"
+          }
+        }
+      }
+    },
+    "Apple Silicon MLX model with strong Russian, English, and technical vocabulary.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple Silicon MLX model with strong Russian, English, and technical vocabulary."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нативная MLX-модель для Apple Silicon с высоким качеством русского, английского и технических терминов."
+          }
+        }
+      }
+    },
+    "Cleanup mode": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cleanup mode"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Режим очистки"
+          }
+        }
+      }
+    },
+    "Compact native audio model, fast single-pass transcription": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compact native audio model, fast single-pass transcription"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Компактная мультимодальная аудиомодель, быстрое распознавание в один проход"
+          }
+        }
+      }
+    },
+    "Compare Local Models": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compare Local Models"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сравнение локальных моделей"
+          }
+        }
+      }
+    },
+    "Compare models…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compare models…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сравнить модели…"
+          }
+        }
+      }
+    },
+    "Comparison results": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comparison results"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Результаты сравнения"
+          }
+        }
+      }
+    },
+    "Cross-check arbitration": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cross-check arbitration"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сверка двух моделей"
+          }
+        }
+      }
+    },
+    "Cross-check with a second model": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cross-check with a second model"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сверять второй моделью"
+          }
+        }
+      }
+    },
+    "Custom words": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Custom words"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Словарь терминов"
+          }
+        }
+      }
+    },
+    "Download Qwen 3.5 under Text cleanup to also compare cleaned and cross-checked outputs.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download Qwen 3.5 under Text cleanup to also compare cleaned and cross-checked outputs."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Скачайте Qwen 3.5 в разделе «Очистка текста», чтобы также сравнивать очищенные и сверенные варианты."
+          }
+        }
+      }
+    },
+    "Download a cleanup model above to enable on-device text cleanup.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download a cleanup model above to enable on-device text cleanup."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Скачайте модель очистки выше, чтобы включить локальную обработку текста."
+          }
+        }
+      }
+    },
+    "Download at least one local speech model in Settings → Recognition first.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download at least one local speech model in Settings → Recognition first."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сначала скачайте хотя бы одну локальную модель в Настройки → Распознавание."
+          }
+        }
+      }
+    },
+    "Download at least two speech models to use cross-checking.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download at least two speech models to use cross-checking."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Скачайте хотя бы две модели распознавания, чтобы включить сверку."
+          }
+        }
+      }
+    },
+    "Failed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ошибка"
+          }
+        }
+      }
+    },
+    "Fast MLX speech model for Russian and English": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fast MLX speech model for Russian and English"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Быстрая MLX-модель распознавания для русского и английского"
+          }
+        }
+      }
+    },
+    "Fast local cleanup for punctuation and terms": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fast local cleanup for punctuation and terms"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Быстрая локальная очистка пунктуации и терминов"
+          }
+        }
+      }
+    },
+    "Fix errors and punctuation": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fix errors and punctuation"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Исправлять ошибки и пунктуацию"
+          }
+        }
+      }
+    },
+    "Fixes spelling, punctuation, and custom words without changing your phrasing.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fixes spelling, punctuation, and custom words without changing your phrasing."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Исправляет орфографию, пунктуацию и термины из словаря, не меняя ваши формулировки."
+          }
+        }
+      }
+    },
+    "Full-precision Q8 Gemma 4 audio model for 32 GB+ Macs": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Full-precision Q8 Gemma 4 audio model for 32 GB+ Macs"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Аудиомодель Gemma 4 высокой точности (Q8) для Mac с 32 ГБ+ памяти"
+          }
+        }
+      }
+    },
+    "High accuracy for Russian and technical English terms": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "High accuracy for Russian and technical English terms"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Высокая точность для русского языка и английских технических терминов"
+          }
+        }
+      }
+    },
+    "Higher Russian accuracy for cleanup and cross-checking": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Higher Russian accuracy for cleanup and cross-checking"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Повышенная точность русского языка для очистки и сверки моделей"
+          }
+        }
+      }
+    },
+    "Insert text exactly as recognized.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Insert text exactly as recognized."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вставлять текст точно в том виде, как его распознала модель."
+          }
+        }
+      }
+    },
+    "Listening…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Listening…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Слушаю…"
+          }
+        }
+      }
+    },
+    "Local runtime": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local runtime"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Локальный движок"
+          }
+        }
+      }
+    },
+    "Maximum Qwen 3.5 precision for 32 GB+ Macs": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Maximum Qwen 3.5 precision for 32 GB+ Macs"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Максимальная точность Qwen 3.5 для Mac с 32 ГБ+ памяти"
+          }
+        }
+      }
+    },
+    "Models to test": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Models to test"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Модели для проверки"
+          }
+        }
+      }
+    },
+    "Multimodal audio model that transcribes and formats in a single pass.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multimodal audio model that transcribes and formats in a single pass."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Мультимодальная аудиомодель, которая распознаёт и форматирует речь в один проход."
+          }
+        }
+      }
+    },
+    "Names, project titles, and technical terms separated by commas or new lines.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Names, project titles, and technical terms separated by commas or new lines."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Имена, названия проектов и технические термины через запятую или с новой строки."
+          }
+        }
+      }
+    },
+    "None": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "None"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не выбрана"
+          }
+        }
+      }
+    },
+    "Offline models": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Offline models"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Офлайн-модели"
+          }
+        }
+      }
+    },
+    "Proven offline recognition for 99 languages.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Proven offline recognition for 99 languages."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверенное офлайн-распознавание для 99 языков."
+          }
+        }
+      }
+    },
+    "Queued": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Queued"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В очереди"
+          }
+        }
+      }
+    },
+    "Raw: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raw: %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Исходник: %@"
+          }
+        }
+      }
+    },
+    "Record Test Phrase": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Record Test Phrase"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Записать тестовую фразу"
+          }
+        }
+      }
+    },
+    "Record a short phrase and compare your downloaded models side by side.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Record a short phrase and compare your downloaded models side by side."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Запишите короткую фразу и сравните скачанные модели рядом друг с другом."
+          }
+        }
+      }
+    },
+    "Recorded %@ s — ready to compare": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recorded %@ s — ready to compare"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Записано %@ с — можно запускать сравнение"
+          }
+        }
+      }
+    },
+    "Refines recognized text on this Mac using Qwen 3.5 or Gemma 4.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refines recognized text on this Mac using Qwen 3.5 or Gemma 4."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Улучшает распознанный текст локально на этом Mac с помощью Qwen 3.5 или Gemma 4."
+          }
+        }
+      }
+    },
+    "Remove fillers and polish": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove fillers and polish"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Убирать паузы и слова-паразиты"
+          }
+        }
+      }
+    },
+    "Removes leading and trailing pauses with voice detection to reduce errors and speed up local models.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Removes leading and trailing pauses with voice detection to reduce errors and speed up local models."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обрезает тишину в начале и конце записи, снижая ошибки и ускоряя локальные модели."
+          }
+        }
+      }
+    },
+    "Run Comparison": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Run Comparison"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Запустить сравнение"
+          }
+        }
+      }
+    },
+    "Runs a second speech model on the same audio and resolves differences with the cleanup model.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Runs a second speech model on the same audio and resolves differences with the cleanup model."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Прогоняет вторую модель распознавания по той же записи и сводит расхождения через модель очистки."
+          }
+        }
+      }
+    },
+    "Saved recording (%@ s) · Language: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved recording (%@ s) · Language: %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сохранённая запись (%@ с) · Язык: %@"
+          }
+        }
+      }
+    },
+    "Second model: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Second model: %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вторая модель: %@"
+          }
+        }
+      }
+    },
+    "Second speech model": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Second speech model"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вторая модель распознавания"
+          }
+        }
+      }
+    },
+    "Speak a phrase in Russian or mixed Russian/English.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Speak a phrase in Russian or mixed Russian/English."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Продиктуйте фразу на русском или со смесью русских и английских терминов."
+          }
+        }
+      }
+    },
+    "Stop": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Остановить"
+          }
+        }
+      }
+    },
+    "Stop Recording": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop Recording"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Остановить запись"
+          }
+        }
+      }
+    },
+    "Stronger native audio model with built-in formatting": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stronger native audio model with built-in formatting"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Более сильная аудиомодель со встроенным форматированием"
+          }
+        }
+      }
+    },
+    "Text cleanup": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Text cleanup"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Очистка текста"
+          }
+        }
+      }
+    },
+    "The bundled Gemma 4 audio engine is missing. Rebuild Frazia with build.sh.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The bundled Gemma 4 audio engine is missing. Rebuild Frazia with build.sh."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Встроенный движок Gemma 4 отсутствует. Пересоберите Frazia через build.sh."
+          }
+        }
+      }
+    },
+    "The model repository is missing required weight files.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The model repository is missing required weight files."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В репозитории модели отсутствуют необходимые файлы весов."
+          }
+        }
+      }
+    },
+    "Timed out while loading the Gemma 4 audio model.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Timed out while loading the Gemma 4 audio model."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Истекло время ожидания загрузки аудиомодели Gemma 4."
+          }
+        }
+      }
+    },
+    "Trim silence before recognition": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trim silence before recognition"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обрезать тишину перед распознаванием"
           }
         }
       }

@@ -8,6 +8,8 @@ struct SpeechAssessment: Sendable {
     let decision: Decision
     let peak: Float
     var maxProbability: Float? = nil
+    /// Trimmed sample bounds (with padding) detected by Silero VAD when speech is found.
+    var speechRange: Range<Int>? = nil
     var isQuiet: Bool { peak > 0 && peak < 0.01 }
 }
 
@@ -74,6 +76,18 @@ final class SpeechDetector: @unchecked Sendable {
         queue.async(execute: completion)
     }
 
+    func trimSilence(samples: [Float]) async -> [Float] {
+        guard samples.count >= 16000 else { return samples }
+        guard let assessment = try? await assess(samples),
+              let range = assessment.speechRange,
+              range.lowerBound >= 0,
+              range.upperBound <= samples.count,
+              range.count >= 4000 else {
+            return samples
+        }
+        return Array(samples[range])
+    }
+
     private func assessSync(_ samples: [Float], lease: SessionLease) throws -> SpeechAssessment {
         var peak: Float = 0
         for start in stride(from: 0, to: samples.count, by: 16384) {
@@ -107,6 +121,10 @@ final class SpeechDetector: @unchecked Sendable {
         whisper_vad_reset_state(context)
         let deadline = ProcessInfo.processInfo.systemUptime + 10
         var maxProbability: Float = 0, consecutive = 0, bestRun = 0
+        var firstSpeechFrame: Int? = nil
+        var lastSpeechFrame: Int? = nil
+        var frameOffset = 0
+        let vadWindowSamples = 512
         var buffer = [Float](repeating: 0, count: 16384)
         for start in stride(from: 0, to: samples.count, by: buffer.count) {
             try lease.check()
@@ -124,15 +142,33 @@ final class SpeechDetector: @unchecked Sendable {
             guard success, let probabilities = whisper_vad_probs(context) else {
                 return .init(decision: .uncertain, peak: peak)
             }
-            for i in 0..<Int(whisper_vad_n_probs(context)) {
+            let probCount = Int(whisper_vad_n_probs(context))
+            for i in 0..<probCount {
                 let probability = probabilities[i]
                 guard probability.isFinite else { return .init(decision: .uncertain, peak: peak) }
                 maxProbability = max(maxProbability, probability)
-                consecutive = probability >= 0.5 ? consecutive + 1 : 0
+                if probability >= 0.5 {
+                    consecutive += 1
+                    let globalFrame = frameOffset + i
+                    if firstSpeechFrame == nil { firstSpeechFrame = globalFrame }
+                    lastSpeechFrame = globalFrame
+                } else {
+                    consecutive = 0
+                }
                 bestRun = max(bestRun, consecutive)
             }
+            frameOffset += probCount
         }
         let decision: SpeechAssessment.Decision = bestRun >= 3 ? .speech : (maxProbability < 0.1 ? .nonSpeech : .uncertain)
-        return .init(decision: decision, peak: peak, maxProbability: maxProbability)
+        var speechRange: Range<Int>? = nil
+        if decision == .speech, let first = firstSpeechFrame, let last = lastSpeechFrame {
+            let padding = 4000 // 250 ms at 16 kHz
+            let lower = max(0, first * vadWindowSamples - padding)
+            let upper = min(samples.count, (last + 1) * vadWindowSamples + padding)
+            if upper - lower >= 4000 {
+                speechRange = lower..<upper
+            }
+        }
+        return .init(decision: decision, peak: peak, maxProbability: maxProbability, speechRange: speechRange)
     }
 }

@@ -1,12 +1,21 @@
-// swift-tools-version:5.9
+// swift-tools-version: 6.2
 import PackageDescription
 import Foundation
 
 // Frazia — dictation for macOS: press a hotkey, speak, text appears at the caret.
-// Local inference ships as static libs built from Vendor/whisper.cpp (see build.sh).
+// Pre-release multi-model branch (macOS 15+, Apple Silicon):
+// - Whisper local inference via static libs from Vendor/whisper.cpp
+// - Qwen3-ASR & Qwen 3.5 local inference natively via MLX Swift (mlx-audio-swift + mlx-swift-lm)
+// - Gemma 4 E2B/E4B native Audio-LLM via bundled frazia-llama-server built from Vendor/llama.cpp
 
 let packageRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-let whisperBuildDir = packageRoot.appendingPathComponent("Vendor/whisper.cpp/build-macos13")
+let whisperBuildCandidates = [
+    packageRoot.appendingPathComponent("Vendor/whisper.cpp/build-macos15"),
+    packageRoot.appendingPathComponent("Vendor/whisper.cpp/build-macos13"),
+]
+let whisperBuildDir = whisperBuildCandidates.first {
+    FileManager.default.fileExists(atPath: $0.path)
+} ?? whisperBuildCandidates[0]
 let ggmlIncludeDir = packageRoot.appendingPathComponent("Vendor/whisper.cpp/ggml/include").path
 
 func whisperStaticLibs() -> [URL] {
@@ -43,9 +52,21 @@ for lib in libs {
 let package = Package(
     name: "Frazia",
     defaultLocalization: "en",
-    platforms: [.macOS(.v13)],
+    platforms: [.macOS(.v15)],
     dependencies: [
         .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.9.6"),
+        .package(url: "https://github.com/ml-explore/mlx-swift.git", .upToNextMinor(from: "0.33.0")),
+        .package(
+            url: "https://github.com/ml-explore/mlx-swift-lm.git",
+            exact: "3.33.0",
+            traits: []
+        ),
+        .package(
+            url: "https://github.com/Blaizzy/mlx-audio-swift.git",
+            revision: "096fd9f732cfdbddda102e38eed2f544c0e426fd"
+        ),
+        .package(url: "https://github.com/huggingface/swift-transformers.git", .upToNextMajor(from: "1.1.6")),
+        .package(url: "https://github.com/huggingface/swift-huggingface.git", .upToNextMajor(from: "0.8.1")),
     ],
     targets: [
         .target(
@@ -62,6 +83,13 @@ let package = Package(
             dependencies: [
                 "CWhisper",
                 .product(name: "Sparkle", package: "Sparkle"),
+                .product(name: "MLX", package: "mlx-swift"),
+                .product(name: "MLXLLM", package: "mlx-swift-lm"),
+                .product(name: "MLXLMCommon", package: "mlx-swift-lm"),
+                .product(name: "MLXAudioCore", package: "mlx-audio-swift"),
+                .product(name: "MLXAudioSTT", package: "mlx-audio-swift"),
+                .product(name: "Tokenizers", package: "swift-transformers"),
+                .product(name: "HuggingFace", package: "swift-huggingface"),
             ],
             path: "Sources/Frazia",
             resources: [
@@ -70,6 +98,7 @@ let package = Package(
                 .process("Resources/InfoPlist.xcstrings"),
             ],
             swiftSettings: [
+                .swiftLanguageMode(.v5),
                 // whisper.h includes <ggml.h>, which lives in the vendored tree.
                 .unsafeFlags(["-Xcc", "-I\(ggmlIncludeDir)"]),
             ],
@@ -77,7 +106,13 @@ let package = Package(
                 .unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"]),
             ]
         ),
-        .testTarget(name: "FraziaTests", dependencies: ["Frazia"]),
+        .testTarget(
+            name: "FraziaTests",
+            dependencies: ["Frazia"],
+            swiftSettings: [
+                .swiftLanguageMode(.v5),
+            ]
+        ),
     ],
     cxxLanguageStandard: .gnucxx14
 )

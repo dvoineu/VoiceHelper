@@ -3,6 +3,7 @@
 /build/
 /.swiftpm/
 /Vendor/whisper.cpp/
+/Vendor/llama.cpp/
 
 # Local configuration, credentials, and signing material
 .env
@@ -22,6 +23,7 @@
 *.log
 *.crash
 *.dSYM/
+*.profraw
 __pycache__/
 *.py[cod]
 

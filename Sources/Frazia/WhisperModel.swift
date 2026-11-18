@@ -11,7 +11,14 @@ enum WhisperRuntime {
 protocol WhisperModelBackend: AnyObject {
     func load(path: String) throws
     func infer(samples: [Float], language: String, job: InferenceJob) throws -> String
+    func infer(samples: [Float], language: String, initialPrompt: String, useBeamSearch: Bool, job: InferenceJob) throws -> String
     func unload()
+}
+
+extension WhisperModelBackend {
+    func infer(samples: [Float], language: String, initialPrompt: String, useBeamSearch: Bool, job: InferenceJob) throws -> String {
+        try infer(samples: samples, language: language, job: job)
+    }
 }
 
 final class NativeWhisperModel: WhisperModelBackend {
@@ -23,9 +30,16 @@ final class NativeWhisperModel: WhisperModelBackend {
         ctx = context
     }
     func infer(samples: [Float], language: String, job: InferenceJob) throws -> String {
+        try infer(samples: samples, language: language, initialPrompt: "", useBeamSearch: false, job: job)
+    }
+
+    func infer(samples: [Float], language: String, initialPrompt: String, useBeamSearch: Bool, job: InferenceJob) throws -> String {
         guard let ctx else { throw TranscriptionError.modelLoad("unloaded") }
         try job.checkCancellation()
-        var params = whisper_full_default_params(WHISPER_SAMPLING_GREEDY)
+        var params = whisper_full_default_params(useBeamSearch ? WHISPER_SAMPLING_BEAM_SEARCH : WHISPER_SAMPLING_GREEDY)
+        if useBeamSearch {
+            params.beam_search.beam_size = 5
+        }
         params.n_threads = Int32(min(8, ProcessInfo.processInfo.activeProcessorCount))
         params.print_realtime = false
         params.print_progress = false
@@ -51,6 +65,11 @@ final class NativeWhisperModel: WhisperModelBackend {
         let lang = strdup(language.isEmpty ? "auto" : language)
         params.language = UnsafePointer(lang)
         defer { free(lang) }
+
+        let trimmedPrompt = initialPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        let promptCString = trimmedPrompt.isEmpty ? nil : strdup(trimmedPrompt)
+        params.initial_prompt = promptCString.map { UnsafePointer($0) }
+        defer { if let promptCString { free(promptCString) } }
 
         let rc = samples.withUnsafeBufferPointer { ptr -> Int32 in
             whisper_full(ctx, params, ptr.baseAddress, Int32(ptr.count))
