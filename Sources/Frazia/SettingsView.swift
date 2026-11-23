@@ -617,7 +617,9 @@ struct RecognitionTab: View {
     @State private var useCustomURL = false
     @State private var pendingSelectionModelID: String?
     @State private var selectedLocalEngine: LocalASREngineKind = .whisper
+    #if FRAZIA_DEV_BENCHMARK
     @State private var showingComparisonSheet = false
+    #endif
 
     private enum ServerPreset: String, CaseIterable, Identifiable {
         case openAI
@@ -689,9 +691,11 @@ struct RecognitionTab: View {
                 selectedLocalEngine = engine
             }
         }
+        #if FRAZIA_DEV_BENCHMARK
         .sheet(isPresented: $showingComparisonSheet) {
             ModelComparisonSheet(state: state, record: nil)
         }
+        #endif
     }
 
     private var localSection: some View {
@@ -736,12 +740,14 @@ struct RecognitionTab: View {
             HStack {
                 SettingCaption(String(localized: "Downloaded \(models.totalDownloadedMB) MB"))
                 Spacer()
-                if !isOnboarding {
+                #if FRAZIA_DEV_BENCHMARK
+                if !isOnboarding && AppIdentity.isDevelopment() {
                     Button(String(localized: "Compare models…")) { showingComparisonSheet = true }
                         .buttonStyle(.link)
                         .font(.caption)
                     Text("·").font(.caption).foregroundStyle(.secondary)
                 }
+                #endif
                 Button(String(localized: "Show in Finder")) { models.revealDirectoryInFinder() }
                     .buttonStyle(.link)
                     .font(.caption)

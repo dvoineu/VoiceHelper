@@ -1505,13 +1505,15 @@ final class AppState: ObservableObject {
                 samples = recording.samples
             }
             try Task.checkCancellation()
+            let willRunCleanup = textCleanupMode != .off && ModelStore.shared.modelPath(for: cleanupModelID) != nil
             return try await LocalTranscriptionPipeline.transcribeSingleModel(
                 samples: samples,
                 modelID: config.modelID,
                 language: config.language,
                 customWords: customWords,
-                cleanupMode: textCleanupMode,
-                useWhisperBeamSearch: LocalTranscriptionPipeline.shouldUseBeamSearch(for: config.modelID)
+                cleanupMode: willRunCleanup ? .off : textCleanupMode,
+                useWhisperBeamSearch: LocalTranscriptionPipeline.shouldUseBeamSearch(for: config.modelID),
+                useVADChunking: vadTrimSilenceEnabled
             )
 
         case .openai:

@@ -93,13 +93,18 @@ cmake --build "$LLAMA_BUILD" --target llama-server --config Release -j "$JOBS"
 
 print '==> [3/5] Xcode release build (Swift + MLX Metal shaders)'
 XCODE_DERIVED="${VOICEHELPER_XCODE_DERIVED:-$PWD/.build/xcode-release}"
+XCODE_EXTRA_ARGS=()
+if [[ "$SIGNING_MODE" == dev ]]; then
+  XCODE_EXTRA_ARGS+=("SWIFT_ACTIVE_COMPILATION_CONDITIONS=\$(inherited) FRAZIA_DEV_BENCHMARK")
+fi
 xcodebuild build \
   -scheme Frazia \
   -configuration Release \
   -destination "platform=macOS,arch=$ARCH" \
   -derivedDataPath "$XCODE_DERIVED" \
   CODE_SIGNING_ALLOWED=NO \
-  ONLY_ACTIVE_ARCH=YES
+  ONLY_ACTIVE_ARCH=YES \
+  "${XCODE_EXTRA_ARGS[@]}"
 BIN_DIR="$XCODE_DERIVED/Build/Products/Release"
 
 print '==> [4/5] app icon and staged bundle'

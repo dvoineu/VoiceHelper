@@ -142,4 +142,123 @@ final class LocalMultiModelTests: XCTestCase {
         let trimmed = await SpeechDetector.shared.trimSilence(samples: shortAudio)
         XCTAssertEqual(trimmed.count, shortAudio.count)
     }
+
+    func testVADSplitsLongSpeechAcrossNaturalPauses() {
+        // 3 speech segments (each ~15s = 470 frames of 512 samples) separated by 0.64s (20 frames) silences.
+        var probs: [Float] = []
+        probs.append(contentsOf: Array(repeating: 0.9, count: 470))
+        probs.append(contentsOf: Array(repeating: 0.05, count: 20))
+        probs.append(contentsOf: Array(repeating: 0.9, count: 470))
+        probs.append(contentsOf: Array(repeating: 0.05, count: 20))
+        probs.append(contentsOf: Array(repeating: 0.9, count: 470))
+        let totalSamples = probs.count * 512
+
+        let ranges = SpeechDetector.splitRanges(
+            probabilities: probs,
+            totalSamples: totalSamples,
+            maxChunkSamples: 25 * 16000
+        )
+        XCTAssertEqual(ranges.count, 3)
+        for range in ranges {
+            XCTAssertLessThanOrEqual(range.count, 25 * 16000)
+            XCTAssertGreaterThan(range.count, 10 * 16000)
+        }
+    }
+
+    func testVADSplitsContinuousLongSpeechWithoutPauses() {
+        // 60 seconds continuous speech (1875 frames) with a brief energy dip around frame 700.
+        var probs = Array(repeating: Float(0.95), count: 1875)
+        probs[700] = 0.55
+        let totalSamples = probs.count * 512
+        let ranges = SpeechDetector.splitRanges(
+            probabilities: probs,
+            totalSamples: totalSamples,
+            maxChunkSamples: 25 * 16000
+        )
+        XCTAssertGreaterThanOrEqual(ranges.count, 3)
+        for range in ranges {
+            XCTAssertLessThanOrEqual(range.count, 25 * 16000)
+        }
+    }
+
+    func testAudioEncodingWriteAndReadAudioFileRoundTrip() async throws {
+        let tmp = FileManager.default.temporaryDirectory
+            .appendingPathComponent("frazia-audio-\(UUID().uuidString).wav")
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let input = (0..<16000).map { Float(sin(Double($0) * 0.1)) * 0.5 }
+        try AudioEncoding.writeWAV(samples: input, to: tmp)
+        let decoded = await AudioEncoding.readAudioFile(tmp)
+        XCTAssertNotNil(decoded)
+        XCTAssertEqual(decoded?.samples.count, 16000)
+    }
+
+    #if FRAZIA_DEV_BENCHMARK
+    func testBenchmarkScorerComputesWERDiffAndTerms() {
+        let ref = "Привет! Вчера мы обновили Frazia и пофиксили 502 Bad Gateway в SwiftUI."
+        let hyp = "Привет! Вчера мы обновили Phrasia и пофиксили 502 Bad Gateway в SwiftUI."
+        let score = BenchmarkScorer.score(
+            reference: ref,
+            hypothesis: hyp,
+            keyTerms: ["Frazia", "502 Bad Gateway", "SwiftUI"]
+        )
+        XCTAssertGreaterThan(score.normalizedWER, 0.05)
+        XCTAssertLessThan(score.normalizedWER, 0.2)
+        XCTAssertEqual(score.matchedTerms, ["502 Bad Gateway", "SwiftUI"])
+        XCTAssertEqual(score.missedTerms, ["Frazia"])
+        XCTAssertTrue(score.diff.contains {
+            if case .replace(let expected, let actual) = $0 {
+                return expected == "Frazia" && actual == "Phrasia"
+            }
+            return false
+        })
+    }
+
+    func testBenchmarkReportWriterOutputsJSONMarkdownAndHTML() throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("frazia-bench-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let score = BenchmarkScorer.score(reference: "Привет SwiftUI", hypothesis: "Привет SwiftUI", keyTerms: ["SwiftUI"])
+        let entry = BenchmarkEntry(
+            id: "1",
+            sampleName: "test1",
+            audioSeconds: 5.0,
+            label: "Qwen3-ASR 1.7B",
+            primaryModelID: "qwen3-asr-1.7b-8bit",
+            primaryModelName: "Qwen3-ASR 1.7B",
+            primaryEngine: "Qwen3-ASR",
+            secondaryModelID: nil,
+            secondaryModelName: nil,
+            cleanupModelID: nil,
+            cleanupModelName: nil,
+            cleanupMode: "off",
+            language: "ru",
+            usedCustomWords: true,
+            usedVADChunking: true,
+            rawText: "Привет SwiftUI",
+            secondaryText: nil,
+            finalText: "Привет SwiftUI",
+            asrSeconds: 0.42,
+            cleanupSeconds: 0,
+            totalSeconds: 0.42,
+            error: nil,
+            score: score
+        )
+        let report = BenchmarkReport(
+            generatedAtISO: "2026-11-23T23:45:00Z",
+            machineChip: "Apple M5 Max",
+            memoryGB: 36,
+            customWords: "SwiftUI",
+            references: ["test1": "Привет SwiftUI"],
+            entries: [entry]
+        )
+        let files = try BenchmarkReportWriter.write(report, to: dir)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: files.json.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: files.markdown.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: files.html.path))
+        let html = try String(contentsOf: files.html, encoding: .utf8)
+        XCTAssertTrue(html.contains("Qwen3-ASR 1.7B"))
+        XCTAssertTrue(html.contains("0.0%"))
+    }
+    #endif
 }

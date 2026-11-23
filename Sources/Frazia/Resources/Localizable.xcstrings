@@ -9140,6 +9140,118 @@
           }
         }
       }
+    },
+    "Open Audio…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Audio…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Открыть аудио…"
+          }
+        }
+      }
+    },
+    "Save Audio…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save Audio…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сохранить аудио…"
+          }
+        }
+      }
+    },
+    "Audio: %@ (%@ s) — ready to compare": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audio: %@ (%@ s) — ready to compare"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Аудио: %@ (%@ с) — можно запускать сравнение"
+          }
+        }
+      }
+    },
+    "Add combined cross-check passes (all selected pairs → %@)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add combined cross-check passes (all selected pairs → %@)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Добавить сверку всех выбранных пар моделей (→ %@)"
+          }
+        }
+      }
+    },
+    "Export Report": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Export Report"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Экспортировать отчёт"
+          }
+        }
+      }
+    },
+    "Audio saved: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audio saved: %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Аудио сохранено: %@"
+          }
+        }
+      }
+    },
+    "Report exported: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Report exported: %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отчёт сохранён: %@"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -7,6 +7,27 @@ import Darwin
 @MainActor
 enum FraziaMain {
     static func main() {
+        #if FRAZIA_DEV_BENCHMARK
+        if let options = DevBenchmarkRunner.parseOptions(from: CommandLine.arguments) {
+            let application = NSApplication.shared
+            application.setActivationPolicy(.prohibited)
+            Task { @MainActor in
+                let exitCode = await DevBenchmarkRunner.run(options: options)
+                let group = DispatchGroup()
+                group.enter(); WhisperEngine.shared.shutdown { group.leave() }
+                group.enter(); MLXAudioASREngine.shared.shutdown { group.leave() }
+                group.enter(); LlamaAudioEngine.shared.shutdown { group.leave() }
+                group.enter(); MLXTextPostProcessor.shared.shutdown { group.leave() }
+                group.enter(); SpeechDetector.shared.shutdown { group.leave() }
+                await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                    group.notify(queue: .main) { continuation.resume() }
+                }
+                exit(exitCode)
+            }
+            application.run()
+            return
+        }
+        #endif
         #if !DEBUG
         if AppIdentity.allowsProductionAnalytics() {
             AnalyticsClient.classifyAtLaunch()

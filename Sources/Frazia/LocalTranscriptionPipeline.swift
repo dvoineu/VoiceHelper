@@ -17,15 +17,38 @@ struct LocalPipelineConfig: Sendable, Equatable {
     let language: String
     let customWords: String
     let trimSilence: Bool
+    let useVADChunking: Bool
     let cleanupMode: TextCleanupMode
     let cleanupModelID: String?
     let secondaryModelID: String?
     let useWhisperBeamSearch: Bool
+
+    init(
+        modelID: String,
+        language: String,
+        customWords: String,
+        trimSilence: Bool,
+        useVADChunking: Bool = true,
+        cleanupMode: TextCleanupMode,
+        cleanupModelID: String?,
+        secondaryModelID: String?,
+        useWhisperBeamSearch: Bool
+    ) {
+        self.modelID = modelID
+        self.language = language
+        self.customWords = customWords
+        self.trimSilence = trimSilence
+        self.useVADChunking = useVADChunking
+        self.cleanupMode = cleanupMode
+        self.cleanupModelID = cleanupModelID
+        self.secondaryModelID = secondaryModelID
+        self.useWhisperBeamSearch = useWhisperBeamSearch
+    }
 }
 
 /// Coordinates native local ASR engines (Whisper, Qwen3-ASR, Gemma 4 Audio),
-/// optional VAD silence trimming, optional dual-ASR cross-checking, and
-/// optional on-device LLM text cleanup (Qwen 3.5 / Gemma 4 text).
+/// optional VAD silence trimming / pause-aligned chunking, optional dual-ASR
+/// cross-checking, and optional on-device LLM text cleanup (Qwen 3.5 / Gemma 4 text).
 @MainActor
 enum LocalTranscriptionPipeline {
     static func shouldUseBeamSearch(for modelID: String, hardware: MacHardware = .current) -> Bool {
@@ -39,6 +62,7 @@ enum LocalTranscriptionPipeline {
         customWords: String,
         cleanupMode: TextCleanupMode,
         useWhisperBeamSearch: Bool,
+        useVADChunking: Bool = true,
         store: ModelStore = .shared
     ) async throws -> String {
         guard let model = store.model(for: modelID), let engine = model.engine else {
@@ -54,6 +78,25 @@ enum LocalTranscriptionPipeline {
                 throw TranscriptionError.modelMissing(model.displayName)
             }
             let prompt = CustomWordsParser.promptLine(from: customWords)
+            // Long recordings (>25s) can drop phrases across Whisper's 30s window boundaries;
+            // split cleanly on Silero VAD pauses when enabled.
+            if useVADChunking && samples.count > 25 * 16000 {
+                let chunks = await SpeechDetector.shared.speechChunks(samples: samples, maxChunkSeconds: 25.0)
+                var parts: [String] = []
+                for chunk in chunks {
+                    try Task.checkCancellation()
+                    let part = try await WhisperEngine.shared.transcribe(
+                        samples: chunk,
+                        modelPath: modelPath,
+                        language: language,
+                        initialPrompt: prompt,
+                        useBeamSearch: useWhisperBeamSearch
+                    )
+                    let cleaned = SpeechRecognition.clean(part, provider: .local)
+                    if !cleaned.isEmpty { parts.append(cleaned) }
+                }
+                return parts.joined(separator: " ")
+            }
             return try await WhisperEngine.shared.transcribe(
                 samples: samples,
                 modelPath: modelPath,
@@ -102,21 +145,29 @@ enum LocalTranscriptionPipeline {
         }
         try Task.checkCancellation()
 
+        let willRunCleanupLLM = config.cleanupMode != .off
+            && config.cleanupModelID.flatMap { store.modelPath(for: $0) } != nil
+
+        // Keep Gemma 4's primary pass strictly faithful when a separate cleanup LLM will run afterwards,
+        // so Raw output stays identical across solo vs cleanup runs.
+        let primaryASRMode: TextCleanupMode = willRunCleanupLLM ? .off : config.cleanupMode
+
         let asrStart = ContinuousClock.now
         let primaryRaw = try await transcribeSingleModel(
             samples: preparedSamples,
             modelID: config.modelID,
             language: config.language,
             customWords: config.customWords,
-            cleanupMode: config.cleanupMode,
+            cleanupMode: primaryASRMode,
             useWhisperBeamSearch: config.useWhisperBeamSearch,
+            useVADChunking: config.useVADChunking,
             store: store
         )
         let primaryText = SpeechRecognition.clean(primaryRaw, provider: .local)
         try Task.checkCancellation()
 
         var secondaryText: String? = nil
-        if config.cleanupMode != .off,
+        if willRunCleanupLLM,
            let secondaryID = config.secondaryModelID,
            !secondaryID.isEmpty,
            secondaryID != config.modelID,
@@ -128,6 +179,7 @@ enum LocalTranscriptionPipeline {
                 customWords: config.customWords,
                 cleanupMode: .off,
                 useWhisperBeamSearch: shouldUseBeamSearch(for: secondaryID),
+                useVADChunking: config.useVADChunking,
                 store: store
             )
             let cleanedSecond = SpeechRecognition.clean(secondRaw, provider: .local)
@@ -139,9 +191,8 @@ enum LocalTranscriptionPipeline {
 
         try Task.checkCancellation()
 
-        guard config.cleanupMode != .off,
+        guard willRunCleanupLLM,
               let cleanupID = config.cleanupModelID,
-              !cleanupID.isEmpty,
               let cleanupDir = store.modelPath(for: cleanupID),
               !primaryText.isEmpty else {
             return LocalPipelineResult(

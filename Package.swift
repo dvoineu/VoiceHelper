@@ -99,6 +99,7 @@ let package = Package(
             ],
             swiftSettings: [
                 .swiftLanguageMode(.v5),
+                .define("FRAZIA_DEV_BENCHMARK", .when(configuration: .debug)),
                 // whisper.h includes <ggml.h>, which lives in the vendored tree.
                 .unsafeFlags(["-Xcc", "-I\(ggmlIncludeDir)"]),
             ],
@@ -111,6 +112,7 @@ let package = Package(
             dependencies: ["Frazia"],
             swiftSettings: [
                 .swiftLanguageMode(.v5),
+                .define("FRAZIA_DEV_BENCHMARK", .when(configuration: .debug)),
             ]
         ),
     ],
