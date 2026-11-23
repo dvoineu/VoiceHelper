@@ -617,6 +617,7 @@ struct RecognitionTab: View {
     @State private var useCustomURL = false
     @State private var pendingSelectionModelID: String?
     @State private var selectedLocalEngine: LocalASREngineKind = .whisper
+    @State private var modelPendingDelete: ModelStore.LocalModel?
     #if FRAZIA_DEV_BENCHMARK
     @State private var showingComparisonSheet = false
     #endif
@@ -699,6 +700,24 @@ struct RecognitionTab: View {
             ModelComparisonSheet(state: state, record: nil)
         }
         #endif
+        .alert(
+            modelPendingDelete.map { String(localized: "Delete \($0.displayName)?") } ?? "",
+            isPresented: Binding(
+                get: { modelPendingDelete != nil },
+                set: { if !$0 { modelPendingDelete = nil } }
+            ),
+            presenting: modelPendingDelete
+        ) { model in
+            Button(String(localized: "Delete Model"), role: .destructive) {
+                models.delete(model)
+                modelPendingDelete = nil
+            }
+            Button(String(localized: "Cancel"), role: .cancel) {
+                modelPendingDelete = nil
+            }
+        } message: { model in
+            Text(String(localized: "Removes \(String(model.sizeMB)) MB from this Mac. You can download it again anytime."))
+        }
     }
 
     private var localModeSection: some View {
@@ -926,6 +945,20 @@ struct RecognitionTab: View {
                         .controlSize(.small)
                         .disabled(models.isDownloading)
                 }
+
+                if !isOnboarding && row.isDownloaded && !row.isDownloading {
+                    Button(role: .destructive) {
+                        modelPendingDelete = row.model
+                    } label: {
+                        Image(systemName: "trash")
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.borderless)
+                    .controlSize(.small)
+                    .disabled(state.phase != .idle)
+                    .help(String(localized: "Delete model \(row.model.displayName)"))
+                    .accessibilityLabel(String(localized: "Delete model \(row.model.displayName)"))
+                }
             }
             if let error = row.error {
                 InlineNotice(
@@ -938,7 +971,8 @@ struct RecognitionTab: View {
         .contextMenu {
             if row.isDownloaded {
                 Button(String(localized: "Show in Finder")) { models.revealInFinder(row.model) }
-                Button(String(localized: "Delete"), role: .destructive) { models.delete(row.model) }
+                Button(String(localized: "Delete"), role: .destructive) { modelPendingDelete = row.model }
+                    .disabled(state.phase != .idle)
             }
         }
     }

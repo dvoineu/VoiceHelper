@@ -2254,6 +2254,23 @@
         }
       }
     },
+    "Delete %@?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete %@?"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Удалить %@?"
+          }
+        }
+      }
+    },
     "Delete Dictation": {
       "localizations": {
         "en": {
@@ -2266,6 +2283,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Удалить диктовку"
+          }
+        }
+      }
+    },
+    "Delete Model": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete Model"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Удалить модель"
           }
         }
       }
@@ -2298,6 +2332,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Удалить диктовку?"
+          }
+        }
+      }
+    },
+    "Delete model %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete model %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Удалить модель %@"
           }
         }
       }
@@ -6200,6 +6251,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Убирать паузы и слова-паразиты"
+          }
+        }
+      }
+    },
+    "Removes %@ MB from this Mac. You can download it again anytime.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Removes %@ MB from this Mac. You can download it again anytime."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Освободит %@ МБ на этом Mac. Модель можно скачать снова в любой момент."
           }
         }
       }
