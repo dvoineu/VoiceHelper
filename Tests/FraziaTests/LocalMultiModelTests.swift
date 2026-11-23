@@ -9,6 +9,15 @@ final class LocalMultiModelTests: XCTestCase {
             CustomWordsParser.promptLine(from: "Frazia\nQwen 3.5, Frazia"),
             "Frazia, Qwen 3.5"
         )
+        XCTAssertEqual(
+            CustomWordsParser.whisperInitialPrompt(from: "Frazia, SwiftUI", language: "ru"),
+            "Привет! Используемые термины: Frazia, SwiftUI."
+        )
+        XCTAssertEqual(
+            CustomWordsParser.whisperInitialPrompt(from: "Frazia, SwiftUI", language: "auto"),
+            "Hello! Key terms: Frazia, SwiftUI."
+        )
+        XCTAssertEqual(CustomWordsParser.whisperInitialPrompt(from: "   ", language: "ru"), "")
     }
 
     func testLanguageNamesMapping() {
@@ -199,7 +208,7 @@ final class LocalMultiModelTests: XCTestCase {
         let score = BenchmarkScorer.score(
             reference: ref,
             hypothesis: hyp,
-            keyTerms: ["Frazia", "502 Bad Gateway", "SwiftUI"]
+            keyTerms: ["Frazia", "502 Bad Gateway", "SwiftUI", "PostgreSQL"]
         )
         XCTAssertGreaterThan(score.normalizedWER, 0.05)
         XCTAssertLessThan(score.normalizedWER, 0.2)

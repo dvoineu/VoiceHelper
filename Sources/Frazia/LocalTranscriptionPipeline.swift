@@ -77,7 +77,7 @@ enum LocalTranscriptionPipeline {
             guard let modelPath = store.modelPath(for: modelID) else {
                 throw TranscriptionError.modelMissing(model.displayName)
             }
-            let prompt = CustomWordsParser.promptLine(from: customWords)
+            let prompt = CustomWordsParser.whisperInitialPrompt(from: customWords, language: language)
             // Long recordings (>25s) can drop phrases across Whisper's 30s window boundaries;
             // split cleanly on Silero VAD pauses when enabled.
             if useVADChunking && samples.count > 25 * 16000 {

@@ -40,11 +40,15 @@ enum BenchmarkScorer {
 
         var matched: [String] = []
         var missed: [String] = []
+        let refLower = reference.lowercased()
         let hypLower = hypothesis.lowercased()
         for term in keyTerms {
             let trimmed = term.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty else { continue }
-            if hypLower.contains(trimmed.lowercased()) {
+            let termLower = trimmed.lowercased()
+            // Only score terms that actually occur in this sample's reference text.
+            if !refLower.isEmpty && !refLower.contains(termLower) { continue }
+            if hypLower.contains(termLower) {
                 matched.append(trimmed)
             } else {
                 missed.append(trimmed)

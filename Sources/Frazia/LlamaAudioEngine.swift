@@ -17,7 +17,8 @@ enum Gemma4PromptBuilder {
         lines.append("- Use natural punctuation and capitalization.")
         lines.append("- Write numbers as digits when appropriate (for example, 1.7 or 2026).")
         if cleanupMode == .polish {
-            lines.append("- Remove hesitation sounds, stutters, and false starts while keeping the exact meaning.")
+            lines.append("- Remove hesitation sounds, conversational fillers (короче, слушай, ну, типа, uh, um, like), stutters, and false starts.")
+            lines.append("- If the speaker corrects themselves mid-sentence, delete the retracted part and keep only the final intended version.")
         }
         let words = CustomWordsParser.promptLine(from: customWords)
         if !words.isEmpty {

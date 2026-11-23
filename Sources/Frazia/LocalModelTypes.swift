@@ -121,6 +121,28 @@ enum CustomWordsParser {
     static func promptLine(from raw: String) -> String {
         parse(raw).joined(separator: ", ")
     }
+
+    /// Formats custom words as a properly capitalized and punctuated sentence for Whisper's
+    /// `initial_prompt`, preventing Whisper from mimicking an unpunctuated word list and
+    /// dropping sentence capitalization/periods.
+    static func whisperInitialPrompt(from raw: String, language: String) -> String {
+        let line = promptLine(from: raw)
+        guard !line.isEmpty else { return "" }
+        switch language.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "ru":
+            return "Привет! Используемые термины: \(line)."
+        case "uk":
+            return "Привіт! Терміни: \(line)."
+        case "de":
+            return "Hallo! Fachbegriffe: \(line)."
+        case "fr":
+            return "Bonjour ! Termes clés : \(line)."
+        case "es":
+            return "¡Hola! Términos clave: \(line)."
+        default:
+            return "Hello! Key terms: \(line)."
+        }
+    }
 }
 
 /// Maps Frazia language codes ("ru", "en", "auto", …) to human language names for LLM/ASR prompts.
