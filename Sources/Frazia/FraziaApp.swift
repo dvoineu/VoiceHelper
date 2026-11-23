@@ -271,16 +271,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private var engineTitle: String {
         switch state.provider {
         case .local:
+            let base: String
             if let model = ModelStore.shared.model(for: state.localModelID) {
                 switch model.engine {
                 case .whisper, .none:
-                    return "Whisper \(model.displayName)"
+                    base = "Whisper \(model.displayName)"
                 case .qwen3ASR, .gemma4Audio:
-                    return model.displayName
+                    base = model.displayName
                 }
+            } else {
+                let name = state.localModelID.split(separator: "-").map { $0.capitalized }.joined(separator: " ")
+                base = "Whisper \(name)"
             }
-            let name = state.localModelID.split(separator: "-").map { $0.capitalized }.joined(separator: " ")
-            return "Whisper \(name)"
+            if let preset = state.activeLocalPreset() {
+                return "\(base) · \(preset.title)"
+            }
+            return base
         case .openai: return "\(state.provider.shortLabel) · \(state.openAIModel)"
         case .deepgram: return "\(state.provider.shortLabel) · \(state.deepgramModel)"
         }
@@ -296,6 +302,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             item.state = provider == state.provider ? .on : .off
         }
         if state.provider == .local, state === AppState.shared {
+            menu.addItem(.separator())
+            let activePreset = state.activeLocalPreset()
+            for preset in LocalRecognitionPreset.allCases {
+                let item = menu.addItem(withTitle: preset.title, action: #selector(selectLocalPreset(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = preset.rawValue
+                item.state = activePreset == preset ? .on : .off
+            }
             menu.addItem(.separator())
             for row in ModelStore.shared.rows where row.isDownloaded {
                 let item = menu.addItem(withTitle: row.model.displayName, action: #selector(selectModel(_:)), keyEquivalent: "")
@@ -381,6 +395,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     @objc private func cancelDictation() { state.cancelDictation() }
     @objc private func selectProvider(_ item: NSMenuItem) {
         if let raw = item.representedObject as? String, let provider = STTProvider(rawValue: raw) { state.provider = provider }
+    }
+    @objc private func selectLocalPreset(_ item: NSMenuItem) {
+        if let raw = item.representedObject as? String, let preset = LocalRecognitionPreset(rawValue: raw) {
+            state.applyLocalPreset(preset)
+        }
     }
     @objc private func selectModel(_ item: NSMenuItem) {
         if let id = item.representedObject as? String { state.localModelID = id }

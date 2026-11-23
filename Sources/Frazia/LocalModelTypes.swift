@@ -70,6 +70,126 @@ enum TextCleanupMode: String, CaseIterable, Identifiable, Codable, Sendable {
     }
 }
 
+/// Preconfigured on-device speech + cleanup modes tuned on real Russian/English benchmarks.
+enum LocalRecognitionPreset: String, CaseIterable, Identifiable, Codable, Sendable {
+    case fast
+    case highAccuracy
+
+    struct ResolvedSpec: Equatable, Sendable {
+        let primaryModelID: String
+        let secondaryModelID: String
+        let cleanupModelID: String
+        let cleanupMode: TextCleanupMode
+        let crossCheckEnabled: Bool
+        let vadTrimSilenceEnabled: Bool
+        let missingModelIDs: [String]
+    }
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .fast: return String(localized: "Fast mode")
+        case .highAccuracy: return String(localized: "High accuracy")
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .fast: return String(localized: "Everyday dictation")
+        case .highAccuracy: return String(localized: "Two-model cross-check")
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .fast: return String(localized: "Whisper Turbo + Gemma 4 cleanup")
+        case .highAccuracy: return String(localized: "Whisper Turbo + Gemma 4 → Gemma 4")
+        }
+    }
+
+    var summary: String {
+        switch self {
+        case .fast:
+            return String(localized: "Recognizes with Whisper Large v3 Turbo and cleans punctuation, fillers, and self-corrections with Gemma 4 E4B (Text).")
+        case .highAccuracy:
+            return String(localized: "Runs Whisper Large v3 Turbo alongside Gemma 4 E2B and combines both transcripts with Gemma 4 E4B (Text) for maximum accuracy.")
+        }
+    }
+
+    private var primaryCandidates: [String] {
+        ["large-v3-turbo"]
+    }
+
+    private var secondaryCandidates: [String] {
+        switch self {
+        case .fast: return []
+        case .highAccuracy: return ["gemma-4-e2b-q4", "gemma-4-e4b-q4", "qwen3-asr-1.7b-8bit"]
+        }
+    }
+
+    private var cleanupCandidates: [String] {
+        switch self {
+        case .fast: return ["gemma-4-e4b-text-4bit", "qwen3.5-4b-4bit", "qwen3.5-9b-4bit"]
+        case .highAccuracy: return ["gemma-4-e4b-text-4bit", "qwen3.5-9b-4bit", "qwen3.5-4b-4bit"]
+        }
+    }
+
+    func resolve(isDownloaded: (String) -> Bool) -> ResolvedSpec {
+        let primary = primaryCandidates.first(where: isDownloaded) ?? primaryCandidates[0]
+        let cleanup = cleanupCandidates.first(where: isDownloaded) ?? cleanupCandidates[0]
+        let secondary: String
+        let crossCheck: Bool
+        switch self {
+        case .fast:
+            secondary = ""
+            crossCheck = false
+        case .highAccuracy:
+            secondary = secondaryCandidates.first(where: isDownloaded) ?? secondaryCandidates[0]
+            crossCheck = true
+        }
+
+        var missing: [String] = []
+        if !isDownloaded(primary) { missing.append(primary) }
+        if crossCheck && !isDownloaded(secondary) { missing.append(secondary) }
+        if !isDownloaded(cleanup) { missing.append(cleanup) }
+
+        return ResolvedSpec(
+            primaryModelID: primary,
+            secondaryModelID: secondary,
+            cleanupModelID: cleanup,
+            cleanupMode: .polish,
+            crossCheckEnabled: crossCheck,
+            vadTrimSilenceEnabled: true,
+            missingModelIDs: missing
+        )
+    }
+
+    static func matching(
+        provider: STTProvider,
+        localModelID: String,
+        secondaryLocalModelID: String,
+        cleanupModelID: String,
+        cleanupMode: TextCleanupMode,
+        crossCheckEnabled: Bool,
+        vadTrimSilenceEnabled: Bool,
+        isDownloaded: (String) -> Bool
+    ) -> LocalRecognitionPreset? {
+        guard provider == .local, vadTrimSilenceEnabled, cleanupMode != .off else { return nil }
+        for preset in Self.allCases {
+            let spec = preset.resolve(isDownloaded: isDownloaded)
+            guard localModelID == spec.primaryModelID,
+                  cleanupModelID == spec.cleanupModelID,
+                  crossCheckEnabled == spec.crossCheckEnabled else { continue }
+            if spec.crossCheckEnabled && secondaryLocalModelID != spec.secondaryModelID {
+                continue
+            }
+            return preset
+        }
+        return nil
+    }
+}
+
 /// One pinned file inside a multi-file model download (e.g. GGUF + mmproj).
 struct PinnedModelFile: Hashable, Sendable {
     let fileName: String

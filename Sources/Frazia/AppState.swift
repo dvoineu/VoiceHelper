@@ -468,6 +468,32 @@ final class AppState: ObservableObject {
     @Published var crossCheckEnabled: Bool = false { didSet { persist(crossCheckEnabled, "crossCheckEnabled") } }
     @Published var secondaryLocalModelID: String = "" { didSet { persist(secondaryLocalModelID, "secondaryLocalModelID") } }
 
+    func activeLocalPreset(isDownloaded: ((String) -> Bool)? = nil) -> LocalRecognitionPreset? {
+        let check: (String) -> Bool = isDownloaded ?? { ModelStore.shared.isDownloaded($0) }
+        return LocalRecognitionPreset.matching(
+            provider: provider,
+            localModelID: localModelID,
+            secondaryLocalModelID: secondaryLocalModelID,
+            cleanupModelID: cleanupModelID,
+            cleanupMode: textCleanupMode,
+            crossCheckEnabled: crossCheckEnabled,
+            vadTrimSilenceEnabled: vadTrimSilenceEnabled,
+            isDownloaded: check
+        )
+    }
+
+    func applyLocalPreset(_ preset: LocalRecognitionPreset, isDownloaded: ((String) -> Bool)? = nil) {
+        let check: (String) -> Bool = isDownloaded ?? { ModelStore.shared.isDownloaded($0) }
+        let spec = preset.resolve(isDownloaded: check)
+        provider = .local
+        localModelID = spec.primaryModelID
+        cleanupModelID = spec.cleanupModelID
+        textCleanupMode = spec.cleanupMode
+        crossCheckEnabled = spec.crossCheckEnabled
+        secondaryLocalModelID = spec.secondaryModelID
+        vadTrimSilenceEnabled = spec.vadTrimSilenceEnabled
+    }
+
     @Published var openAIBaseURL: String = "https://api.openai.com/v1" {
         didSet {
             persist(openAIBaseURL, "openAIBaseURL")

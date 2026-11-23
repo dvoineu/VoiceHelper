@@ -20,6 +20,79 @@ final class LocalMultiModelTests: XCTestCase {
         XCTAssertEqual(CustomWordsParser.whisperInitialPrompt(from: "   ", language: "ru"), "")
     }
 
+    func testLocalRecognitionPresetsResolveAndMatch() {
+        let allDownloaded: Set<String> = [
+            "large-v3-turbo", "gemma-4-e2b-q4", "gemma-4-e4b-q4",
+            "gemma-4-e4b-text-4bit", "qwen3.5-4b-4bit", "qwen3.5-9b-4bit",
+        ]
+        let fast = LocalRecognitionPreset.fast.resolve(isDownloaded: { allDownloaded.contains($0) })
+        XCTAssertEqual(fast.primaryModelID, "large-v3-turbo")
+        XCTAssertEqual(fast.cleanupModelID, "gemma-4-e4b-text-4bit")
+        XCTAssertEqual(fast.cleanupMode, .polish)
+        XCTAssertFalse(fast.crossCheckEnabled)
+        XCTAssertTrue(fast.vadTrimSilenceEnabled)
+        XCTAssertTrue(fast.missingModelIDs.isEmpty)
+
+        let accuracy = LocalRecognitionPreset.highAccuracy.resolve(isDownloaded: { allDownloaded.contains($0) })
+        XCTAssertEqual(accuracy.primaryModelID, "large-v3-turbo")
+        XCTAssertEqual(accuracy.secondaryModelID, "gemma-4-e2b-q4")
+        XCTAssertEqual(accuracy.cleanupModelID, "gemma-4-e4b-text-4bit")
+        XCTAssertEqual(accuracy.cleanupMode, .polish)
+        XCTAssertTrue(accuracy.crossCheckEnabled)
+        XCTAssertTrue(accuracy.missingModelIDs.isEmpty)
+
+        // Fallback when only Qwen 3.5 4B and Gemma 4 E4B audio are downloaded.
+        let partial: Set<String> = ["large-v3-turbo", "gemma-4-e4b-q4", "qwen3.5-4b-4bit"]
+        let partialAccuracy = LocalRecognitionPreset.highAccuracy.resolve(isDownloaded: { partial.contains($0) })
+        XCTAssertEqual(partialAccuracy.secondaryModelID, "gemma-4-e4b-q4")
+        XCTAssertEqual(partialAccuracy.cleanupModelID, "qwen3.5-4b-4bit")
+        XCTAssertTrue(partialAccuracy.missingModelIDs.isEmpty)
+
+        // Missing models are reported accurately when none are downloaded.
+        let noneMissing = LocalRecognitionPreset.highAccuracy.resolve(isDownloaded: { _ in false })
+        XCTAssertEqual(noneMissing.missingModelIDs, ["large-v3-turbo", "gemma-4-e2b-q4", "gemma-4-e4b-text-4bit"])
+
+        // Matching identifies Fast, High accuracy, and nil (custom).
+        XCTAssertEqual(
+            LocalRecognitionPreset.matching(
+                provider: .local,
+                localModelID: "large-v3-turbo",
+                secondaryLocalModelID: "",
+                cleanupModelID: "gemma-4-e4b-text-4bit",
+                cleanupMode: .polish,
+                crossCheckEnabled: false,
+                vadTrimSilenceEnabled: true,
+                isDownloaded: { allDownloaded.contains($0) }
+            ),
+            .fast
+        )
+        XCTAssertEqual(
+            LocalRecognitionPreset.matching(
+                provider: .local,
+                localModelID: "large-v3-turbo",
+                secondaryLocalModelID: "gemma-4-e2b-q4",
+                cleanupModelID: "gemma-4-e4b-text-4bit",
+                cleanupMode: .fixErrors,
+                crossCheckEnabled: true,
+                vadTrimSilenceEnabled: true,
+                isDownloaded: { allDownloaded.contains($0) }
+            ),
+            .highAccuracy
+        )
+        XCTAssertNil(
+            LocalRecognitionPreset.matching(
+                provider: .local,
+                localModelID: "qwen3-asr-1.7b-8bit",
+                secondaryLocalModelID: "",
+                cleanupModelID: "gemma-4-e4b-text-4bit",
+                cleanupMode: .polish,
+                crossCheckEnabled: false,
+                vadTrimSilenceEnabled: true,
+                isDownloaded: { allDownloaded.contains($0) }
+            )
+        )
+    }
+
     func testLanguageNamesMapping() {
         XCTAssertEqual(LanguageNames.englishName(for: "ru"), "Russian")
         XCTAssertEqual(LanguageNames.englishName(for: "en"), "English")

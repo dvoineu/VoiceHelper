@@ -661,6 +661,9 @@ struct RecognitionTab: View {
 
             switch state.provider {
             case .local:
+                if !isOnboarding {
+                    localModeSection
+                }
                 localSection
             case .openai:
                 cloudSection(for: .openai)
@@ -696,6 +699,41 @@ struct RecognitionTab: View {
             ModelComparisonSheet(state: state, record: nil)
         }
         #endif
+    }
+
+    private var localModeSection: some View {
+        let activePreset = state.activeLocalPreset(isDownloaded: { models.isDownloaded($0) })
+        let missingNames: [String] = {
+            guard let activePreset else { return [] }
+            let spec = activePreset.resolve(isDownloaded: { models.isDownloaded($0) })
+            return spec.missingModelIDs.map { models.model(for: $0)?.displayName ?? $0 }
+        }()
+        return Section(String(localized: "Recognition mode")) {
+            HStack(alignment: .top, spacing: 10) {
+                ForEach(LocalRecognitionPreset.allCases) { preset in
+                    ChoiceCard(
+                        title: preset.title,
+                        subtitle: preset.subtitle,
+                        detail: preset.detail,
+                        isOn: activePreset == preset
+                    ) {
+                        state.applyLocalPreset(preset, isDownloaded: { models.isDownloaded($0) })
+                    }
+                }
+            }
+            if let activePreset {
+                SettingCaption(activePreset.summary)
+            } else {
+                SettingCaption(String(localized: "Custom combination selected below. Choose a mode above to switch back anytime."))
+            }
+            if !missingNames.isEmpty {
+                let list = missingNames.joined(separator: ", ")
+                InlineNotice(
+                    tone: .attention,
+                    text: String(localized: "Download \(list) below to use this mode.")
+                )
+            }
+        }
     }
 
     private var localSection: some View {
