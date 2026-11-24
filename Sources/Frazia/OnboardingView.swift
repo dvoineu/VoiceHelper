@@ -23,6 +23,7 @@ struct OnboardingView: View {
         case .local:
             engine = models.isDownloaded(state.localModelID)
                 || models.rows.contains { $0.id == state.localModelID && $0.isDownloading }
+                || models.presetDownload != nil
         case .openai, .deepgram:
             let key = state.provider == .openai ? state.openAIKey : state.deepgramKey
             let model = state.provider == .openai ? state.openAIModel : state.deepgramModel

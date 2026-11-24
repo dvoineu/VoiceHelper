@@ -615,7 +615,14 @@ struct RecognitionTab: View {
     var isOnboarding = false
     @ObservedObject private var models = ModelStore.shared
     @State private var useCustomURL = false
+    @State private var confirmingUnusedCleanup = false
+    #if FRAZIA_DEV_BENCHMARK
     @State private var pendingSelectionModelID: String?
+    @State private var selectedLocalEngine: LocalASREngineKind = .whisper
+    @State private var modelPendingDelete: ModelStore.LocalModel?
+    @State private var showingComparisonSheet = false
+    @State private var showManualModelControls = false
+    #endif
 
     private enum ServerPreset: String, CaseIterable, Identifiable {
         case openAI
@@ -657,11 +664,25 @@ struct RecognitionTab: View {
 
             switch state.provider {
             case .local:
-                localSection
+                localModeSection
             case .openai:
                 cloudSection(for: .openai)
             case .deepgram:
                 cloudSection(for: .deepgram)
+            }
+            if !isOnboarding {
+                customWordsSection
+                #if FRAZIA_DEV_BENCHMARK
+                if AppIdentity.isDevelopment() {
+                    developerToolsSection
+                    if showManualModelControls {
+                        if state.provider == .local {
+                            localSection
+                        }
+                        cleanupSection
+                    }
+                }
+                #endif
             }
             if isOnboarding {
                 Section(String(localized: "Dictation storage")) {
@@ -674,86 +695,309 @@ struct RecognitionTab: View {
         .formStyle(.grouped)
         .onAppear {
             useCustomURL = currentPreset == .custom
+            #if FRAZIA_DEV_BENCHMARK
+            if let activeEngine = models.model(for: state.localModelID)?.engine {
+                selectedLocalEngine = activeEngine
+            }
+            #endif
+        }
+        #if FRAZIA_DEV_BENCHMARK
+        .onChange(of: state.localModelID) { newID in
+            if let engine = models.model(for: newID)?.engine {
+                selectedLocalEngine = engine
+            }
+        }
+        .sheet(isPresented: $showingComparisonSheet) {
+            ModelComparisonSheet(state: state, record: nil)
+        }
+        .alert(
+            modelPendingDelete.map { String(localized: "Delete \($0.displayName)?") } ?? "",
+            isPresented: Binding(
+                get: { modelPendingDelete != nil },
+                set: { if !$0 { modelPendingDelete = nil } }
+            ),
+            presenting: modelPendingDelete
+        ) { model in
+            Button(String(localized: "Delete Model"), role: .destructive) {
+                models.delete(model)
+                modelPendingDelete = nil
+            }
+            Button(String(localized: "Cancel"), role: .cancel) {
+                modelPendingDelete = nil
+            }
+        } message: { model in
+            Text(String(localized: "Removes \(String(model.sizeMB)) MB from this Mac. You can download it again anytime."))
+        }
+        #endif
+        .alert(
+            String(localized: "Remove unused models?"),
+            isPresented: $confirmingUnusedCleanup
+        ) {
+            Button(String(localized: "Remove Models"), role: .destructive) {
+                models.deleteUnusedModels(keeping: state.activeLocalModelIDs)
+            }
+            Button(String(localized: "Cancel"), role: .cancel) {}
+        } message: {
+            let unusedLabel = ModelStore.formatByteCount(models.unusedDownloadedBytes(keeping: state.activeLocalModelIDs))
+            Text(String(localized: "Frees \(unusedLabel) on this Mac by removing models not used by your active mode. You can download them again anytime."))
+        }
+    }
+
+    private var localModeSection: some View {
+        let hardware = MacHardware.current
+        let recommendedPreset = LocalRecognitionPreset.recommended(for: hardware)
+        let activePreset = state.activeLocalPreset(hardware: hardware, isDownloaded: { models.isDownloaded($0) })
+        let unusedBytes = models.unusedDownloadedBytes(keeping: state.activeLocalModelIDs)
+
+        return Section {
+            SettingCaption(LocalRecognitionPreset.hardwareSummary(for: hardware))
+            if isOnboarding, let available = models.availableBytes {
+                SettingCaption(String(localized: "Available disk space: \(ByteCountFormatter.string(fromByteCount: available, countStyle: .file))"))
+            }
+
+            ForEach(LocalRecognitionPreset.allCases) { preset in
+                let spec = preset.resolve(hardware: hardware, isDownloaded: { models.isDownloaded($0) })
+                presetRowView(
+                    preset: preset,
+                    spec: spec,
+                    isActive: activePreset == preset,
+                    isRecommended: preset == recommendedPreset,
+                    prominentDownload: preset == recommendedPreset && activePreset == nil,
+                    hardware: hardware
+                )
+            }
+
+            if !isOnboarding && state.textCleanupMode != .off {
+                Picker(String(localized: "Text cleanup style"), selection: $state.textCleanupMode) {
+                    Text(TextCleanupMode.fixErrors.title).tag(TextCleanupMode.fixErrors)
+                    Text(TextCleanupMode.polish.title).tag(TextCleanupMode.polish)
+                }
+                SettingCaption(state.textCleanupMode.caption)
+            }
+        } header: {
+            Text(String(localized: "Recognition mode"))
+        } footer: {
+            VStack(alignment: .leading, spacing: 6) {
+                if activePreset == nil && !isOnboarding {
+                    #if FRAZIA_DEV_BENCHMARK
+                    if AppIdentity.isDevelopment() {
+                        SettingCaption(String(localized: "Custom combination selected below. Choose a mode above to switch back anytime."))
+                    } else {
+                        let name = models.model(for: state.localModelID)?.displayName ?? state.localModelID
+                        SettingCaption(String(localized: "Previous model (\(name)) is active. Choose a mode above anytime."))
+                    }
+                    #else
+                    let name = models.model(for: state.localModelID)?.displayName ?? state.localModelID
+                    SettingCaption(String(localized: "Previous model (\(name)) is active. Choose a mode above anytime."))
+                    #endif
+                }
+                SettingCaption(String(localized: "Models stay in memory for 5 minutes after dictation and unload automatically when macOS needs RAM."))
+                if !isOnboarding {
+                    HStack {
+                        SettingCaption(String(localized: "Storage used: \(ModelStore.formatByteCount(models.totalDownloadedBytes))"))
+                        Spacer()
+                        if unusedBytes > 0 {
+                            Button(String(localized: "Remove Unused (\(ModelStore.formatByteCount(unusedBytes)))"), role: .destructive) {
+                                confirmingUnusedCleanup = true
+                            }
+                            .buttonStyle(.link)
+                            .font(.caption)
+                            .disabled(models.isDownloading || state.phase != .idle)
+                            Text("·").font(.caption).foregroundStyle(.secondary)
+                        }
+                        Button(String(localized: "Show in Finder")) { models.revealDirectoryInFinder() }
+                            .buttonStyle(.link)
+                            .font(.caption)
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func presetRowView(
+        preset: LocalRecognitionPreset,
+        spec: LocalRecognitionPreset.ResolvedSpec,
+        isActive: Bool,
+        isRecommended: Bool,
+        prominentDownload: Bool,
+        hardware: MacHardware
+    ) -> some View {
+        let batch = models.presetDownload?.preset == preset ? models.presetDownload : nil
+        let remainingBytes = models.remainingDownloadBytes(for: spec.requiredModelIDs)
+        let totalBytes = models.totalBytes(for: spec.requiredModelIDs)
+        let remainingLabel = ModelStore.formatByteCount(remainingBytes)
+        let totalLabel = ModelStore.formatByteCount(totalBytes)
+        let ramLabel = String(format: "%.1f", spec.estimatedRAMGB)
+        let modelChain = spec.requiredModelIDs
+            .map { models.model(for: $0)?.displayName ?? $0 }
+            .joined(separator: " + ")
+        let rowError = models.presetDownloadErrors[preset]
+
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .top, spacing: 12) {
+                Button {
+                    guard spec.isSupported else { return }
+                    if spec.missingModelIDs.isEmpty {
+                        state.applyLocalPreset(preset, hardware: hardware, isDownloaded: { models.isDownloaded($0) })
+                    } else if !models.isDownloading && state.phase == .idle {
+                        startPresetDownload(preset, spec: spec, hardware: hardware)
+                    }
+                } label: {
+                    HStack(alignment: .top, spacing: 10) {
+                        Image(systemName: presetIconName(isActive: isActive, isSupported: spec.isSupported, isDownloading: batch != nil))
+                            .foregroundStyle(isActive ? Tone.accent.color : .secondary)
+                            .padding(.top, 2)
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack(spacing: 6) {
+                                Text(preset.title)
+                                    .fontWeight(.medium)
+                                    .foregroundStyle(spec.isSupported ? .primary : .secondary)
+                                if isRecommended {
+                                    StatusBadge(String(localized: "Recommended for your Mac"), tone: .accent)
+                                }
+                                if preset.minimumMemoryGB >= 16 {
+                                    StatusBadge(
+                                        String(localized: "\(String(preset.minimumMemoryGB)) GB+ RAM"),
+                                        tone: spec.isSupported ? .neutral : .attention
+                                    )
+                                }
+                            }
+                            if let unsupportedReason = spec.unsupportedReason {
+                                SettingCaption(unsupportedReason)
+                            } else {
+                                SettingCaption(preset.whenToUse)
+                                SettingCaption(String(localized: "\(modelChain) · ~\(ramLabel) GB RAM · \(totalLabel) on disk"))
+                            }
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+                .disabled(!spec.isSupported || (batch != nil))
+
+                Spacer(minLength: 8)
+
+                if !spec.isSupported {
+                    Text(spec.requiresAppleSilicon && !hardware.isAppleSilicon
+                         ? String(localized: "Apple Silicon")
+                         : String(localized: "\(String(spec.minimumMemoryGB)) GB+ RAM"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .padding(.top, 2)
+                } else if let batch {
+                    HStack(spacing: 6) {
+                        ProgressView(value: batch.overallProgress)
+                            .frame(width: 84)
+                        Text("\(Int((batch.overallProgress * 100).rounded()))%")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                        Button(String(localized: "Cancel")) { models.cancelPresetDownload() }
+                            .controlSize(.small)
+                    }
+                } else if isActive && spec.missingModelIDs.isEmpty {
+                    StatusBadge(String(localized: "In use"), tone: .success)
+                } else if spec.missingModelIDs.isEmpty {
+                    Button(String(localized: "Select")) {
+                        state.applyLocalPreset(preset, hardware: hardware, isDownloaded: { models.isDownloaded($0) })
+                    }
+                    .controlSize(.small)
+                } else if prominentDownload {
+                    Button(String(localized: "Download \(remainingLabel)")) {
+                        startPresetDownload(preset, spec: spec, hardware: hardware)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                    .disabled(models.isDownloading || state.phase != .idle)
+                } else {
+                    Button(String(localized: "Download \(remainingLabel)")) {
+                        startPresetDownload(preset, spec: spec, hardware: hardware)
+                    }
+                    .controlSize(.small)
+                    .disabled(models.isDownloading || state.phase != .idle)
+                }
+            }
+
+            if let batch {
+                SettingCaption(
+                    String(localized: "Downloading \(String(batch.stepNumber)) of \(String(batch.totalSteps)): \(batch.currentModelName)…")
+                )
+                .padding(.leading, 24)
+            }
+
+            if let rowError {
+                InlineNotice(
+                    tone: .failure,
+                    text: rowError,
+                    action: (String(localized: "Retry"), { startPresetDownload(preset, spec: spec, hardware: hardware) })
+                )
+            }
+        }
+        .opacity(spec.isSupported ? 1.0 : 0.65)
+    }
+
+    private func presetIconName(isActive: Bool, isSupported: Bool, isDownloading: Bool) -> String {
+        if !isSupported { return "lock.circle" }
+        if isDownloading { return "arrow.down.circle" }
+        return isActive ? "checkmark.circle.fill" : "circle"
+    }
+
+    private func startPresetDownload(
+        _ preset: LocalRecognitionPreset,
+        spec: LocalRecognitionPreset.ResolvedSpec,
+        hardware: MacHardware
+    ) {
+        models.downloadPreset(preset, modelIDs: spec.missingModelIDs) {
+            state.applyLocalPreset(preset, hardware: hardware, isDownloaded: { models.isDownloaded($0) })
+        }
+    }
+
+    #if FRAZIA_DEV_BENCHMARK
+    private var developerToolsSection: some View {
+        Section(String(localized: "Developer tools")) {
+            HStack {
+                Toggle(String(localized: "Manual model controls"), isOn: $showManualModelControls)
+                Spacer()
+                Button(String(localized: "Compare models…")) { showingComparisonSheet = true }
+                    .controlSize(.small)
+            }
         }
     }
 
     private var localSection: some View {
         let recommendation = ModelRecommendation.current(language: state.languageCode)
         let recommendedID = recommendation.modelID
+        let visibleEngine: LocalASREngineKind = isOnboarding ? .whisper : selectedLocalEngine
+        let displayedRows = models.speechRows(for: visibleEngine, language: state.languageCode)
         return Section {
             if isOnboarding {
                 if let available = models.availableBytes {
                     SettingCaption(String(localized: "Available disk space: \(ByteCountFormatter.string(fromByteCount: available, countStyle: .file))"))
                 }
                 SettingCaption(String(localized: "Choose a model. You can try dictation while a download is in progress."))
+            } else {
+                Picker(String(localized: "Local runtime"), selection: $selectedLocalEngine) {
+                    ForEach(LocalASREngineKind.allCases) { engine in
+                        Text(engine.title).tag(engine)
+                    }
+                }
+                .pickerStyle(.segmented)
+                SettingCaption(visibleEngine.caption)
             }
-            ForEach(models.orderedRows(for: state.languageCode)) { row in
-                let isSelected = state.localModelID == row.model.id && row.isDownloaded
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 12) {
-                        Button {
-                            if row.isDownloaded {
-                                state.localModelID = row.model.id
-                            } else if !models.isDownloading {
-                                selectAndDownload(row.model)
-                            }
-                        } label: {
-                            HStack(spacing: 10) {
-                                Image(systemName: isSelected ? "checkmark.circle.fill" : (row.isDownloading ? "arrow.down.circle" : "circle"))
-                                    .foregroundStyle(isSelected ? Tone.accent.color : .secondary)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    HStack(spacing: 6) {
-                                        Text(row.model.displayName)
-                                            .fontWeight(.medium)
-                                            .foregroundStyle(.primary)
-                                        if row.model.id == recommendedID {
-                                            StatusBadge(String(localized: "Recommended for your Mac"), tone: .accent)
-                                        }
-                                    }
-                                    SettingCaption(String(localized: "\(row.model.summary) · \(row.model.sizeMB) MB"))
-                                    if row.model.id == recommendedID {
-                                        SettingCaption(recommendation.reason)
-                                    }
-                                }
-                            }
-                        }
-                        .buttonStyle(.plain)
 
-                        Spacer()
+            ForEach(displayedRows) { row in
+                modelRowView(
+                    row: row,
+                    isSelected: state.localModelID == row.model.id && row.isDownloaded,
+                    isRecommended: visibleEngine == .whisper && row.model.id == recommendedID,
+                    recommendationReason: recommendation.reason,
+                    onSelect: { state.localModelID = row.model.id },
+                    onDownload: { selectAndDownload(row.model) }
+                )
+            }
 
-                        if row.isDownloading {
-                            ProgressView(value: row.progress)
-                                .frame(width: 90)
-                            Text("\(Int((row.progress * 100).rounded()))%")
-                                .font(.caption.monospacedDigit())
-                                .foregroundStyle(.secondary)
-                            Button(String(localized: "Cancel")) { models.cancelDownload(row.model) }
-                                .controlSize(.small)
-                        } else if isSelected {
-                            StatusBadge(String(localized: "In use"), tone: .success)
-                        } else if row.isDownloaded {
-                            Button(String(localized: "Select")) { state.localModelID = row.model.id }
-                                .controlSize(.small)
-                        } else {
-                            Button(String(localized: "Download")) { selectAndDownload(row.model) }
-                                .controlSize(.small)
-                                .disabled(models.isDownloading)
-                        }
-                    }
-                    if let error = row.error {
-                        InlineNotice(
-                            tone: .failure,
-                            text: error,
-                            action: (String(localized: "Retry"), { selectAndDownload(row.model) })
-                        )
-                    }
-                }
-                .contextMenu {
-                    if row.isDownloaded {
-                        Button(String(localized: "Show in Finder")) { models.revealInFinder(row.model) }
-                        Button(String(localized: "Delete"), role: .destructive) { models.delete(row.model) }
-                    }
-                }
+            if !isOnboarding {
+                Toggle(String(localized: "Trim silence before recognition"), isOn: $state.vadTrimSilenceEnabled)
+                SettingCaption(String(localized: "Removes leading and trailing pauses with voice detection to reduce errors and speed up local models."))
             }
         } header: {
             Text(String(localized: "Model on this Mac"))
@@ -761,11 +1005,176 @@ struct RecognitionTab: View {
             HStack {
                 SettingCaption(String(localized: "Downloaded \(models.totalDownloadedMB) MB"))
                 Spacer()
+                #if FRAZIA_DEV_BENCHMARK
+                if !isOnboarding && AppIdentity.isDevelopment() {
+                    Button(String(localized: "Compare models…")) { showingComparisonSheet = true }
+                        .buttonStyle(.link)
+                        .font(.caption)
+                    Text("·").font(.caption).foregroundStyle(.secondary)
+                }
+                #endif
                 Button(String(localized: "Show in Finder")) { models.revealDirectoryInFinder() }
                     .buttonStyle(.link)
                     .font(.caption)
             }
         }
+    }
+
+    private var cleanupSection: some View {
+        let secondaryCandidates = models.downloadedSpeechModels.filter { $0.id != state.localModelID }
+        return Section {
+            Picker(String(localized: "Cleanup mode"), selection: $state.textCleanupMode) {
+                ForEach(TextCleanupMode.allCases) { mode in
+                    Text(mode.title).tag(mode)
+                }
+            }
+            SettingCaption(state.textCleanupMode.caption)
+
+            if state.textCleanupMode != .off {
+                ForEach(models.cleanupRows) { row in
+                    modelRowView(
+                        row: row,
+                        isSelected: state.cleanupModelID == row.model.id && row.isDownloaded,
+                        isRecommended: false,
+                        recommendationReason: "",
+                        onSelect: { state.cleanupModelID = row.model.id },
+                        onDownload: { selectAndDownloadCleanup(row.model) }
+                    )
+                }
+
+                if !models.isDownloaded(state.cleanupModelID) {
+                    InlineNotice(
+                        tone: .attention,
+                        text: String(localized: "Download a cleanup model above to enable on-device text cleanup.")
+                    )
+                }
+
+                if state.provider == .local {
+                    Toggle(String(localized: "Cross-check with a second model"), isOn: $state.crossCheckEnabled)
+                    SettingCaption(String(localized: "Runs a second speech model on the same audio and resolves differences with the cleanup model."))
+                    if state.crossCheckEnabled {
+                        if secondaryCandidates.isEmpty {
+                            SettingCaption(String(localized: "Download at least two speech models to use cross-checking."))
+                        } else {
+                            Picker(String(localized: "Second speech model"), selection: $state.secondaryLocalModelID) {
+                                Text(String(localized: "None")).tag("")
+                                ForEach(secondaryCandidates) { model in
+                                    Text(model.displayName).tag(model.id)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } header: {
+            Text(String(localized: "Text cleanup"))
+        } footer: {
+            SettingCaption(String(localized: "Refines recognized text on this Mac using Qwen 3.5 or Gemma 4."))
+        }
+    }
+
+    @ViewBuilder
+    private func modelRowView(
+        row: ModelStore.Row,
+        isSelected: Bool,
+        isRecommended: Bool,
+        recommendationReason: String,
+        onSelect: @escaping () -> Void,
+        onDownload: @escaping () -> Void
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 12) {
+                Button {
+                    if row.isDownloaded {
+                        onSelect()
+                    } else if !models.isDownloading {
+                        onDownload()
+                    }
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: isSelected ? "checkmark.circle.fill" : (row.isDownloading ? "arrow.down.circle" : "circle"))
+                            .foregroundStyle(isSelected ? Tone.accent.color : .secondary)
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 6) {
+                                Text(row.model.displayName)
+                                    .fontWeight(.medium)
+                                    .foregroundStyle(.primary)
+                                if isRecommended {
+                                    StatusBadge(String(localized: "Recommended for your Mac"), tone: .accent)
+                                }
+                            }
+                            SettingCaption(String(localized: "\(row.model.summary) · \(row.model.sizeMB) MB"))
+                            if isRecommended {
+                                SettingCaption(recommendationReason)
+                            }
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+
+                Spacer()
+
+                if row.isDownloading {
+                    ProgressView(value: row.progress)
+                        .frame(width: 90)
+                    Text("\(Int((row.progress * 100).rounded()))%")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                    Button(String(localized: "Cancel")) { models.cancelDownload(row.model) }
+                        .controlSize(.small)
+                } else if isSelected {
+                    StatusBadge(String(localized: "In use"), tone: .success)
+                } else if row.isDownloaded {
+                    Button(String(localized: "Select")) { onSelect() }
+                        .controlSize(.small)
+                } else {
+                    Button(String(localized: "Download")) { onDownload() }
+                        .controlSize(.small)
+                        .disabled(models.isDownloading)
+                }
+
+                if !isOnboarding && row.isDownloaded && !row.isDownloading {
+                    Button(role: .destructive) {
+                        modelPendingDelete = row.model
+                    } label: {
+                        Image(systemName: "trash")
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.borderless)
+                    .controlSize(.small)
+                    .disabled(state.phase != .idle)
+                    .help(String(localized: "Delete model \(row.model.displayName)"))
+                    .accessibilityLabel(String(localized: "Delete model \(row.model.displayName)"))
+                }
+            }
+            if let error = row.error {
+                InlineNotice(
+                    tone: .failure,
+                    text: error,
+                    action: (String(localized: "Retry"), onDownload)
+                )
+            }
+        }
+        .contextMenu {
+            if row.isDownloaded {
+                Button(String(localized: "Show in Finder")) { models.revealInFinder(row.model) }
+                Button(String(localized: "Delete"), role: .destructive) { modelPendingDelete = row.model }
+                    .disabled(state.phase != .idle)
+            }
+        }
+    }
+
+    private func selectAndDownloadCleanup(_ model: ModelStore.LocalModel) {
+        pendingSelectionModelID = model.id
+        let previous = models.onDownloadCompleted
+        models.onDownloadCompleted = { id in
+            previous?(id)
+            if pendingSelectionModelID == id {
+                state.cleanupModelID = id
+                pendingSelectionModelID = nil
+            }
+        }
+        models.download(model)
     }
 
     private func selectAndDownload(_ model: ModelStore.LocalModel) {
@@ -784,6 +1193,28 @@ struct RecognitionTab: View {
             }
         }
         models.download(model)
+    }
+    #endif
+
+    private var customWordsSection: some View {
+        Section {
+            TextEditor(text: $state.customWords)
+                .font(.body)
+                .frame(minHeight: 54, maxHeight: 96)
+                .scrollContentBackground(.hidden)
+                .padding(6)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(Color(nsColor: .textBackgroundColor))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .strokeBorder(Color.secondary.opacity(0.25), lineWidth: 1)
+                )
+            SettingCaption(String(localized: "Names, project titles, and technical terms separated by commas or new lines."))
+        } header: {
+            Text(String(localized: "Custom words"))
+        }
     }
 
     private var currentPreset: ServerPreset {

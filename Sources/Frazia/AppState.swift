@@ -82,7 +82,7 @@ enum STTProvider: String, CaseIterable, Identifiable, Codable, Sendable {
 
     var cardSubtitle: String {
         switch self {
-        case .local: return "Whisper"
+        case .local: return String(localized: "Offline models")
         case .deepgram: return String(localized: "Streaming")
         case .openai: return String(localized: "Cloud API")
         }
@@ -461,6 +461,62 @@ final class AppState: ObservableObject {
     private var targetApp: TargetApp?
 
     @Published var localModelID: String = "base" { didSet { persist(localModelID, "localModelID") } }
+    @Published var vadTrimSilenceEnabled: Bool = true { didSet { persist(vadTrimSilenceEnabled, "vadTrimSilenceEnabled") } }
+    @Published var textCleanupMode: TextCleanupMode = .off { didSet { persist(textCleanupMode.rawValue, "textCleanupMode") } }
+    @Published var cleanupModelID: String = "qwen3.5-4b-4bit" { didSet { persist(cleanupModelID, "cleanupModelID") } }
+    @Published var customWords: String = "" { didSet { persist(customWords, "customWords") } }
+    @Published var crossCheckEnabled: Bool = false { didSet { persist(crossCheckEnabled, "crossCheckEnabled") } }
+    @Published var secondaryLocalModelID: String = "" { didSet { persist(secondaryLocalModelID, "secondaryLocalModelID") } }
+
+    /// Model IDs currently required by the active local configuration.
+    var activeLocalModelIDs: Set<String> {
+        var ids: Set<String> = []
+        if !localModelID.isEmpty { ids.insert(localModelID) }
+        if textCleanupMode != .off {
+            if !cleanupModelID.isEmpty { ids.insert(cleanupModelID) }
+            if crossCheckEnabled, !secondaryLocalModelID.isEmpty {
+                ids.insert(secondaryLocalModelID)
+            }
+        }
+        return ids
+    }
+
+    func activeLocalPreset(
+        hardware: MacHardware = .current,
+        isDownloaded: ((String) -> Bool)? = nil
+    ) -> LocalRecognitionPreset? {
+        let check: (String) -> Bool = isDownloaded ?? { ModelStore.shared.isDownloaded($0) }
+        return LocalRecognitionPreset.matching(
+            provider: provider,
+            localModelID: localModelID,
+            secondaryLocalModelID: secondaryLocalModelID,
+            cleanupModelID: cleanupModelID,
+            cleanupMode: textCleanupMode,
+            crossCheckEnabled: crossCheckEnabled,
+            vadTrimSilenceEnabled: vadTrimSilenceEnabled,
+            hardware: hardware,
+            isDownloaded: check
+        )
+    }
+
+    func applyLocalPreset(
+        _ preset: LocalRecognitionPreset,
+        hardware: MacHardware = .current,
+        isDownloaded: ((String) -> Bool)? = nil
+    ) {
+        let check: (String) -> Bool = isDownloaded ?? { ModelStore.shared.isDownloaded($0) }
+        let spec = preset.resolve(hardware: hardware, isDownloaded: check)
+        guard spec.isSupported else { return }
+        provider = .local
+        localModelID = spec.primaryModelID
+        if !spec.cleanupModelID.isEmpty {
+            cleanupModelID = spec.cleanupModelID
+        }
+        textCleanupMode = spec.cleanupMode
+        crossCheckEnabled = spec.crossCheckEnabled
+        secondaryLocalModelID = spec.secondaryModelID
+        vadTrimSilenceEnabled = spec.vadTrimSilenceEnabled
+    }
 
     @Published var openAIBaseURL: String = "https://api.openai.com/v1" {
         didSet {
@@ -1225,6 +1281,11 @@ final class AppState: ObservableObject {
         try await dictations.save(saved, raw: raw, text: raw, keepAudio: true, needsReview: result.requiresReview, lease: lease)
         try checkSession(operation)
         var text = try await processText(raw).trimmingCharacters(in: .whitespacesAndNewlines)
+        if recognize == nil {
+            text = try await refineRecognizedText(text, recording: recording, config: config)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        try checkSession(operation)
         var submit = submit
         if voiceCommandsEnabled {
             let commands = VoiceCommands.apply(text)
@@ -1487,13 +1548,22 @@ final class AppState: ObservableObject {
     private func requestTranscription(_ recording: AudioRecorder.Recording, config: TranscriptionConfig) async throws -> String {
         switch config.provider {
         case .local:
-            guard let modelPath = ModelStore.shared.modelPath(for: config.modelID) else {
-                throw TranscriptionError.modelMissing(config.modelID)
+            let samples: [Float]
+            if vadTrimSilenceEnabled {
+                samples = await SpeechDetector.shared.trimSilence(samples: recording.samples)
+            } else {
+                samples = recording.samples
             }
-            return try await WhisperEngine.shared.transcribe(
-                samples: recording.samples,
-                modelPath: modelPath,
-                language: config.language
+            try Task.checkCancellation()
+            let willRunCleanup = textCleanupMode != .off && ModelStore.shared.modelPath(for: cleanupModelID) != nil
+            return try await LocalTranscriptionPipeline.transcribeSingleModel(
+                samples: samples,
+                modelID: config.modelID,
+                language: config.language,
+                customWords: customWords,
+                cleanupMode: willRunCleanup ? .off : textCleanupMode,
+                useWhisperBeamSearch: LocalTranscriptionPipeline.shouldUseBeamSearch(for: config.modelID),
+                useVADChunking: vadTrimSilenceEnabled
             )
 
         case .openai:
@@ -1505,6 +1575,64 @@ final class AppState: ObservableObject {
             }
             return try await transcribeWithDeepgramStream(recording, config: config.deepgram)
         }
+    }
+
+    private func refineRecognizedText(
+        _ primaryText: String,
+        recording: AudioRecorder.Recording,
+        config: TranscriptionConfig
+    ) async throws -> String {
+        guard textCleanupMode != .off,
+              !primaryText.isEmpty,
+              let cleanupDir = ModelStore.shared.modelPath(for: cleanupModelID) else {
+            return primaryText
+        }
+        try Task.checkCancellation()
+
+        if config.provider == .local,
+           crossCheckEnabled,
+           !secondaryLocalModelID.isEmpty,
+           secondaryLocalModelID != config.modelID,
+           ModelStore.shared.isDownloaded(secondaryLocalModelID) {
+            let samples: [Float]
+            if vadTrimSilenceEnabled {
+                samples = await SpeechDetector.shared.trimSilence(samples: recording.samples)
+            } else {
+                samples = recording.samples
+            }
+            try Task.checkCancellation()
+            let secondRaw = try await LocalTranscriptionPipeline.transcribeSingleModel(
+                samples: samples,
+                modelID: secondaryLocalModelID,
+                language: config.language,
+                customWords: customWords,
+                cleanupMode: .off,
+                useWhisperBeamSearch: LocalTranscriptionPipeline.shouldUseBeamSearch(for: secondaryLocalModelID)
+            )
+            let secondaryText = SpeechRecognition.clean(secondRaw, provider: .local)
+            if !secondaryText.isEmpty {
+                let primaryName = ModelStore.shared.model(for: config.modelID)?.displayName ?? config.modelID
+                let secondaryName = ModelStore.shared.model(for: secondaryLocalModelID)?.displayName ?? secondaryLocalModelID
+                return try await MLXTextPostProcessor.shared.arbitrate(
+                    primaryName: primaryName,
+                    primaryText: primaryText,
+                    secondaryName: secondaryName,
+                    secondaryText: secondaryText,
+                    modelDirectory: cleanupDir,
+                    mode: textCleanupMode,
+                    language: config.language,
+                    customWords: customWords
+                )
+            }
+        }
+
+        return try await MLXTextPostProcessor.shared.cleanup(
+            text: primaryText,
+            modelDirectory: cleanupDir,
+            mode: textCleanupMode,
+            language: config.language,
+            customWords: customWords
+        )
     }
 
     /// One-shot Deepgram transcription (file input, tests): opens a stream,
@@ -1788,6 +1916,14 @@ final class AppState: ObservableObject {
                                            legacyShowOverlay: d.object(forKey: "showOverlay") == nil ? nil : d.bool(forKey: "showOverlay"))
         if d.object(forKey: "launchAtLogin") != nil { launchAtLogin = d.bool(forKey: "launchAtLogin") }
         if let value = d.string(forKey: "localModelID") { localModelID = value }
+        if d.object(forKey: "vadTrimSilenceEnabled") != nil { vadTrimSilenceEnabled = d.bool(forKey: "vadTrimSilenceEnabled") }
+        if let raw = d.string(forKey: "textCleanupMode"), let value = TextCleanupMode(rawValue: raw) {
+            textCleanupMode = value
+        }
+        if let value = d.string(forKey: "cleanupModelID") { cleanupModelID = value }
+        if let value = d.string(forKey: "customWords") { customWords = value }
+        if d.object(forKey: "crossCheckEnabled") != nil { crossCheckEnabled = d.bool(forKey: "crossCheckEnabled") }
+        if let value = d.string(forKey: "secondaryLocalModelID") { secondaryLocalModelID = value }
         if let value = d.string(forKey: "openAIBaseURL") { openAIBaseURL = value }
         if let value = d.string(forKey: "openAIModel") { openAIModel = value }
         if let value = d.string(forKey: "deepgramModel") { deepgramModel = value }

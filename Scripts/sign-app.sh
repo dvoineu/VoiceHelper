@@ -38,6 +38,13 @@ fi
 if [[ -d "$SPARKLE" ]]; then
   codesign --force --sign "$SIGN_ID" "$SPARKLE"
 fi
+LLAMA_HELPER="$APP/Contents/Helpers/frazia-llama-server"
+if [[ -f "$LLAMA_HELPER" ]]; then
+  codesign --force --sign "$SIGN_ID" "$LLAMA_HELPER"
+fi
+for bundle in "$APP"/Contents/Resources/*.bundle(N); do
+  codesign --force --sign "$SIGN_ID" "$bundle"
+done
 codesign --force --sign "$SIGN_ID" "$APP"
 codesign --verify --strict --deep --verbose=2 "$APP"
 if [[ "$SIGN_ID" == "-" ]]; then

@@ -15,14 +15,19 @@ class PackagingTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="frazia-packaging-")
         self.root = Path(self.temp.name)
-        for name in ["Scripts", "Resources", "build", "Vendor/whisper.cpp", "bin", "fake-bin"]:
+        for name in ["Scripts", "Resources", "build", "Vendor/whisper.cpp", "Vendor/llama.cpp/build-macos15/bin", "bin", "fake-bin"]:
             (self.root / name).mkdir(parents=True, exist_ok=True)
-        for name in ["build.sh", "whisper-revision.txt", "Scripts/sign-app.sh", "Resources/Info.plist", "Resources/AppIcon.icns"]:
+        for name in ["build.sh", "whisper-revision.txt", "llama-revision.txt", "Scripts/sign-app.sh", "Resources/Info.plist", "Resources/AppIcon.icns"]:
             shutil.copy2(ROOT / name, self.root / name)
         shutil.copytree(ROOT / "Sources/Frazia/Resources/SpeechDetection", self.root / "Sources/Frazia/Resources/SpeechDetection")
         for catalog in (ROOT / "Sources/Frazia/Resources").glob("*.xcstrings"):
             shutil.copy2(catalog, self.root / "Sources/Frazia/Resources" / catalog.name)
         (self.root / "fake-bin/Frazia").write_text("new fixture")
+        (self.root / "Vendor/llama.cpp/build-macos15/bin/llama-server").write_bytes(b"\xfe\xed\xfa\xcfllama")
+        (self.root / "Vendor/llama.cpp/LICENSE").write_text("MIT llama fixture license\n")
+        mlx_bundle = self.root / "fake-bin/mlx-swift_Cmlx.bundle/Contents/Resources"
+        mlx_bundle.mkdir(parents=True, exist_ok=True)
+        (mlx_bundle / "default.metallib").write_bytes(b"MTLBfixture")
         fw = self.root / "fake-bin/Sparkle.framework"
         (fw / "Versions/B/Updater.app/Contents/MacOS").mkdir(parents=True, exist_ok=True)
         (fw / "Versions/B/Updater.app/Contents/Info.plist").write_bytes(plistlib.dumps({
@@ -44,9 +49,23 @@ class PackagingTests(unittest.TestCase):
             (fw / entry).symlink_to(f"Versions/Current/{entry}")
         (self.root / "fake-bin/Sparkle-LICENSE.txt").write_text("MIT Sparkle fixture license\n")
         self.command("cmake", "exit 0")
-        revision = (ROOT / "whisper-revision.txt").read_text().strip()
+        whisper_rev = (ROOT / "whisper-revision.txt").read_text().strip()
+        llama_rev = (ROOT / "llama-revision.txt").read_text().strip()
         (self.root / "Vendor/whisper.cpp/LICENSE").write_text("MIT fixture license\n")
-        self.command("git", f'case "$*" in *rev-parse*) printf "%s\\n" "${{VH_FIXTURE_REV:-{revision}}}";; esac')
+        self.command("git", f'''case "$*" in
+  *llama.cpp*rev-parse*) printf "%s\\n" "${{VH_FIXTURE_LLAMA_REV:-{llama_rev}}}";;
+  *rev-parse*) printf "%s\\n" "${{VH_FIXTURE_REV:-{whisper_rev}}}";;
+esac''')
+        self.command("xcodebuild", '''derived=""
+prev=""
+for arg in "$@"; do
+  if [ "$prev" = "-derivedDataPath" ]; then derived="$arg"; break; fi
+  prev="$arg"
+done
+out="$derived/Build/Products/Release"
+mkdir -p "$out"
+cp -R "$VH_FIXTURE_BIN"/. "$out"/
+''')
         self.command("swift", 'case "$*" in *--show-bin-path*) printf "%s\\n" "$VH_FIXTURE_BIN";; esac')
         self.command("security", 'printf "0 valid identities found\\n"')
         self.command("codesign", 'printf "%s\\n" "$*" >> "$VH_SIGN_LOG"; case "$*" in *--verify*) test "${VH_FAIL_VERIFY:-0}" = 0;; esac')
@@ -133,14 +152,19 @@ class PackagingTests(unittest.TestCase):
                          (ROOT / "Sources/Frazia/Resources/SpeechDetection/silero-v6.2.0.bin").read_bytes())
         self.assertTrue((app / "Contents/Resources/SpeechDetection/LICENSE").exists())
         self.assertEqual((app / "Contents/Resources/ThirdPartyNotices/whisper.cpp-LICENSE.txt").read_text(), "MIT fixture license\n")
+        self.assertEqual((app / "Contents/Resources/ThirdPartyNotices/llama.cpp-LICENSE.txt").read_text(), "MIT llama fixture license\n")
         self.assertEqual((app / "Contents/Resources/ThirdPartyNotices/Sparkle-LICENSE.txt").read_text(), "MIT Sparkle fixture license\n")
+        self.assertTrue((app / "Contents/Helpers/frazia-llama-server").is_file())
+        self.assertTrue((app / "Contents/Resources/mlx-swift_Cmlx.bundle/Contents/Resources/default.metallib").is_file())
         sign_lines = [line for line in (self.root / "calls").read_text().splitlines() if "--sign" in line]
-        self.assertEqual(len(sign_lines), 4)
+        self.assertEqual(len(sign_lines), 6)
         self.assertTrue(all("--deep" not in line for line in sign_lines))
         self.assertIn("Updater.app", sign_lines[0])
         self.assertIn("Autoupdate", sign_lines[1])
         self.assertTrue(sign_lines[2].endswith("Sparkle.framework"))
-        self.assertTrue(sign_lines[3].endswith("Frazia Dev.app"))
+        self.assertIn("frazia-llama-server", sign_lines[3])
+        self.assertIn("mlx-swift_Cmlx.bundle", sign_lines[4])
+        self.assertTrue(sign_lines[5].endswith("Frazia Dev.app"))
         self.assertTrue((app / "Contents/Resources/en.lproj/Localizable.strings").exists())
         self.assertTrue((app / "Contents/Resources/ru.lproj/Localizable.strings").exists())
         self.assertTrue((app / "Contents/Resources/ru.lproj/Localizable.stringsdict").exists())

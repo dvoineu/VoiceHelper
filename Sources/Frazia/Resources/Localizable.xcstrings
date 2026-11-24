@@ -1,86 +1,6 @@
 {
   "sourceLanguage": "en",
   "strings": {
-      "Connect website visit…": {
-        "localizations": {
-          "en": {
-            "stringUnit": {
-              "state": "translated",
-              "value": "Connect website visit…"
-            }
-          },
-          "ru": {
-            "stringUnit": {
-              "state": "translated",
-              "value": "Связать с посещением сайта…"
-            }
-          }
-        }
-      },
-      "Opens your browser to connect this installation with your website visit.": {
-        "localizations": {
-          "en": {
-            "stringUnit": {
-              "state": "translated",
-              "value": "Opens your browser to connect this installation with your website visit."
-            }
-          },
-          "ru": {
-            "stringUnit": {
-              "state": "translated",
-              "value": "Открывает браузер, чтобы связать эту установку с посещением сайта."
-            }
-          }
-        }
-      },
-      "Analytics": {
-        "localizations": {
-          "en": {
-            "stringUnit": {
-              "state": "translated",
-              "value": "Analytics"
-            }
-          },
-          "ru": {
-            "stringUnit": {
-              "state": "translated",
-              "value": "Аналитика"
-            }
-          }
-        }
-      },
-      "Frazia automatically sends limited usage statistics to PostHog. Audio and dictation text are not included.": {
-        "localizations": {
-          "en": {
-            "stringUnit": {
-              "state": "translated",
-              "value": "Frazia automatically sends limited usage statistics to PostHog. Audio and dictation text are not included."
-            }
-          },
-          "ru": {
-            "stringUnit": {
-              "state": "translated",
-              "value": "Frazia автоматически отправляет в PostHog ограниченную статистику использования. Аудио и текст диктовок не передаются."
-            }
-          }
-        }
-      },
-      "Usage analytics are disabled in this build.": {
-        "localizations": {
-          "en": {
-            "stringUnit": {
-              "state": "translated",
-              "value": "Usage analytics are disabled in this build."
-            }
-          },
-          "ru": {
-            "stringUnit": {
-              "state": "translated",
-              "value": "В этой сборке аналитика использования отключена."
-            }
-          }
-        }
-      },
     "%@ (virtual)": {
       "localizations": {
         "en": {
@@ -93,6 +13,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ (виртуальный)"
+          }
+        }
+      }
+    },
+    "%@ GB+ RAM": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ GB+ RAM"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "От %@ ГБ RAM"
           }
         }
       }
@@ -177,6 +114,125 @@
         }
       }
     },
+    "%@ · ~%@ GB RAM · %@ on disk": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · ~%@ GB RAM · %@ on disk"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · ~%@ ГБ RAM · %@ на диске"
+          }
+        }
+      }
+    },
+    "%@ — %@ gives the best mix of accuracy and free memory. Maximum accuracy requires 16 GB+ RAM.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ — %@ gives the best mix of accuracy and free memory. Maximum accuracy requires 16 GB+ RAM."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ — режим «%@» даёт лучший баланс точности и свободной памяти. Максимальная точность требует от 16 ГБ RAM."
+          }
+        }
+      }
+    },
+    "%@ — %@ is ideal for everyday work, and Maximum accuracy is ready whenever you need top precision.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ — %@ is ideal for everyday work, and Maximum accuracy is ready whenever you need top precision."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ — режим «%@» идеален для ежедневной работы, а «Максимальная точность» готова для самых важных текстов."
+          }
+        }
+      }
+    },
+    "%@ — %@ keeps local dictation responsive. Cloud engines are faster on Intel Macs.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ — %@ keeps local dictation responsive. Cloud engines are faster on Intel Macs."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ — режим «%@» оставляет локальную диктовку отзывчивой. На Mac с Intel облачные движки работают быстрее."
+          }
+        }
+      }
+    },
+    "%@ — %@ keeps plenty of memory free for other apps. All four modes are available.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ — %@ keeps plenty of memory free for other apps. All four modes are available."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ — режим «%@» оставляет много свободной памяти для других программ. Доступны все четыре режима."
+          }
+        }
+      }
+    },
+    "%@ — Download %@…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ — Download %@…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ — скачать %@…"
+          }
+        }
+      }
+    },
+    "%@, %@ GB RAM": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@, %@ GB RAM"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@, %@ ГБ RAM"
+          }
+        }
+      }
+    },
     "%@, %lld GB": {
       "localizations": {
         "en": {
@@ -253,6 +309,110 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@: лёгкая модель для быстрой диктовки. На Mac с Intel облачные движки работают быстрее."
+          }
+        }
+      }
+    },
+    "%lld percent": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld percent"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld percent"
+                }
+              }
+            }
+          }
+        },
+        "ru": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld процент"
+                }
+              },
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld процента"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld процентов"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld процентов"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld words": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld word"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld words"
+                }
+              }
+            }
+          }
+        },
+        "ru": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld слово"
+                }
+              },
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld слова"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld слов"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld слов"
+                }
+              }
+            }
           }
         }
       }
@@ -417,6 +577,22 @@
         }
       }
     },
+    "Accessibility access is needed.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accessibility access is needed."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нужен универсальный доступ."
+          }
+        }
+      }
+    },
     "Accessibility access is unavailable": {
       "localizations": {
         "en": {
@@ -461,6 +637,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "Разрешите Универсальный доступ…"
+          }
+        }
+      }
+    },
+    "Add combined cross-check pass (first two models → %@)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add combined cross-check pass (first two models → %@)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Добавить сверку двух моделей (первые две модели → %@)"
+          }
+        }
+      }
+    },
+    "Add combined cross-check passes (all selected pairs → %@)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add combined cross-check passes (all selected pairs → %@)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Добавить сверку всех выбранных пар моделей (→ %@)"
           }
         }
       }
@@ -513,6 +721,22 @@
         }
       }
     },
+    "Allow Accessibility access so Frazia can insert dictation into the focused text field.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow Accessibility access so Frazia can insert dictation into the focused text field."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Разрешите универсальный доступ, чтобы Frazia мог вставлять диктовку в активное текстовое поле."
+          }
+        }
+      }
+    },
     "Allow Frazia in Login Items": {
       "localizations": {
         "en": {
@@ -525,6 +749,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Разрешите Frazia в Объектах входа"
+          }
+        }
+      }
+    },
+    "Allow Microphone…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow Microphone…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Разрешить микрофон…"
           }
         }
       }
@@ -593,6 +833,22 @@
         }
       }
     },
+    "Already switched on in System Settings after an update? Reset the outdated entry and turn Frazia on again.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Already switched on in System Settings after an update? Reset the outdated entry and turn Frazia on again."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Уже включено в Системных настройках после обновления? Сбросьте устаревшую запись и включите Frazia заново."
+          }
+        }
+      }
+    },
     "Also confirms the inserted text afterwards. Slower.": {
       "localizations": {
         "en": {
@@ -605,6 +861,86 @@
           "stringUnit": {
             "state": "translated",
             "value": "Дополнительно проверяет вставленный текст после вставки. Медленнее."
+          }
+        }
+      }
+    },
+    "Also removes hesitation sounds, repetitions, and false starts.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Also removes hesitation sounds, repetitions, and false starts."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Также убирает паузы-запинки, повторы и оговорки."
+          }
+        }
+      }
+    },
+    "Also run text cleanup with %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Also run text cleanup with %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Также запускать очистку текста с %@"
+          }
+        }
+      }
+    },
+    "Alternative text cleanup model with strong grammar": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alternative text cleanup model with strong grammar"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Альтернативная модель очистки текста с сильной грамматикой"
+          }
+        }
+      }
+    },
+    "Analytics": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Analytics"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Аналитика"
+          }
+        }
+      }
+    },
+    "Another copy of Frazia was found on this Mac. Keep only the copy in Applications so macOS applies permissions to the right version.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Another copy of Frazia was found on this Mac. Keep only the copy in Applications so macOS applies permissions to the right version."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "На этом Mac найдена ещё одна копия Frazia. Оставьте только копию в папке «Программы», чтобы macOS применяла разрешения к нужной версии."
           }
         }
       }
@@ -637,6 +973,39 @@
           "stringUnit": {
             "state": "translated",
             "value": "Появляется рядом с текстовым курсором."
+          }
+        }
+      }
+    },
+    "Apple Silicon": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple Silicon"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple Silicon"
+          }
+        }
+      }
+    },
+    "Apple Silicon MLX model with strong Russian, English, and technical vocabulary.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple Silicon MLX model with strong Russian, English, and technical vocabulary."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нативная MLX-модель для Apple Silicon с высоким качеством русского, английского и технических терминов."
           }
         }
       }
@@ -721,6 +1090,58 @@
         }
       }
     },
+    "Audio available (%lldh left)": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Audio available (%lldh left)"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Audio available (%lldh left)"
+                }
+              }
+            }
+          }
+        },
+        "ru": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Аудио доступно (остался %lld ч)"
+                }
+              },
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Аудио доступно (осталось %lld ч)"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Аудио доступно (осталось %lld ч)"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Аудио доступно (осталось %lld ч)"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "Audio conversion stopped. Check the microphone and try again.": {
       "localizations": {
         "en": {
@@ -797,6 +1218,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "Аудио готово"
+          }
+        }
+      }
+    },
+    "Audio saved: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audio saved: %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Аудио сохранено: %@"
+          }
+        }
+      }
+    },
+    "Audio: %@ (%@ s) — ready to compare": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audio: %@ (%@ s) — ready to compare"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Аудио: %@ (%@ с) — можно запускать сравнение"
           }
         }
       }
@@ -929,6 +1382,38 @@
         }
       }
     },
+    "Available disk space: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Available disk space: %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Свободно на диске: %@"
+          }
+        }
+      }
+    },
+    "Back": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Back"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Назад"
+          }
+        }
+      }
+    },
     "Balanced": {
       "localizations": {
         "en": {
@@ -957,6 +1442,90 @@
           "stringUnit": {
             "state": "translated",
             "value": "Оптимальная для русского и других языков"
+          }
+        }
+      }
+    },
+    "Best for critical dictation with complex terms and numbers — verifies speech with two models.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Best for critical dictation with complex terms and numbers — verifies speech with two models."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Для самых важных текстов со сложными терминами и цифрами — сверяет речь двумя моделями."
+          }
+        }
+      }
+    },
+    "Best for emails, documents, and technical terms — cleans punctuation, fillers, and self-corrections.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Best for emails, documents, and technical terms — cleans punctuation, fillers, and self-corrections."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Для писем, документов и терминов — чистит пунктуацию, слова-паразиты и оговорки."
+          }
+        }
+      }
+    },
+    "Best for everyday dictation: fast recognition while leaving plenty of free memory.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Best for everyday dictation: fast recognition while leaving plenty of free memory."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "На каждый день: быстрое распознавание, грамотный текст и много свободной памяти."
+          }
+        }
+      }
+    },
+    "Best for instant replies and short notes with minimal memory usage.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Best for instant replies and short notes with minimal memory usage."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Для быстрых ответов и коротких заметок с минимальной нагрузкой на память."
+          }
+        }
+      }
+    },
+    "Beta": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beta"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Бета"
           }
         }
       }
@@ -1153,6 +1722,38 @@
         }
       }
     },
+    "Check for Updates…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check for Updates…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверить обновления…"
+          }
+        }
+      }
+    },
+    "Check for updates automatically": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check for updates automatically"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверять обновления автоматически"
+          }
+        }
+      }
+    },
     "Check your microphone in Settings → Recognition, then use Recognize Again to recover the available audio.": {
       "localizations": {
         "en": {
@@ -1217,6 +1818,70 @@
         }
       }
     },
+    "Choose a downloaded model or check your API key before trying dictation.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a downloaded model or check your API key before trying dictation."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Перед пробной диктовкой выберите скачанную модель или проверьте API-ключ."
+          }
+        }
+      }
+    },
+    "Choose a model. You can try dictation while a download is in progress.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a model. You can try dictation while a download is in progress."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выберите модель. Пробную диктовку можно начать во время загрузки."
+          }
+        }
+      }
+    },
+    "Cleanup mode": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cleanup mode"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Режим очистки"
+          }
+        }
+      }
+    },
+    "Click the field below. Tap your dictation shortcut to start, speak a phrase, then tap it again to insert.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Click the field below. Tap your dictation shortcut to start, speak a phrase, then tap it again to insert."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нажмите на поле ниже. Нажмите клавиши диктовки, произнесите фразу и нажмите их ещё раз для вставки."
+          }
+        }
+      }
+    },
     "Close": {
       "localizations": {
         "en": {
@@ -1261,6 +1926,102 @@
           "stringUnit": {
             "state": "translated",
             "value": "Command"
+          }
+        }
+      }
+    },
+    "Compact native audio model, fast single-pass transcription": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compact native audio model, fast single-pass transcription"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Компактная мультимодальная аудиомодель, быстрое распознавание в один проход"
+          }
+        }
+      }
+    },
+    "Compare Local Models": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compare Local Models"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сравнение локальных моделей"
+          }
+        }
+      }
+    },
+    "Compare models…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compare models…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сравнить модели…"
+          }
+        }
+      }
+    },
+    "Comparison results": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comparison results"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Результаты сравнения"
+          }
+        }
+      }
+    },
+    "Connect website visit…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connect website visit…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Связать с посещением сайта…"
+          }
+        }
+      }
+    },
+    "Continue": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continue"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Продолжить"
           }
         }
       }
@@ -1505,6 +2266,22 @@
         }
       }
     },
+    "Could not reset automatically. In System Settings → Accessibility, select Frazia, click “−” to remove it, then add Frazia from Applications.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not reset automatically. In System Settings → Accessibility, select Frazia, click “−” to remove it, then add Frazia from Applications."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось сбросить запись автоматически. В «Системных настройках → Универсальный доступ» выберите Frazia, нажмите «−» для удаления и добавьте Frazia из «Программ»."
+          }
+        }
+      }
+    },
     "Could not save the API key to Keychain. %@": {
       "localizations": {
         "en": {
@@ -1537,6 +2314,38 @@
         }
       }
     },
+    "Cross-check arbitration": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cross-check arbitration"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сверка двух моделей"
+          }
+        }
+      }
+    },
+    "Cross-check with a second model": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cross-check with a second model"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сверять второй моделью"
+          }
+        }
+      }
+    },
     "Custom URL…": {
       "localizations": {
         "en": {
@@ -1549,6 +2358,39 @@
           "stringUnit": {
             "state": "translated",
             "value": "Свой адрес…"
+          }
+        }
+      }
+    },
+    "Custom combination selected below. Choose a mode above to switch back anytime.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Custom combination selected below. Choose a mode above to switch back anytime."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ниже выбрана своя комбинация. В любой момент можно вернуться к готовому режиму."
+          }
+        }
+      }
+    },
+    "Custom words": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Custom words"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Словарь терминов"
           }
         }
       }
@@ -1633,6 +2475,23 @@
         }
       }
     },
+    "Delete %@?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete %@?"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Удалить %@?"
+          }
+        }
+      }
+    },
     "Delete Dictation": {
       "localizations": {
         "en": {
@@ -1645,6 +2504,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Удалить диктовку"
+          }
+        }
+      }
+    },
+    "Delete Model": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete Model"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Удалить модель"
           }
         }
       }
@@ -1681,6 +2557,23 @@
         }
       }
     },
+    "Delete model %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete model %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Удалить модель %@"
+          }
+        }
+      }
+    },
     "Delete…": {
       "localizations": {
         "en": {
@@ -1709,6 +2602,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Подробности"
+          }
+        }
+      }
+    },
+    "Developer tools": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Developer tools"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Инструменты разработчика"
           }
         }
       }
@@ -1809,6 +2719,22 @@
         }
       }
     },
+    "Dictation may need more setup. You can return from Settings → General.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dictation may need more setup. You can return from Settings → General."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Для диктовки может потребоваться настройка. Вернуться можно в «Настройки → Основное»."
+          }
+        }
+      }
+    },
     "Dictation stopped at the 10-minute recording limit. Start a new dictation to continue.": {
       "localizations": {
         "en": {
@@ -1837,6 +2763,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Диктовка остановилась при переходе Mac в режим сна."
+          }
+        }
+      }
+    },
+    "Dictation storage": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dictation storage"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Хранение диктовок"
           }
         }
       }
@@ -1905,6 +2847,22 @@
         }
       }
     },
+    "Done": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Done"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Готово"
+          }
+        }
+      }
+    },
     "Download": {
       "localizations": {
         "en": {
@@ -1933,6 +2891,87 @@
           "stringUnit": {
             "state": "translated",
             "value": "Скачать %@"
+          }
+        }
+      }
+    },
+    "Download %@ below to use this mode.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download %@ below to use this mode."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Скачайте %@ ниже, чтобы использовать этот режим."
+          }
+        }
+      }
+    },
+    "Download Qwen 3.5 under Text cleanup to also compare cleaned and cross-checked outputs.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download Qwen 3.5 under Text cleanup to also compare cleaned and cross-checked outputs."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Скачайте Qwen 3.5 в разделе «Очистка текста», чтобы также сравнивать очищенные и сверенные варианты."
+          }
+        }
+      }
+    },
+    "Download a cleanup model above to enable on-device text cleanup.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download a cleanup model above to enable on-device text cleanup."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Скачайте модель очистки выше, чтобы включить локальную обработку текста."
+          }
+        }
+      }
+    },
+    "Download at least one local speech model in Settings → Recognition first.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download at least one local speech model in Settings → Recognition first."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сначала скачайте хотя бы одну локальную модель в Настройки → Распознавание."
+          }
+        }
+      }
+    },
+    "Download at least two speech models to use cross-checking.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download at least two speech models to use cross-checking."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Скачайте хотя бы две модели распознавания, чтобы включить сверку."
           }
         }
       }
@@ -1969,6 +3008,23 @@
         }
       }
     },
+    "Downloading %@ of %@: %@…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Downloading %@ of %@: %@…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Загрузка %@ из %@: %@…"
+          }
+        }
+      }
+    },
     "Downloading model %@": {
       "localizations": {
         "en": {
@@ -1997,6 +3053,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Правка"
+          }
+        }
+      }
+    },
+    "Enable Frazia in System Settings → Privacy & Security → Accessibility. This window checks access automatically.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enable Frazia in System Settings → Privacy & Security → Accessibility. This window checks access automatically."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Включите Frazia в «Системные настройки → Конфиденциальность и безопасность → Универсальный доступ». Это окно проверяет доступ автоматически."
           }
         }
       }
@@ -2129,6 +3201,23 @@
         }
       }
     },
+    "Everyday dictation": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Everyday dictation"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Для ежедневной диктовки"
+          }
+        }
+      }
+    },
     "Existing dictations older than the selected limit will be permanently deleted. Audio is kept for at most 24 hours. Saving new dictations uses an encryption key in Keychain.": {
       "localizations": {
         "en": {
@@ -2141,6 +3230,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "Диктовки старше выбранного срока будут удалены безвозвратно. Аудио хранится не дольше 24 часов. Для шифрования новых записей используется ключ в Связке ключей."
+          }
+        }
+      }
+    },
+    "Export Report": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Export Report"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Экспортировать отчёт"
+          }
+        }
+      }
+    },
+    "Failed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ошибка"
           }
         }
       }
@@ -2161,6 +3282,22 @@
         }
       }
     },
+    "Fast MLX speech model for Russian and English": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fast MLX speech model for Russian and English"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Быстрая MLX-модель распознавания для русского и английского"
+          }
+        }
+      }
+    },
     "Fast and light for English": {
       "localizations": {
         "en": {
@@ -2173,6 +3310,39 @@
           "stringUnit": {
             "state": "translated",
             "value": "Быстрая и лёгкая, для английского языка"
+          }
+        }
+      }
+    },
+    "Fast local cleanup for punctuation and terms": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fast local cleanup for punctuation and terms"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Быстрая локальная очистка пунктуации и терминов"
+          }
+        }
+      }
+    },
+    "Fast mode": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fast mode"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Быстрый режим"
           }
         }
       }
@@ -2241,6 +3411,183 @@
         }
       }
     },
+    "First, allow microphone access and check that your voice reaches the green zone.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "First, allow microphone access and check that your voice reaches the green zone."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сначала разрешите доступ к микрофону и проверьте, что ваш голос достигает зелёной зоны."
+          }
+        }
+      }
+    },
+    "Fix errors and punctuation": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fix errors and punctuation"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Исправлять ошибки и пунктуацию"
+          }
+        }
+      }
+    },
+    "Fixes spelling, punctuation, and custom words without changing your phrasing.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fixes spelling, punctuation, and custom words without changing your phrasing."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Исправляет орфографию, пунктуацию и термины из словаря, не меняя ваши формулировки."
+          }
+        }
+      }
+    },
+    "Frazia Settings": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frazia Settings"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Настройки Frazia"
+          }
+        }
+      }
+    },
+    "Frazia automatically sends limited usage statistics to PostHog. Audio and dictation text are not included.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frazia automatically sends limited usage statistics to PostHog. Audio and dictation text are not included."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frazia автоматически отправляет в PostHog ограниченную статистику использования. Аудио и текст диктовок не передаются."
+          }
+        }
+      }
+    },
+    "Frazia checks dvoineu.github.io over HTTPS for signed release metadata. Audio, dictation text, and device details are not sent.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frazia checks dvoineu.github.io over HTTPS for signed release metadata. Audio, dictation text, and device details are not sent."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frazia запрашивает подписанные сведения о релизах на dvoineu.github.io по HTTPS. Аудио, текст диктовок и данные устройства не передаются."
+          }
+        }
+      }
+    },
+    "Frazia is running from the disk image. Quit Frazia, drag it to Applications, and open it from there so permissions stay saved.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frazia is running from the disk image. Quit Frazia, drag it to Applications, and open it from there so permissions stay saved."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frazia запущена из образа диска. Завершите Frazia, перетащите её в «Программы» и откройте оттуда, чтобы разрешения сохранились."
+          }
+        }
+      }
+    },
+    "Frazia is running outside Applications. Quit Frazia, move it to Applications, and open it from there so permissions stay saved.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frazia is running outside Applications. Quit Frazia, move it to Applications, and open it from there so permissions stay saved."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frazia запущена не из папки «Программы». Завершите Frazia, переместите её в «Программы» и откройте оттуда, чтобы разрешения сохранились."
+          }
+        }
+      }
+    },
+    "Frazia types what you say": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frazia types what you say"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frazia печатает за вас"
+          }
+        }
+      }
+    },
+    "Frazia — Update %@ available": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frazia — Update %@ available"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frazia — Доступно обновление %@"
+          }
+        }
+      }
+    },
+    "Frees %@ on this Mac by removing models not used by your active mode. You can download them again anytime.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frees %@ on this Mac by removing models not used by your active mode. You can download them again anytime."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Освободит %@ на этом Mac, удалив модели, которые не используются в текущем режиме. Их можно скачать снова в любой момент."
+          }
+        }
+      }
+    },
     "French": {
       "localizations": {
         "en": {
@@ -2253,6 +3600,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Французский"
+          }
+        }
+      }
+    },
+    "Full-precision Q8 Gemma 4 audio model for 32 GB+ Macs": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Full-precision Q8 Gemma 4 audio model for 32 GB+ Macs"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Аудиомодель Gemma 4 высокой точности (Q8) для Mac с 32 ГБ+ памяти"
           }
         }
       }
@@ -2365,6 +3728,55 @@
           "stringUnit": {
             "state": "translated",
             "value": "Скрыть исходный текст"
+          }
+        }
+      }
+    },
+    "High accuracy": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "High accuracy"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Высокая точность"
+          }
+        }
+      }
+    },
+    "High accuracy for Russian and technical English terms": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "High accuracy for Russian and technical English terms"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Высокая точность для русского языка и английских технических терминов"
+          }
+        }
+      }
+    },
+    "Higher Russian accuracy for cleanup and cross-checking": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Higher Russian accuracy for cleanup and cross-checking"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Повышенная точность русского языка для очистки и сверки моделей"
           }
         }
       }
@@ -2577,6 +3989,22 @@
         }
       }
     },
+    "If access is denied or restricted, allow Frazia in System Settings → Privacy & Security → Microphone.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "If access is denied or restricted, allow Frazia in System Settings → Privacy & Security → Microphone."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Если доступ запрещён или ограничен, разрешите Frazia использовать микрофон в «Системные настройки → Конфиденциальность и безопасность → Микрофон»."
+          }
+        }
+      }
+    },
     "If the microphone disconnects, changes, or this Mac sleeps, recording stops and captured audio stays in History so you can recognize it again.": {
       "localizations": {
         "en": {
@@ -2673,6 +4101,38 @@
         }
       }
     },
+    "Insert text exactly as recognized.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Insert text exactly as recognized."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вставлять текст точно в том виде, как его распознала модель."
+          }
+        }
+      }
+    },
+    "Insert text where you are typing": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Insert text where you are typing"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вставляйте текст в нужное поле"
+          }
+        }
+      }
+    },
     "Inserted": {
       "localizations": {
         "en": {
@@ -2701,6 +4161,58 @@
           "stringUnit": {
             "state": "translated",
             "value": "Вставлено и отправлено"
+          }
+        }
+      }
+    },
+    "Inserted · %lld words": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Inserted · %lld word"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Inserted · %lld words"
+                }
+              }
+            }
+          }
+        },
+        "ru": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Вставлено · %lld слово"
+                }
+              },
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Вставлено · %lld слова"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Вставлено · %lld слов"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Вставлено · %lld слов"
+                }
+              }
+            }
           }
         }
       }
@@ -2829,6 +4341,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Вставляет сразу, пока то же приложение остаётся активным."
+          }
+        }
+      }
+    },
+    "Install Update %@…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Install Update %@…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Установить обновление %@…"
           }
         }
       }
@@ -3041,6 +4569,22 @@
         }
       }
     },
+    "Listening…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Listening…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Слушаю…"
+          }
+        }
+      }
+    },
     "Local Whisper": {
       "localizations": {
         "en": {
@@ -3073,6 +4617,22 @@
         }
       }
     },
+    "Local runtime": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local runtime"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Локальный движок"
+          }
+        }
+      }
+    },
     "Local transcription failed (code %d).": {
       "localizations": {
         "en": {
@@ -3085,6 +4645,56 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ошибка локального распознавания (код %d)."
+          }
+        }
+      }
+    },
+    "Manual model controls": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manual model controls"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ручной выбор моделей"
+          }
+        }
+      }
+    },
+    "Maximum Qwen 3.5 precision for 32 GB+ Macs": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Maximum Qwen 3.5 precision for 32 GB+ Macs"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Максимальная точность Qwen 3.5 для Mac с 32 ГБ+ памяти"
+          }
+        }
+      }
+    },
+    "Maximum accuracy": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Maximum accuracy"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Максимальная точность"
           }
         }
       }
@@ -3181,6 +4791,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Доступ к микрофону запрещён. Включите его в Системных настройках → Конфиденциальность → Микрофон."
+          }
+        }
+      }
+    },
+    "Microphone access is needed.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Microphone access is needed."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нужен доступ к микрофону."
           }
         }
       }
@@ -3409,6 +5035,87 @@
         }
       }
     },
+    "Models stay in memory for 5 minutes after dictation and unload automatically when macOS needs RAM.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Models stay in memory for 5 minutes after dictation and unload automatically when macOS needs RAM."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Модели хранятся в памяти 5 минут после диктовки и автоматически выгружаются, когда macOS нужна оперативная память."
+          }
+        }
+      }
+    },
+    "Models to test": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Models to test"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Модели для проверки"
+          }
+        }
+      }
+    },
+    "Move Frazia to Applications to enable automatic updates": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move Frazia to Applications to enable automatic updates"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Переместите Frazia в «Программы», чтобы включить автоматические обновления"
+          }
+        }
+      }
+    },
+    "Multimodal audio model that transcribes and formats in a single pass.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multimodal audio model that transcribes and formats in a single pass."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Мультимодальная аудиомодель, которая распознаёт и форматирует речь в один проход."
+          }
+        }
+      }
+    },
+    "Names, project titles, and technical terms separated by commas or new lines.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Names, project titles, and technical terms separated by commas or new lines."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Имена, названия проектов и технические термины через запятую или с новой строки."
+          }
+        }
+      }
+    },
     "Near text": {
       "localizations": {
         "en": {
@@ -3617,6 +5324,22 @@
         }
       }
     },
+    "None": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "None"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не выбрана"
+          }
+        }
+      }
+    },
     "Not allowed": {
       "localizations": {
         "en": {
@@ -3629,6 +5352,39 @@
           "stringUnit": {
             "state": "translated",
             "value": "Не разрешено"
+          }
+        }
+      }
+    },
+    "Not enough disk space for this mode. Free up space or choose a lighter mode.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not enough disk space for this mode. Free up space or choose a lighter mode."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Недостаточно места на диске для этого режима. Освободите место или выберите более лёгкий режим."
+          }
+        }
+      }
+    },
+    "Not enough disk space for this model. Free up space or choose a smaller model.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not enough disk space for this model. Free up space or choose a smaller model."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Недостаточно места для этой модели. Освободите место или выберите модель поменьше."
           }
         }
       }
@@ -3729,6 +5485,22 @@
         }
       }
     },
+    "Offline models": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Offline models"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Офлайн-модели"
+          }
+        }
+      }
+    },
     "On this Mac": {
       "localizations": {
         "en": {
@@ -3789,6 +5561,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "Открыть настройки Универсального доступа"
+          }
+        }
+      }
+    },
+    "Open Accessibility Settings…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Accessibility Settings…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Открыть настройки доступа…"
+          }
+        }
+      }
+    },
+    "Open Audio…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Audio…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Открыть аудио…"
           }
         }
       }
@@ -3905,6 +5709,22 @@
         }
       }
     },
+    "Opens your browser to connect this installation with your website visit.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opens your browser to connect this installation with your website visit."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Открывает браузер, чтобы связать эту установку с посещением сайта."
+          }
+        }
+      }
+    },
     "Open…": {
       "localizations": {
         "en": {
@@ -3949,6 +5769,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Исходный распознанный текст"
+          }
+        }
+      }
+    },
+    "Outdated Accessibility entry cleared. Turn Frazia on in System Settings.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Outdated Accessibility entry cleared. Turn Frazia on in System Settings."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Устаревшая запись Универсального доступа сброшена. Включите Frazia в Системных настройках."
           }
         }
       }
@@ -4045,6 +5881,58 @@
           "stringUnit": {
             "state": "translated",
             "value": "Через буфер обмена (⌘V)"
+          }
+        }
+      }
+    },
+    "Pasted again %lld times": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Pasted again %lld time"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Pasted again %lld times"
+                }
+              }
+            }
+          }
+        },
+        "ru": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Вставлено повторно %lld раз"
+                }
+              },
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Вставлено повторно %lld раза"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Вставлено повторно %lld раз"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Вставлено повторно %lld раз"
+                }
+              }
+            }
           }
         }
       }
@@ -4225,6 +6113,39 @@
         }
       }
     },
+    "Previous model (%@) is active. Choose a mode above anytime.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Previous model (%@) is active. Choose a mode above anytime."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сейчас используется прежняя модель (%@). Вы можете выбрать один из режимов выше в любой момент."
+          }
+        }
+      }
+    },
+    "Proven offline recognition for 99 languages.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Proven offline recognition for 99 languages."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверенное офлайн-распознавание для 99 языков."
+          }
+        }
+      }
+    },
     "Push to talk": {
       "localizations": {
         "en": {
@@ -4257,6 +6178,22 @@
         }
       }
     },
+    "Queued": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Queued"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В очереди"
+          }
+        }
+      }
+    },
     "Quiet": {
       "localizations": {
         "en": {
@@ -4285,6 +6222,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Выйти из Frazia"
+          }
+        }
+      }
+    },
+    "Raw: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raw: %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Исходник: %@"
           }
         }
       }
@@ -4333,6 +6286,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ошибка распознавания"
+          }
+        }
+      }
+    },
+    "Recognition mode": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recognition mode"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Режим распознавания"
           }
         }
       }
@@ -4401,6 +6371,23 @@
         }
       }
     },
+    "Recognizes with Whisper Large v3 Turbo and cleans punctuation, fillers, and self-corrections with Gemma 4 E4B (Text).": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recognizes with Whisper Large v3 Turbo and cleans punctuation, fillers, and self-corrections with Gemma 4 E4B (Text)."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Распознаёт через Whisper Large v3 Turbo и исправляет пунктуацию, слова-паразиты и оговорки с помощью Gemma 4 E4B (Text)."
+          }
+        }
+      }
+    },
     "Recognizing": {
       "localizations": {
         "en": {
@@ -4445,6 +6432,54 @@
           "stringUnit": {
             "state": "translated",
             "value": "Рекомендуем для вашего Mac"
+          }
+        }
+      }
+    },
+    "Record Test Phrase": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Record Test Phrase"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Записать тестовую фразу"
+          }
+        }
+      }
+    },
+    "Record a short phrase and compare your downloaded models side by side.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Record a short phrase and compare your downloaded models side by side."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Запишите короткую фразу и сравните скачанные модели рядом друг с другом."
+          }
+        }
+      }
+    },
+    "Recorded %@ s — ready to compare": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recorded %@ s — ready to compare"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Записано %@ с — можно запускать сравнение"
           }
         }
       }
@@ -4529,6 +6564,22 @@
         }
       }
     },
+    "Refines recognized text on this Mac using Qwen 3.5 or Gemma 4.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refines recognized text on this Mac using Qwen 3.5 or Gemma 4."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Улучшает распознанный текст локально на этом Mac с помощью Qwen 3.5 или Gemma 4."
+          }
+        }
+      }
+    },
     "Release to insert": {
       "localizations": {
         "en": {
@@ -4541,6 +6592,172 @@
           "stringUnit": {
             "state": "translated",
             "value": "Отпустите для вставки"
+          }
+        }
+      }
+    },
+    "Remove Models": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove Models"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Удалить модели"
+          }
+        }
+      }
+    },
+    "Remove Unused (%@)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove Unused (%@)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Удалить лишние (%@)"
+          }
+        }
+      }
+    },
+    "Remove fillers and polish": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove fillers and polish"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Убирать паузы и слова-паразиты"
+          }
+        }
+      }
+    },
+    "Remove unused models?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove unused models?"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Удалить неиспользуемые модели?"
+          }
+        }
+      }
+    },
+    "Removes %@ MB from this Mac. You can download it again anytime.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Removes %@ MB from this Mac. You can download it again anytime."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Освободит %@ МБ на этом Mac. Модель можно скачать снова в любой момент."
+          }
+        }
+      }
+    },
+    "Removes leading and trailing pauses with voice detection to reduce errors and speed up local models.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Removes leading and trailing pauses with voice detection to reduce errors and speed up local models."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обрезает тишину в начале и конце записи, снижая ошибки и ускоряя локальные модели."
+          }
+        }
+      }
+    },
+    "Report exported: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Report exported: %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отчёт сохранён: %@"
+          }
+        }
+      }
+    },
+    "Requires Apple Silicon (M-series Mac) for on-device text cleanup.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Requires Apple Silicon (M-series Mac) for on-device text cleanup."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Требуется Apple Silicon (Mac на процессоре серии M) для локальной правки текста."
+          }
+        }
+      }
+    },
+    "Requires at least %@ GB RAM to run two speech models and text cleanup smoothly.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Requires at least %@ GB RAM to run two speech models and text cleanup smoothly."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Требуется минимум %@ ГБ RAM для плавной работы двух речевых моделей и корректора."
+          }
+        }
+      }
+    },
+    "Reset & Request Again…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset & Request Again…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сбросить и запросить заново…"
           }
         }
       }
@@ -4657,6 +6874,55 @@
         }
       }
     },
+    "Run Comparison": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Run Comparison"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Запустить сравнение"
+          }
+        }
+      }
+    },
+    "Runs Whisper Large v3 Turbo alongside Gemma 4 E2B and combines both transcripts with Gemma 4 E4B (Text) for maximum accuracy.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Runs Whisper Large v3 Turbo alongside Gemma 4 E2B and combines both transcripts with Gemma 4 E4B (Text) for maximum accuracy."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Запускает Whisper Large v3 Turbo вместе с Gemma 4 E2B и объединяет оба результата через Gemma 4 E4B (Text) для максимальной точности."
+          }
+        }
+      }
+    },
+    "Runs a second speech model on the same audio and resolves differences with the cleanup model.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Runs a second speech model on the same audio and resolves differences with the cleanup model."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Прогоняет вторую модель распознавания по той же записи и сводит расхождения через модель очистки."
+          }
+        }
+      }
+    },
     "Russian": {
       "localizations": {
         "en": {
@@ -4685,6 +6951,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Сохранить"
+          }
+        }
+      }
+    },
+    "Save Audio…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save Audio…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сохранить аудио…"
           }
         }
       }
@@ -4753,6 +7035,22 @@
         }
       }
     },
+    "Saved recording (%@ s) · Language: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved recording (%@ s) · Language: %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сохранённая запись (%@ с) · Язык: %@"
+          }
+        }
+      }
+    },
     "Saving is off by default. When enabled, audio and text are encrypted on this Mac using a key in Keychain, and audio is deleted after 24 hours.": {
       "localizations": {
         "en": {
@@ -4785,6 +7083,22 @@
         }
       }
     },
+    "Second model: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Second model: %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вторая модель: %@"
+          }
+        }
+      }
+    },
     "Second press": {
       "localizations": {
         "en": {
@@ -4797,6 +7111,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Второе нажатие"
+          }
+        }
+      }
+    },
+    "Second speech model": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Second speech model"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вторая модель распознавания"
           }
         }
       }
@@ -4929,6 +7259,38 @@
         }
       }
     },
+    "Set Up Frazia Again…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set Up Frazia Again…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Настроить Frazia заново…"
+          }
+        }
+      }
+    },
+    "Set Up Frazia…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set Up Frazia…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Настроить Frazia…"
+          }
+        }
+      }
+    },
     "Settings…": {
       "localizations": {
         "en": {
@@ -5025,6 +7387,22 @@
         }
       }
     },
+    "Show Duplicate": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show Duplicate"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Показать копию"
+          }
+        }
+      }
+    },
     "Show Original Text": {
       "localizations": {
         "en": {
@@ -5053,6 +7431,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Показать в Finder"
+          }
+        }
+      }
+    },
+    "Skip setup": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skip setup"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Пропустить настройку"
           }
         }
       }
@@ -5201,6 +7595,22 @@
         }
       }
     },
+    "Speak a phrase in Russian or mixed Russian/English.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Speak a phrase in Russian or mixed Russian/English."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Продиктуйте фразу на русском или со смесью русских и английских терминов."
+          }
+        }
+      }
+    },
     "Speak in your normal voice: the bar should reach the green zone. Audio is not saved.": {
       "localizations": {
         "en": {
@@ -5277,6 +7687,39 @@
           "stringUnit": {
             "state": "translated",
             "value": "Речь не обнаружена. Аудиозапись доступна в «Истории»."
+          }
+        }
+      }
+    },
+    "Stable": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stable"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Стабильный"
+          }
+        }
+      }
+    },
+    "Standard": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Standard"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сбалансированный"
           }
         }
       }
@@ -5361,6 +7804,22 @@
         }
       }
     },
+    "Stop": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Остановить"
+          }
+        }
+      }
+    },
     "Stop Dictation": {
       "localizations": {
         "en": {
@@ -5373,6 +7832,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Остановить диктовку"
+          }
+        }
+      }
+    },
+    "Stop Recording": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop Recording"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Остановить запись"
           }
         }
       }
@@ -5457,6 +7932,23 @@
         }
       }
     },
+    "Storage used: %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Storage used: %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Занято на диске: %@"
+          }
+        }
+      }
+    },
     "Streaming": {
       "localizations": {
         "en": {
@@ -5485,6 +7977,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Строгая"
+          }
+        }
+      }
+    },
+    "Stronger native audio model with built-in formatting": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stronger native audio model with built-in formatting"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Более сильная аудиомодель со встроенным форматированием"
           }
         }
       }
@@ -5633,6 +8141,39 @@
         }
       }
     },
+    "Text cleanup": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Text cleanup"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Очистка текста"
+          }
+        }
+      }
+    },
+    "Text cleanup style": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Text cleanup style"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Стиль правки текста"
+          }
+        }
+      }
+    },
     "Text copied": {
       "localizations": {
         "en": {
@@ -5773,6 +8314,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Формат аудио изменился. Начните новую диктовку, когда будете готовы."
+          }
+        }
+      }
+    },
+    "The bundled Gemma 4 audio engine is missing. Rebuild Frazia with build.sh.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The bundled Gemma 4 audio engine is missing. Rebuild Frazia with build.sh."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Встроенный движок Gemma 4 отсутствует. Пересоберите Frazia через build.sh."
           }
         }
       }
@@ -5997,6 +8554,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Файл модели скачался не полностью. Скачайте модель заново."
+          }
+        }
+      }
+    },
+    "The model repository is missing required weight files.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The model repository is missing required weight files."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В репозитории модели отсутствуют необходимые файлы весов."
           }
         }
       }
@@ -6257,6 +8830,38 @@
         }
       }
     },
+    "The trial checks only this field. Your insertion and storage settings stay unchanged. No Return key is sent after the trial.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The trial checks only this field. Your insertion and storage settings stay unchanged. No Return key is sent after the trial."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверка читает только это поле. Настройки вставки и хранения сохраняются. После пробной диктовки клавиша Return не нажимается."
+          }
+        }
+      }
+    },
+    "The update failed code signature verification and was not installed.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The update failed code signature verification and was not installed."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обновление не прошло проверку подписи кода и не было установлено."
+          }
+        }
+      }
+    },
     "This dictation could not be saved. Keep Frazia open and copy its text before quitting.": {
       "localizations": {
         "en": {
@@ -6333,6 +8938,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "Сохранённые аудио и текст этой диктовки будут удалены безвозвратно."
+          }
+        }
+      }
+    },
+    "This test build has no developer certificate, so macOS will ask for Accessibility again after an update.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This test build has no developer certificate, so macOS will ask for Accessibility again after an update."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "У этой тестовой сборки нет сертификата разработчика, поэтому после обновления macOS запросит Универсальный доступ заново."
+          }
+        }
+      }
+    },
+    "Timed out while loading the Gemma 4 audio model.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Timed out while loading the Gemma 4 audio model."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Истекло время ожидания загрузки аудиомодели Gemma 4."
           }
         }
       }
@@ -6449,6 +9086,54 @@
         }
       }
     },
+    "Trial dictation field": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trial dictation field"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Поле для пробной диктовки"
+          }
+        }
+      }
+    },
+    "Trim silence before recognition": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trim silence before recognition"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обрезать тишину перед распознаванием"
+          }
+        }
+      }
+    },
+    "Try dictation": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Try dictation"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Пробная диктовка"
+          }
+        }
+      }
+    },
     "Turkish": {
       "localizations": {
         "en": {
@@ -6461,6 +9146,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Турецкий"
+          }
+        }
+      }
+    },
+    "Two-model cross-check": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Two-model cross-check"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сверка двумя моделями"
           }
         }
       }
@@ -6545,6 +9247,23 @@
         }
       }
     },
+    "Ultra-fast": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ultra-fast"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ультрабыстрый"
+          }
+        }
+      }
+    },
     "Unavailable": {
       "localizations": {
         "en": {
@@ -6625,6 +9344,134 @@
         }
       }
     },
+    "Update %@ is available": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update %@ is available"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Доступно обновление %@"
+          }
+        }
+      }
+    },
+    "Update channel": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update channel"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Канал обновлений"
+          }
+        }
+      }
+    },
+    "Update will finish installing after dictation ends": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update will finish installing after dictation ends"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Установка обновления завершится после окончания диктовки"
+          }
+        }
+      }
+    },
+    "Updates": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Updates"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обновления"
+          }
+        }
+      }
+    },
+    "Updates are disabled in development builds": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Updates are disabled in development builds"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обновления отключены в тестовых сборках"
+          }
+        }
+      }
+    },
+    "Updates are disabled in diagnostic mode": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Updates are disabled in diagnostic mode"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обновления отключены в диагностическом режиме"
+          }
+        }
+      }
+    },
+    "Updates require a Developer ID–signed Frazia build": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Updates require a Developer ID–signed Frazia build"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Для обновлений нужна сборка Frazia с подписью Developer ID"
+          }
+        }
+      }
+    },
+    "Usage analytics are disabled in this build.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usage analytics are disabled in this build."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В этой сборке аналитика использования отключена."
+          }
+        }
+      }
+    },
     "Use Cloud": {
       "localizations": {
         "en": {
@@ -6689,22 +9536,6 @@
         }
       }
     },
-    "Frazia Settings": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Frazia Settings"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Настройки Frazia"
-          }
-        }
-      }
-    },
     "Wait for the dictation to finish": {
       "localizations": {
         "en": {
@@ -6717,6 +9548,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Дождитесь завершения диктовки"
+          }
+        }
+      }
+    },
+    "Welcome to Frazia": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Welcome to Frazia"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Добро пожаловать в Frazia"
           }
         }
       }
@@ -6737,6 +9584,40 @@
         }
       }
     },
+    "Whisper Turbo + Gemma 4 cleanup": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Whisper Turbo + Gemma 4 cleanup"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Whisper Turbo + правка Gemma 4"
+          }
+        }
+      }
+    },
+    "Whisper Turbo + Gemma 4 → Gemma 4": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Whisper Turbo + Gemma 4 → Gemma 4"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Whisper Turbo + Gemma 4 → Gemma 4"
+          }
+        }
+      }
+    },
     "Whisper model is not downloaded yet — open Settings → Recognition.": {
       "localizations": {
         "en": {
@@ -6749,6 +9630,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Модель Whisper ещё не скачана — откройте Настройки → Распознавание."
+          }
+        }
+      }
+    },
+    "With memory-only storage, dictations are removed when Frazia quits. Cloud processing follows the provider’s policy.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "With memory-only storage, dictations are removed when Frazia quits. Cloud processing follows the provider’s policy."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "При хранении только в памяти диктовки удаляются после выхода из Frazia. Обработка в облаке регулируется правилами выбранного сервиса."
           }
         }
       }
@@ -6849,6 +9746,38 @@
         }
       }
     },
+    "You can also hold the shortcut while speaking and release it to insert.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You can also hold the shortcut while speaking and release it to insert."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Можно также удерживать клавиши во время речи и отпустить для вставки."
+          }
+        }
+      }
+    },
+    "You can close this window and resume later. Skip setup leaves dictation unconfigured.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You can close this window and resume later. Skip setup leaves dictation unconfigured."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Можно закрыть окно и продолжить позже. Если пропустить настройку, диктовка может быть ещё не готова к работе."
+          }
+        }
+      }
+    },
     "Your clipboard has not been restored yet": {
       "localizations": {
         "en": {
@@ -6861,6 +9790,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ваш буфер обмена ещё не возвращён"
+          }
+        }
+      }
+    },
+    "Your current storage choice also applies to the trial. Change it in Settings → History.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your current storage choice also applies to the trial. Change it in Settings → History."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Текущий режим хранения действует и для пробной диктовки. Изменить его можно в «Настройки → История»."
           }
         }
       }
@@ -6893,6 +9838,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Запись сохранена и будет распознана сразу после скачивания."
+          }
+        }
+      }
+    },
+    "Your trial phrase was inserted. You are ready to dictate in other apps.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your trial phrase was inserted. You are ready to dictate in other apps."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Пробная фраза вставлена. Теперь можно диктовать в других приложениях."
           }
         }
       }
@@ -7053,1178 +10014,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "⌥⇧V уже занято другим действием Frazia. Выберите сочетание для «Вставить последнюю»."
-          }
-        }
-      }
-    },
-    "%lld percent": {
-      "localizations": {
-        "en": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld percent"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld percent"
-                }
-              }
-            }
-          }
-        },
-        "ru": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld процент"
-                }
-              },
-              "few": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld процента"
-                }
-              },
-              "many": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld процентов"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld процентов"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "%lld words": {
-      "localizations": {
-        "en": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld word"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld words"
-                }
-              }
-            }
-          }
-        },
-        "ru": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld слово"
-                }
-              },
-              "few": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld слова"
-                }
-              },
-              "many": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld слов"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld слов"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "Audio available (%lldh left)": {
-      "localizations": {
-        "en": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Audio available (%lldh left)"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Audio available (%lldh left)"
-                }
-              }
-            }
-          }
-        },
-        "ru": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Аудио доступно (остался %lld ч)"
-                }
-              },
-              "few": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Аудио доступно (осталось %lld ч)"
-                }
-              },
-              "many": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Аудио доступно (осталось %lld ч)"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Аудио доступно (осталось %lld ч)"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "Inserted · %lld words": {
-      "localizations": {
-        "en": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Inserted · %lld word"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Inserted · %lld words"
-                }
-              }
-            }
-          }
-        },
-        "ru": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Вставлено · %lld слово"
-                }
-              },
-              "few": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Вставлено · %lld слова"
-                }
-              },
-              "many": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Вставлено · %lld слов"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Вставлено · %lld слов"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "Pasted again %lld times": {
-      "localizations": {
-        "en": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Pasted again %lld time"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Pasted again %lld times"
-                }
-              }
-            }
-          }
-        },
-        "ru": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Вставлено повторно %lld раз"
-                }
-              },
-              "few": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Вставлено повторно %lld раза"
-                }
-              },
-              "many": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Вставлено повторно %lld раз"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Вставлено повторно %lld раз"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "Accessibility access is needed.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Accessibility access is needed."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Нужен универсальный доступ."
-          }
-        }
-      }
-    },
-    "Allow Accessibility access so Frazia can insert dictation into the focused text field.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Allow Accessibility access so Frazia can insert dictation into the focused text field."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Разрешите универсальный доступ, чтобы Frazia мог вставлять диктовку в активное текстовое поле."
-          }
-        }
-      }
-    },
-    "Allow Microphone…": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Allow Microphone…"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Разрешить микрофон…"
-          }
-        }
-      }
-    },
-    "Available disk space: %@": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Available disk space: %@"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Свободно на диске: %@"
-          }
-        }
-      }
-    },
-    "Back": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Back"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Назад"
-          }
-        }
-      }
-    },
-    "Choose a downloaded model or check your API key before trying dictation.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Choose a downloaded model or check your API key before trying dictation."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Перед пробной диктовкой выберите скачанную модель или проверьте API-ключ."
-          }
-        }
-      }
-    },
-    "Click the field below. Tap your dictation shortcut to start, speak a phrase, then tap it again to insert.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Click the field below. Tap your dictation shortcut to start, speak a phrase, then tap it again to insert."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Нажмите на поле ниже. Нажмите клавиши диктовки, произнесите фразу и нажмите их ещё раз для вставки."
-          }
-        }
-      }
-    },
-    "Continue": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Continue"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Продолжить"
-          }
-        }
-      }
-    },
-    "Dictation may need more setup. You can return from Settings → General.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dictation may need more setup. You can return from Settings → General."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Для диктовки может потребоваться настройка. Вернуться можно в «Настройки → Основное»."
-          }
-        }
-      }
-    },
-    "Dictation storage": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dictation storage"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Хранение диктовок"
-          }
-        }
-      }
-    },
-    "Done": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Done"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Готово"
-          }
-        }
-      }
-    },
-    "Enable Frazia in System Settings → Privacy & Security → Accessibility. This window checks access automatically.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Enable Frazia in System Settings → Privacy & Security → Accessibility. This window checks access automatically."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Включите Frazia в «Системные настройки → Конфиденциальность и безопасность → Универсальный доступ». Это окно проверяет доступ автоматически."
-          }
-        }
-      }
-    },
-    "First, allow microphone access and check that your voice reaches the green zone.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "First, allow microphone access and check that your voice reaches the green zone."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Сначала разрешите доступ к микрофону и проверьте, что ваш голос достигает зелёной зоны."
-          }
-        }
-      }
-    },
-    "If access is denied or restricted, allow Frazia in System Settings → Privacy & Security → Microphone.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "If access is denied or restricted, allow Frazia in System Settings → Privacy & Security → Microphone."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Если доступ запрещён или ограничен, разрешите Frazia использовать микрофон в «Системные настройки → Конфиденциальность и безопасность → Микрофон»."
-          }
-        }
-      }
-    },
-    "Insert text where you are typing": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Insert text where you are typing"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Вставляйте текст в нужное поле"
-          }
-        }
-      }
-    },
-    "Microphone access is needed.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Microphone access is needed."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Нужен доступ к микрофону."
-          }
-        }
-      }
-    },
-    "Not enough disk space for this model. Free up space or choose a smaller model.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Not enough disk space for this model. Free up space or choose a smaller model."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Недостаточно места для этой модели. Освободите место или выберите модель поменьше."
-          }
-        }
-      }
-    },
-    "Open Accessibility Settings…": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Open Accessibility Settings…"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Открыть настройки доступа…"
-          }
-        }
-      }
-    },
-    "Set Up Frazia Again…": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Set Up Frazia Again…"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Настроить Frazia заново…"
-          }
-        }
-      }
-    },
-    "Set Up Frazia…": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Set Up Frazia…"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Настроить Frazia…"
-          }
-        }
-      }
-    },
-    "Skip setup": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Skip setup"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Пропустить настройку"
-          }
-        }
-      }
-    },
-    "The trial checks only this field. Your insertion and storage settings stay unchanged. No Return key is sent after the trial.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The trial checks only this field. Your insertion and storage settings stay unchanged. No Return key is sent after the trial."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Проверка читает только это поле. Настройки вставки и хранения сохраняются. После пробной диктовки клавиша Return не нажимается."
-          }
-        }
-      }
-    },
-    "Trial dictation field": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Trial dictation field"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Поле для пробной диктовки"
-          }
-        }
-      }
-    },
-    "Try dictation": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Try dictation"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Пробная диктовка"
-          }
-        }
-      }
-    },
-    "Frazia types what you say": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Frazia types what you say"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Frazia печатает за вас"
-          }
-        }
-      }
-    },
-    "Welcome to Frazia": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Welcome to Frazia"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Добро пожаловать в Frazia"
-          }
-        }
-      }
-    },
-    "You can also hold the shortcut while speaking and release it to insert.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "You can also hold the shortcut while speaking and release it to insert."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Можно также удерживать клавиши во время речи и отпустить для вставки."
-          }
-        }
-      }
-    },
-    "You can close this window and resume later. Skip setup leaves dictation unconfigured.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "You can close this window and resume later. Skip setup leaves dictation unconfigured."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Можно закрыть окно и продолжить позже. Если пропустить настройку, диктовка может быть ещё не готова к работе."
-          }
-        }
-      }
-    },
-    "Your current storage choice also applies to the trial. Change it in Settings → History.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Your current storage choice also applies to the trial. Change it in Settings → History."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Текущий режим хранения действует и для пробной диктовки. Изменить его можно в «Настройки → История»."
-          }
-        }
-      }
-    },
-    "Your trial phrase was inserted. You are ready to dictate in other apps.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Your trial phrase was inserted. You are ready to dictate in other apps."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Пробная фраза вставлена. Теперь можно диктовать в других приложениях."
-          }
-        }
-      }
-    },
-    "Choose a model. You can try dictation while a download is in progress.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Choose a model. You can try dictation while a download is in progress."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Выберите модель. Пробную диктовку можно начать во время загрузки."
-          }
-        }
-      }
-    },
-    "With memory-only storage, dictations are removed when Frazia quits. Cloud processing follows the provider’s policy.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "With memory-only storage, dictations are removed when Frazia quits. Cloud processing follows the provider’s policy."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "При хранении только в памяти диктовки удаляются после выхода из Frazia. Обработка в облаке регулируется правилами выбранного сервиса."
-          }
-        }
-      }
-    },
-    "Already switched on in System Settings after an update? Reset the outdated entry and turn Frazia on again.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Already switched on in System Settings after an update? Reset the outdated entry and turn Frazia on again."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Уже включено в Системных настройках после обновления? Сбросьте устаревшую запись и включите Frazia заново."
-          }
-        }
-      }
-    },
-    "Another copy of Frazia was found on this Mac. Keep only the copy in Applications so macOS applies permissions to the right version.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Another copy of Frazia was found on this Mac. Keep only the copy in Applications so macOS applies permissions to the right version."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "На этом Mac найдена ещё одна копия Frazia. Оставьте только копию в папке «Программы», чтобы macOS применяла разрешения к нужной версии."
-          }
-        }
-      }
-    },
-    "Could not reset automatically. In System Settings → Accessibility, select Frazia, click “−” to remove it, then add Frazia from Applications.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Could not reset automatically. In System Settings → Accessibility, select Frazia, click “−” to remove it, then add Frazia from Applications."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Не удалось сбросить запись автоматически. В «Системных настройках → Универсальный доступ» выберите Frazia, нажмите «−» для удаления и добавьте Frazia из «Программ»."
-          }
-        }
-      }
-    },
-    "Frazia is running from the disk image. Quit Frazia, drag it to Applications, and open it from there so permissions stay saved.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Frazia is running from the disk image. Quit Frazia, drag it to Applications, and open it from there so permissions stay saved."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Frazia запущена из образа диска. Завершите Frazia, перетащите её в «Программы» и откройте оттуда, чтобы разрешения сохранились."
-          }
-        }
-      }
-    },
-    "Frazia is running outside Applications. Quit Frazia, move it to Applications, and open it from there so permissions stay saved.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Frazia is running outside Applications. Quit Frazia, move it to Applications, and open it from there so permissions stay saved."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Frazia запущена не из папки «Программы». Завершите Frazia, переместите её в «Программы» и откройте оттуда, чтобы разрешения сохранились."
-          }
-        }
-      }
-    },
-    "Outdated Accessibility entry cleared. Turn Frazia on in System Settings.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Outdated Accessibility entry cleared. Turn Frazia on in System Settings."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Устаревшая запись Универсального доступа сброшена. Включите Frazia в Системных настройках."
-          }
-        }
-      }
-    },
-    "Reset & Request Again…": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Reset & Request Again…"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Сбросить и запросить заново…"
-          }
-        }
-      }
-    },
-    "Show Duplicate": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Show Duplicate"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Показать копию"
-          }
-        }
-      }
-    },
-    "This test build has no developer certificate, so macOS will ask for Accessibility again after an update.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This test build has no developer certificate, so macOS will ask for Accessibility again after an update."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "У этой тестовой сборки нет сертификата разработчика, поэтому после обновления macOS запросит Универсальный доступ заново."
-          }
-        }
-      }
-    },
-    "Beta": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Beta"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Бета"
-          }
-        }
-      }
-    },
-    "Check for Updates…": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Check for Updates…"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Проверить обновления…"
-          }
-        }
-      }
-    },
-    "Check for updates automatically": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Check for updates automatically"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Проверять обновления автоматически"
-          }
-        }
-      }
-    },
-    "Frazia checks dvoineu.github.io over HTTPS for signed release metadata. Audio, dictation text, and device details are not sent.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Frazia checks dvoineu.github.io over HTTPS for signed release metadata. Audio, dictation text, and device details are not sent."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Frazia запрашивает подписанные сведения о релизах на dvoineu.github.io по HTTPS. Аудио, текст диктовок и данные устройства не передаются."
-          }
-        }
-      }
-    },
-    "Frazia — Update %@ available": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Frazia — Update %@ available"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Frazia — Доступно обновление %@"
-          }
-        }
-      }
-    },
-    "Install Update %@…": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Install Update %@…"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Установить обновление %@…"
-          }
-        }
-      }
-    },
-    "Move Frazia to Applications to enable automatic updates": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Move Frazia to Applications to enable automatic updates"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Переместите Frazia в «Программы», чтобы включить автоматические обновления"
-          }
-        }
-      }
-    },
-    "Stable": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Stable"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Стабильный"
-          }
-        }
-      }
-    },
-    "The update failed code signature verification and was not installed.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The update failed code signature verification and was not installed."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Обновление не прошло проверку подписи кода и не было установлено."
-          }
-        }
-      }
-    },
-    "Update %@ is available": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Update %@ is available"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Доступно обновление %@"
-          }
-        }
-      }
-    },
-    "Update channel": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Update channel"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Канал обновлений"
-          }
-        }
-      }
-    },
-    "Update will finish installing after dictation ends": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Update will finish installing after dictation ends"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Установка обновления завершится после окончания диктовки"
-          }
-        }
-      }
-    },
-    "Updates": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Updates"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Обновления"
-          }
-        }
-      }
-    },
-    "Updates are disabled in development builds": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Updates are disabled in development builds"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Обновления отключены в тестовых сборках"
-          }
-        }
-      }
-    },
-    "Updates are disabled in diagnostic mode": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Updates are disabled in diagnostic mode"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Обновления отключены в диагностическом режиме"
-          }
-        }
-      }
-    },
-    "Updates require a Developer ID–signed Frazia build": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Updates require a Developer ID–signed Frazia build"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Для обновлений нужна сборка Frazia с подписью Developer ID"
           }
         }
       }

@@ -8,6 +8,10 @@ struct SpeechAssessment: Sendable {
     let decision: Decision
     let peak: Float
     var maxProbability: Float? = nil
+    /// Trimmed sample bounds (with padding) detected by Silero VAD when speech is found.
+    var speechRange: Range<Int>? = nil
+    /// Per-frame Silero VAD speech probabilities (1 frame = 512 samples = 32 ms at 16 kHz).
+    var frameProbabilities: [Float] = []
     var isQuiet: Bool { peak > 0 && peak < 0.01 }
 }
 
@@ -74,6 +78,159 @@ final class SpeechDetector: @unchecked Sendable {
         queue.async(execute: completion)
     }
 
+    func trimSilence(samples: [Float]) async -> [Float] {
+        guard samples.count >= 16000 else { return samples }
+        guard let assessment = try? await assess(samples),
+              let range = assessment.speechRange,
+              range.lowerBound >= 0,
+              range.upperBound <= samples.count,
+              range.count >= 4000 else {
+            return samples
+        }
+        return Array(samples[range])
+    }
+
+    /// Splits long recordings (> `maxChunkSeconds`) on natural Silero VAD pauses so models with
+    /// fixed 30s windows (like Whisper) do not drop phrases across window boundaries.
+    func speechChunks(samples: [Float], maxChunkSeconds: Double = 25.0) async -> [[Float]] {
+        let maxChunkSamples = max(16000 * 5, Int(maxChunkSeconds * AudioRecorder.sampleRate))
+        guard samples.count > maxChunkSamples else {
+            return [await trimSilence(samples: samples)]
+        }
+        guard let assessment = try? await assess(samples),
+              !assessment.frameProbabilities.isEmpty else {
+            return Self.fallbackFixedChunks(samples: samples, maxChunkSamples: maxChunkSamples)
+        }
+        let ranges = Self.splitRanges(
+            probabilities: assessment.frameProbabilities,
+            totalSamples: samples.count,
+            maxChunkSamples: maxChunkSamples
+        )
+        let slices = ranges.compactMap { range -> [Float]? in
+            let lo = max(0, min(samples.count, range.lowerBound))
+            let hi = max(lo, min(samples.count, range.upperBound))
+            guard hi - lo >= 1600 else { return nil }
+            return Array(samples[lo..<hi])
+        }
+        return slices.isEmpty ? [samples] : slices
+    }
+
+    /// Computes pause-aligned speech ranges (each <= `maxChunkSamples`) from 512-sample VAD frames.
+    static func splitRanges(
+        probabilities: [Float],
+        totalSamples: Int,
+        maxChunkSamples: Int = 25 * 16000,
+        frameSamples: Int = 512,
+        paddingSamples: Int = 4000,
+        speechThreshold: Float = 0.5,
+        minSilenceFrames: Int = 8
+    ) -> [Range<Int>] {
+        guard totalSamples > 0, !probabilities.isEmpty else { return [] }
+
+        // 1. Collect contiguous speech segments separated by at least `minSilenceFrames` (~256 ms).
+        var segments: [(startFrame: Int, endFrame: Int)] = []
+        var activeStart: Int? = nil
+        var lastSpeech: Int? = nil
+        var silenceRun = 0
+
+        for (i, p) in probabilities.enumerated() {
+            if p >= speechThreshold {
+                if activeStart == nil { activeStart = i }
+                lastSpeech = i
+                silenceRun = 0
+            } else if activeStart != nil {
+                silenceRun += 1
+                if silenceRun >= minSilenceFrames, let start = activeStart, let end = lastSpeech {
+                    segments.append((start, end + 1))
+                    activeStart = nil
+                    lastSpeech = nil
+                    silenceRun = 0
+                }
+            }
+        }
+        if let start = activeStart, let end = lastSpeech {
+            segments.append((start, end + 1))
+        }
+        guard !segments.isEmpty else { return [0..<totalSamples] }
+
+        // 2. Pack speech segments greedily into chunks <= maxChunkSamples.
+        var packed: [Range<Int>] = []
+        var currentStartSample: Int? = nil
+        var currentEndSample: Int = 0
+
+        func flushCurrent() {
+            guard let start = currentStartSample else { return }
+            let lo = max(0, start - paddingSamples)
+            let hi = min(totalSamples, currentEndSample + paddingSamples)
+            if hi > lo { packed.append(lo..<hi) }
+            currentStartSample = nil
+        }
+
+        for seg in segments {
+            let segStart = seg.startFrame * frameSamples
+            let segEnd = min(totalSamples, seg.endFrame * frameSamples)
+            let segLen = segEnd - segStart
+
+            // If a single continuous speech segment exceeds maxChunkSamples, split at its lowest-VAD dip.
+            if segLen > maxChunkSamples - paddingSamples * 2 {
+                flushCurrent()
+                var cursorFrame = seg.startFrame
+                let maxFrames = max(10, (maxChunkSamples - paddingSamples * 2) / frameSamples)
+                while cursorFrame < seg.endFrame {
+                    let targetEnd = min(seg.endFrame, cursorFrame + maxFrames)
+                    if targetEnd == seg.endFrame {
+                        let lo = max(0, cursorFrame * frameSamples - paddingSamples)
+                        let hi = min(totalSamples, targetEnd * frameSamples + paddingSamples)
+                        if hi > lo { packed.append(lo..<hi) }
+                        break
+                    }
+                    // Look back up to 25% of chunk window for the lowest speech probability frame.
+                    let searchStart = max(cursorFrame + maxFrames / 2, targetEnd - maxFrames / 4)
+                    var bestSplit = targetEnd
+                    var bestProb: Float = .greatestFiniteMagnitude
+                    for f in searchStart..<targetEnd where f < probabilities.count {
+                        if probabilities[f] < bestProb {
+                            bestProb = probabilities[f]
+                            bestSplit = f
+                        }
+                    }
+                    let lo = max(0, cursorFrame * frameSamples - paddingSamples)
+                    let hi = min(totalSamples, bestSplit * frameSamples + paddingSamples)
+                    if hi > lo { packed.append(lo..<hi) }
+                    cursorFrame = max(bestSplit, cursorFrame + 1)
+                }
+                continue
+            }
+
+            if let curStart = currentStartSample {
+                let candidateSpan = (segEnd + paddingSamples) - max(0, curStart - paddingSamples)
+                if candidateSpan <= maxChunkSamples {
+                    currentEndSample = segEnd
+                } else {
+                    flushCurrent()
+                    currentStartSample = segStart
+                    currentEndSample = segEnd
+                }
+            } else {
+                currentStartSample = segStart
+                currentEndSample = segEnd
+            }
+        }
+        flushCurrent()
+        return packed.isEmpty ? [0..<totalSamples] : packed
+    }
+
+    private static func fallbackFixedChunks(samples: [Float], maxChunkSamples: Int) -> [[Float]] {
+        var result: [[Float]] = []
+        var offset = 0
+        while offset < samples.count {
+            let end = min(samples.count, offset + maxChunkSamples)
+            result.append(Array(samples[offset..<end]))
+            offset = end
+        }
+        return result
+    }
+
     private func assessSync(_ samples: [Float], lease: SessionLease) throws -> SpeechAssessment {
         var peak: Float = 0
         for start in stride(from: 0, to: samples.count, by: 16384) {
@@ -107,6 +264,12 @@ final class SpeechDetector: @unchecked Sendable {
         whisper_vad_reset_state(context)
         let deadline = ProcessInfo.processInfo.systemUptime + 10
         var maxProbability: Float = 0, consecutive = 0, bestRun = 0
+        var firstSpeechFrame: Int? = nil
+        var lastSpeechFrame: Int? = nil
+        var frameProbabilities: [Float] = []
+        frameProbabilities.reserveCapacity(samples.count / 512 + 4)
+        var frameOffset = 0
+        let vadWindowSamples = 512
         var buffer = [Float](repeating: 0, count: 16384)
         for start in stride(from: 0, to: samples.count, by: buffer.count) {
             try lease.check()
@@ -124,15 +287,40 @@ final class SpeechDetector: @unchecked Sendable {
             guard success, let probabilities = whisper_vad_probs(context) else {
                 return .init(decision: .uncertain, peak: peak)
             }
-            for i in 0..<Int(whisper_vad_n_probs(context)) {
+            let probCount = Int(whisper_vad_n_probs(context))
+            for i in 0..<probCount {
                 let probability = probabilities[i]
                 guard probability.isFinite else { return .init(decision: .uncertain, peak: peak) }
+                frameProbabilities.append(probability)
                 maxProbability = max(maxProbability, probability)
-                consecutive = probability >= 0.5 ? consecutive + 1 : 0
+                if probability >= 0.5 {
+                    consecutive += 1
+                    let globalFrame = frameOffset + i
+                    if firstSpeechFrame == nil { firstSpeechFrame = globalFrame }
+                    lastSpeechFrame = globalFrame
+                } else {
+                    consecutive = 0
+                }
                 bestRun = max(bestRun, consecutive)
             }
+            frameOffset += probCount
         }
         let decision: SpeechAssessment.Decision = bestRun >= 3 ? .speech : (maxProbability < 0.1 ? .nonSpeech : .uncertain)
-        return .init(decision: decision, peak: peak, maxProbability: maxProbability)
+        var speechRange: Range<Int>? = nil
+        if decision == .speech, let first = firstSpeechFrame, let last = lastSpeechFrame {
+            let padding = 4000 // 250 ms at 16 kHz
+            let lower = max(0, first * vadWindowSamples - padding)
+            let upper = min(samples.count, (last + 1) * vadWindowSamples + padding)
+            if upper - lower >= 4000 {
+                speechRange = lower..<upper
+            }
+        }
+        return .init(
+            decision: decision,
+            peak: peak,
+            maxProbability: maxProbability,
+            speechRange: speechRange,
+            frameProbabilities: frameProbabilities
+        )
     }
 }

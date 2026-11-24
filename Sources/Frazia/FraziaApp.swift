@@ -7,6 +7,27 @@ import Darwin
 @MainActor
 enum FraziaMain {
     static func main() {
+        #if FRAZIA_DEV_BENCHMARK
+        if let options = DevBenchmarkRunner.parseOptions(from: CommandLine.arguments) {
+            let application = NSApplication.shared
+            application.setActivationPolicy(.prohibited)
+            Task { @MainActor in
+                let exitCode = await DevBenchmarkRunner.run(options: options)
+                let group = DispatchGroup()
+                group.enter(); WhisperEngine.shared.shutdown { group.leave() }
+                group.enter(); MLXAudioASREngine.shared.shutdown { group.leave() }
+                group.enter(); LlamaAudioEngine.shared.shutdown { group.leave() }
+                group.enter(); MLXTextPostProcessor.shared.shutdown { group.leave() }
+                group.enter(); SpeechDetector.shared.shutdown { group.leave() }
+                await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                    group.notify(queue: .main) { continuation.resume() }
+                }
+                exit(exitCode)
+            }
+            application.run()
+            return
+        }
+        #endif
         #if !DEBUG
         if AppIdentity.allowsProductionAnalytics() {
             AnalyticsClient.classifyAtLaunch()
@@ -250,8 +271,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private var engineTitle: String {
         switch state.provider {
         case .local:
-            let name = state.localModelID.split(separator: "-").map { $0.capitalized }.joined(separator: " ")
-            return "Whisper \(name)"
+            let base: String
+            if let model = ModelStore.shared.model(for: state.localModelID) {
+                switch model.engine {
+                case .whisper, .none:
+                    base = "Whisper \(model.displayName)"
+                case .qwen3ASR, .gemma4Audio:
+                    base = model.displayName
+                }
+            } else {
+                let name = state.localModelID.split(separator: "-").map { $0.capitalized }.joined(separator: " ")
+                base = "Whisper \(name)"
+            }
+            if let preset = state.activeLocalPreset() {
+                return "\(base) · \(preset.title)"
+            }
+            return base
         case .openai: return "\(state.provider.shortLabel) · \(state.openAIModel)"
         case .deepgram: return "\(state.provider.shortLabel) · \(state.deepgramModel)"
         }
@@ -268,12 +303,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         }
         if state.provider == .local, state === AppState.shared {
             menu.addItem(.separator())
-            for row in ModelStore.shared.rows where row.isDownloaded {
-                let item = menu.addItem(withTitle: row.model.displayName, action: #selector(selectModel(_:)), keyEquivalent: "")
-                item.target = self
-                item.representedObject = row.model.id
-                item.state = row.model.id == state.localModelID ? .on : .off
+            let hardware = MacHardware.current
+            let activePreset = state.activeLocalPreset(hardware: hardware)
+            for preset in LocalRecognitionPreset.allCases {
+                let spec = preset.resolve(hardware: hardware, isDownloaded: { ModelStore.shared.isDownloaded($0) })
+                guard spec.isSupported else { continue }
+                if spec.missingModelIDs.isEmpty {
+                    let item = menu.addItem(withTitle: preset.title, action: #selector(selectLocalPreset(_:)), keyEquivalent: "")
+                    item.target = self
+                    item.representedObject = preset.rawValue
+                    item.state = activePreset == preset ? .on : .off
+                } else {
+                    let sizeLabel = ModelStore.formatByteCount(ModelStore.shared.remainingDownloadBytes(for: spec.requiredModelIDs))
+                    let title = String(localized: "\(preset.title) — Download \(sizeLabel)…")
+                    let item = menu.addItem(withTitle: title, action: #selector(openRecognitionSettings), keyEquivalent: "")
+                    item.target = self
+                }
             }
+            #if FRAZIA_DEV_BENCHMARK
+            if AppIdentity.isDevelopment() {
+                menu.addItem(.separator())
+                for row in ModelStore.shared.rows where row.isDownloaded {
+                    let item = menu.addItem(withTitle: row.model.displayName, action: #selector(selectModel(_:)), keyEquivalent: "")
+                    item.target = self
+                    item.representedObject = row.model.id
+                    item.state = row.model.id == state.localModelID ? .on : .off
+                }
+            }
+            #endif
         }
         menu.addItem(.separator())
         let languages = NSMenu(title: String(localized: "Language"))
@@ -352,6 +409,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     @objc private func cancelDictation() { state.cancelDictation() }
     @objc private func selectProvider(_ item: NSMenuItem) {
         if let raw = item.representedObject as? String, let provider = STTProvider(rawValue: raw) { state.provider = provider }
+    }
+    @objc private func selectLocalPreset(_ item: NSMenuItem) {
+        if let raw = item.representedObject as? String, let preset = LocalRecognitionPreset(rawValue: raw) {
+            state.applyLocalPreset(preset)
+        }
+    }
+    @objc private func openRecognitionSettings() {
+        state.settingsTab = .recognition
+        showSettingsWindow()
     }
     @objc private func selectModel(_ item: NSMenuItem) {
         if let id = item.representedObject as? String { state.localModelID = id }
@@ -450,6 +516,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             let group = DispatchGroup()
             group.enter(); state.flushDictations { group.leave() }
             group.enter(); WhisperEngine.shared.shutdown { group.leave() }
+            group.enter(); MLXAudioASREngine.shared.shutdown { group.leave() }
+            group.enter(); LlamaAudioEngine.shared.shutdown { group.leave() }
+            group.enter(); MLXTextPostProcessor.shared.shutdown { group.leave() }
             group.enter(); SpeechDetector.shared.shutdown { group.leave() }
             group.notify(queue: .global(qos: .userInitiated), execute: completion)
         }, completed: { [weak self] in

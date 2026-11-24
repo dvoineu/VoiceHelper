@@ -71,7 +71,13 @@ final class WhisperEngine: @unchecked Sendable {
         source.resume()
     }
 
-    func transcribe(samples: [Float], modelPath: String, language: String) async throws -> String {
+    func transcribe(
+        samples: [Float],
+        modelPath: String,
+        language: String,
+        initialPrompt: String = "",
+        useBeamSearch: Bool = false
+    ) async throws -> String {
         try Task.checkCancellation()
         guard !samples.isEmpty else { return "" }
         log("whisper: queued \(samples.count) samples, model \(modelPath)")
@@ -97,7 +103,14 @@ final class WhisperEngine: @unchecked Sendable {
                         try job.checkCancellation()
                         let text = try autoreleasepool {
                             if let inference { return try inference(samples, modelPath, language, job) }
-                            return try transcribeSync(samples: samples, modelPath: modelPath, language: language, job: job)
+                            return try transcribeSync(
+                                samples: samples,
+                                modelPath: modelPath,
+                                language: language,
+                                initialPrompt: initialPrompt,
+                                useBeamSearch: useBeamSearch,
+                                job: job
+                            )
                         }
                         try job.checkCancellation()
                         job.complete(.success(text))
@@ -111,7 +124,14 @@ final class WhisperEngine: @unchecked Sendable {
         }
     }
 
-    private func transcribeSync(samples: [Float], modelPath: String, language: String, job: InferenceJob) throws -> String {
+    private func transcribeSync(
+        samples: [Float],
+        modelPath: String,
+        language: String,
+        initialPrompt: String,
+        useBeamSearch: Bool,
+        job: InferenceJob
+    ) throws -> String {
         try job.checkCancellation()
         if loadedPath != modelPath {
             releaseContext()
@@ -120,13 +140,30 @@ final class WhisperEngine: @unchecked Sendable {
             loadedPath = modelPath
         }
         try job.checkCancellation()
-        return try backend.infer(samples: samples, language: language, job: job)
+        return try backend.infer(
+            samples: samples,
+            language: language,
+            initialPrompt: initialPrompt,
+            useBeamSearch: useBeamSearch,
+            job: job
+        )
     }
 
     /// Warning/critical pressure queues eviction behind active native work.
     /// Sharing this entry point with the OS handler makes injected stress exact.
     func handleMemoryPressure() {
         queue.async { [self] in releaseContext() }
+    }
+
+    /// Releases the loaded Whisper context and waits for the native unload to finish
+    /// (used on <16 GB Macs before loading a cleanup LLM to cap peak memory).
+    func evictAsync() async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            queue.async { [self] in
+                releaseContext()
+                continuation.resume()
+            }
+        }
     }
 
     private func scheduleIdleRelease() {

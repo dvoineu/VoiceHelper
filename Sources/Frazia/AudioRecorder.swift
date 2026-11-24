@@ -387,4 +387,49 @@ enum AudioEncoding {
         let duration = Double(mono.count) / 16000
         return AudioRecorder.Recording(samples: mono, duration: duration)
     }
+
+    /// Writes 16 kHz mono 16-bit PCM WAV atomically to `url`.
+    static func writeWAV(samples: [Float], to url: URL, sampleRate: Double = AudioRecorder.sampleRate) throws {
+        let data = wav(from: samples, sampleRate: sampleRate)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try data.write(to: url, options: .atomic)
+    }
+
+    /// Reads any AVFoundation-supported audio file (.wav, .m4a, .mp3, .aac, .caf, .aiff, .flac)
+    /// and converts it to 16 kHz mono float32 PCM samples.
+    static func readAudioFile(_ url: URL) async -> AudioRecorder.Recording? {
+        if url.pathExtension.lowercased() == "wav", let direct = readWAV(url) {
+            return direct
+        }
+        let asset = AVURLAsset(url: url)
+        guard let track = try? await asset.loadTracks(withMediaType: .audio).first else {
+            return readWAV(url)
+        }
+        let settings: [String: Any] = [
+            AVFormatIDKey: kAudioFormatLinearPCM,
+            AVSampleRateKey: AudioRecorder.sampleRate,
+            AVNumberOfChannelsKey: 1,
+            AVLinearPCMBitDepthKey: 32,
+            AVLinearPCMIsFloatKey: true,
+            AVLinearPCMIsNonInterleaved: false,
+        ]
+        guard let reader = try? AVAssetReader(asset: asset) else { return nil }
+        let output = AVAssetReaderTrackOutput(track: track, outputSettings: settings)
+        guard reader.canAdd(output) else { return nil }
+        reader.add(output)
+        guard reader.startReading() else { return nil }
+
+        var samples: [Float] = []
+        while let sampleBuffer = output.copyNextSampleBuffer() {
+            guard let blockBuffer = CMSampleBufferGetDataBuffer(sampleBuffer) else { continue }
+            let byteCount = CMBlockBufferGetDataLength(blockBuffer)
+            guard byteCount > 0 else { continue }
+            var chunk = [Float](repeating: 0, count: byteCount / MemoryLayout<Float>.size)
+            CMBlockBufferCopyDataBytes(blockBuffer, atOffset: 0, dataLength: byteCount, destination: &chunk)
+            samples.append(contentsOf: chunk)
+        }
+        guard reader.status == .completed, !samples.isEmpty else { return nil }
+        let duration = Double(samples.count) / AudioRecorder.sampleRate
+        return AudioRecorder.Recording(samples: samples, duration: duration)
+    }
 }
