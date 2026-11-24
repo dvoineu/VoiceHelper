@@ -2606,6 +2606,23 @@
         }
       }
     },
+    "Developer tools": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Developer tools"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Инструменты разработчика"
+          }
+        }
+      }
+    },
     "Dictation": {
       "localizations": {
         "en": {
@@ -3550,6 +3567,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Frazia — Доступно обновление %@"
+          }
+        }
+      }
+    },
+    "Frees %@ on this Mac by removing models not used by your active mode. You can download them again anytime.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frees %@ on this Mac by removing models not used by your active mode. You can download them again anytime."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Освободит %@ на этом Mac, удалив модели, которые не используются в текущем режиме. Их можно скачать снова в любой момент."
           }
         }
       }
@@ -4611,6 +4645,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ошибка локального распознавания (код %d)."
+          }
+        }
+      }
+    },
+    "Manual model controls": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manual model controls"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ручной выбор моделей"
           }
         }
       }
@@ -6062,6 +6113,23 @@
         }
       }
     },
+    "Previous model (%@) is active. Choose a mode above anytime.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Previous model (%@) is active. Choose a mode above anytime."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сейчас используется прежняя модель (%@). Вы можете выбрать один из режимов выше в любой момент."
+          }
+        }
+      }
+    },
     "Proven offline recognition for 99 languages.": {
       "localizations": {
         "en": {
@@ -6528,6 +6596,40 @@
         }
       }
     },
+    "Remove Models": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove Models"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Удалить модели"
+          }
+        }
+      }
+    },
+    "Remove Unused (%@)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove Unused (%@)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Удалить лишние (%@)"
+          }
+        }
+      }
+    },
     "Remove fillers and polish": {
       "localizations": {
         "en": {
@@ -6540,6 +6642,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Убирать паузы и слова-паразиты"
+          }
+        }
+      }
+    },
+    "Remove unused models?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove unused models?"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Удалить неиспользуемые модели?"
           }
         }
       }
@@ -7813,6 +7932,23 @@
         }
       }
     },
+    "Storage used: %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Storage used: %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Занято на диске: %@"
+          }
+        }
+      }
+    },
     "Streaming": {
       "localizations": {
         "en": {
@@ -8017,6 +8153,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Очистка текста"
+          }
+        }
+      }
+    },
+    "Text cleanup style": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Text cleanup style"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Стиль правки текста"
           }
         }
       }

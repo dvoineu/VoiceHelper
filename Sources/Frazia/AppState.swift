@@ -468,6 +468,19 @@ final class AppState: ObservableObject {
     @Published var crossCheckEnabled: Bool = false { didSet { persist(crossCheckEnabled, "crossCheckEnabled") } }
     @Published var secondaryLocalModelID: String = "" { didSet { persist(secondaryLocalModelID, "secondaryLocalModelID") } }
 
+    /// Model IDs currently required by the active local configuration.
+    var activeLocalModelIDs: Set<String> {
+        var ids: Set<String> = []
+        if !localModelID.isEmpty { ids.insert(localModelID) }
+        if textCleanupMode != .off {
+            if !cleanupModelID.isEmpty { ids.insert(cleanupModelID) }
+            if crossCheckEnabled, !secondaryLocalModelID.isEmpty {
+                ids.insert(secondaryLocalModelID)
+            }
+        }
+        return ids
+    }
+
     func activeLocalPreset(
         hardware: MacHardware = .current,
         isDownloaded: ((String) -> Bool)? = nil

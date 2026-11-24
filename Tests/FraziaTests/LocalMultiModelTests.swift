@@ -268,6 +268,39 @@ final class LocalMultiModelTests: XCTestCase {
         XCTAssertFalse(store.isDownloaded(qwen.id))
     }
 
+    @MainActor
+    func testModelStoreUnusedModelsCalculationAndDeletion() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("frazia-unused-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let store = ModelStore(directory: tempDir)
+        let qwen = try XCTUnwrap(store.model(for: "qwen3-asr-1.7b-8bit"))
+        let cleaner = try XCTUnwrap(store.model(for: "qwen3.5-4b-4bit"))
+        let gemmaText = try XCTUnwrap(store.model(for: "gemma-4-e4b-text-4bit"))
+
+        for model in [qwen, cleaner, gemmaText] {
+            let dir = store.path(for: model)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try Data("{}".utf8).write(to: dir.appendingPathComponent("config.json"))
+            try Data("ok\n".utf8).write(to: dir.appendingPathComponent(ModelStore.completionMarkerName))
+        }
+        store.refresh()
+
+        let keep: Set<String> = ["gemma-4-e4b-text-4bit"]
+        let unusedIDs = Set(store.unusedDownloadedModels(keeping: keep).map(\.id))
+        XCTAssertEqual(unusedIDs, ["qwen3-asr-1.7b-8bit", "qwen3.5-4b-4bit"])
+        XCTAssertEqual(store.unusedDownloadedBytes(keeping: keep), qwen.expectedBytes + cleaner.expectedBytes)
+
+        let removed = store.deleteUnusedModels(keeping: keep)
+        XCTAssertEqual(removed, 2)
+        XCTAssertTrue(store.isDownloaded("gemma-4-e4b-text-4bit"))
+        XCTAssertFalse(store.isDownloaded("qwen3-asr-1.7b-8bit"))
+        XCTAssertFalse(store.isDownloaded("qwen3.5-4b-4bit"))
+        XCTAssertTrue(store.unusedDownloadedModels(keeping: keep).isEmpty)
+    }
+
     func testHuggingFaceRepoFilterSelectsWeightsAndTokenizerFilesOnly() {
         XCTAssertTrue(HuggingFaceRepoClient.shouldDownload(filename: "config.json"))
         XCTAssertTrue(HuggingFaceRepoClient.shouldDownload(filename: "model-00001-of-00002.safetensors"))

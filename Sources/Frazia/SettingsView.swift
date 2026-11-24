@@ -615,11 +615,13 @@ struct RecognitionTab: View {
     var isOnboarding = false
     @ObservedObject private var models = ModelStore.shared
     @State private var useCustomURL = false
+    @State private var confirmingUnusedCleanup = false
+    #if FRAZIA_DEV_BENCHMARK
     @State private var pendingSelectionModelID: String?
     @State private var selectedLocalEngine: LocalASREngineKind = .whisper
     @State private var modelPendingDelete: ModelStore.LocalModel?
-    #if FRAZIA_DEV_BENCHMARK
     @State private var showingComparisonSheet = false
+    @State private var showManualModelControls = false
     #endif
 
     private enum ServerPreset: String, CaseIterable, Identifiable {
@@ -663,15 +665,24 @@ struct RecognitionTab: View {
             switch state.provider {
             case .local:
                 localModeSection
-                localSection
             case .openai:
                 cloudSection(for: .openai)
             case .deepgram:
                 cloudSection(for: .deepgram)
             }
             if !isOnboarding {
-                cleanupSection
                 customWordsSection
+                #if FRAZIA_DEV_BENCHMARK
+                if AppIdentity.isDevelopment() {
+                    developerToolsSection
+                    if showManualModelControls {
+                        if state.provider == .local {
+                            localSection
+                        }
+                        cleanupSection
+                    }
+                }
+                #endif
             }
             if isOnboarding {
                 Section(String(localized: "Dictation storage")) {
@@ -684,20 +695,21 @@ struct RecognitionTab: View {
         .formStyle(.grouped)
         .onAppear {
             useCustomURL = currentPreset == .custom
+            #if FRAZIA_DEV_BENCHMARK
             if let activeEngine = models.model(for: state.localModelID)?.engine {
                 selectedLocalEngine = activeEngine
             }
+            #endif
         }
+        #if FRAZIA_DEV_BENCHMARK
         .onChange(of: state.localModelID) { newID in
             if let engine = models.model(for: newID)?.engine {
                 selectedLocalEngine = engine
             }
         }
-        #if FRAZIA_DEV_BENCHMARK
         .sheet(isPresented: $showingComparisonSheet) {
             ModelComparisonSheet(state: state, record: nil)
         }
-        #endif
         .alert(
             modelPendingDelete.map { String(localized: "Delete \($0.displayName)?") } ?? "",
             isPresented: Binding(
@@ -716,15 +728,32 @@ struct RecognitionTab: View {
         } message: { model in
             Text(String(localized: "Removes \(String(model.sizeMB)) MB from this Mac. You can download it again anytime."))
         }
+        #endif
+        .alert(
+            String(localized: "Remove unused models?"),
+            isPresented: $confirmingUnusedCleanup
+        ) {
+            Button(String(localized: "Remove Models"), role: .destructive) {
+                models.deleteUnusedModels(keeping: state.activeLocalModelIDs)
+            }
+            Button(String(localized: "Cancel"), role: .cancel) {}
+        } message: {
+            let unusedLabel = ModelStore.formatByteCount(models.unusedDownloadedBytes(keeping: state.activeLocalModelIDs))
+            Text(String(localized: "Frees \(unusedLabel) on this Mac by removing models not used by your active mode. You can download them again anytime."))
+        }
     }
 
     private var localModeSection: some View {
         let hardware = MacHardware.current
         let recommendedPreset = LocalRecognitionPreset.recommended(for: hardware)
         let activePreset = state.activeLocalPreset(hardware: hardware, isDownloaded: { models.isDownloaded($0) })
+        let unusedBytes = models.unusedDownloadedBytes(keeping: state.activeLocalModelIDs)
 
         return Section {
             SettingCaption(LocalRecognitionPreset.hardwareSummary(for: hardware))
+            if isOnboarding, let available = models.availableBytes {
+                SettingCaption(String(localized: "Available disk space: \(ByteCountFormatter.string(fromByteCount: available, countStyle: .file))"))
+            }
 
             ForEach(LocalRecognitionPreset.allCases) { preset in
                 let spec = preset.resolve(hardware: hardware, isDownloaded: { models.isDownloaded($0) })
@@ -737,14 +766,50 @@ struct RecognitionTab: View {
                     hardware: hardware
                 )
             }
+
+            if !isOnboarding && state.textCleanupMode != .off {
+                Picker(String(localized: "Text cleanup style"), selection: $state.textCleanupMode) {
+                    Text(TextCleanupMode.fixErrors.title).tag(TextCleanupMode.fixErrors)
+                    Text(TextCleanupMode.polish.title).tag(TextCleanupMode.polish)
+                }
+                SettingCaption(state.textCleanupMode.caption)
+            }
         } header: {
             Text(String(localized: "Recognition mode"))
         } footer: {
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 6) {
                 if activePreset == nil && !isOnboarding {
-                    SettingCaption(String(localized: "Custom combination selected below. Choose a mode above to switch back anytime."))
+                    #if FRAZIA_DEV_BENCHMARK
+                    if AppIdentity.isDevelopment() {
+                        SettingCaption(String(localized: "Custom combination selected below. Choose a mode above to switch back anytime."))
+                    } else {
+                        let name = models.model(for: state.localModelID)?.displayName ?? state.localModelID
+                        SettingCaption(String(localized: "Previous model (\(name)) is active. Choose a mode above anytime."))
+                    }
+                    #else
+                    let name = models.model(for: state.localModelID)?.displayName ?? state.localModelID
+                    SettingCaption(String(localized: "Previous model (\(name)) is active. Choose a mode above anytime."))
+                    #endif
                 }
                 SettingCaption(String(localized: "Models stay in memory for 5 minutes after dictation and unload automatically when macOS needs RAM."))
+                if !isOnboarding {
+                    HStack {
+                        SettingCaption(String(localized: "Storage used: \(ModelStore.formatByteCount(models.totalDownloadedBytes))"))
+                        Spacer()
+                        if unusedBytes > 0 {
+                            Button(String(localized: "Remove Unused (\(ModelStore.formatByteCount(unusedBytes)))"), role: .destructive) {
+                                confirmingUnusedCleanup = true
+                            }
+                            .buttonStyle(.link)
+                            .font(.caption)
+                            .disabled(models.isDownloading || state.phase != .idle)
+                            Text("·").font(.caption).foregroundStyle(.secondary)
+                        }
+                        Button(String(localized: "Show in Finder")) { models.revealDirectoryInFinder() }
+                            .buttonStyle(.link)
+                            .font(.caption)
+                    }
+                }
             }
         }
     }
@@ -886,6 +951,18 @@ struct RecognitionTab: View {
         }
     }
 
+    #if FRAZIA_DEV_BENCHMARK
+    private var developerToolsSection: some View {
+        Section(String(localized: "Developer tools")) {
+            HStack {
+                Toggle(String(localized: "Manual model controls"), isOn: $showManualModelControls)
+                Spacer()
+                Button(String(localized: "Compare models…")) { showingComparisonSheet = true }
+                    .controlSize(.small)
+            }
+        }
+    }
+
     private var localSection: some View {
         let recommendation = ModelRecommendation.current(language: state.languageCode)
         let recommendedID = recommendation.modelID
@@ -993,27 +1070,6 @@ struct RecognitionTab: View {
             Text(String(localized: "Text cleanup"))
         } footer: {
             SettingCaption(String(localized: "Refines recognized text on this Mac using Qwen 3.5 or Gemma 4."))
-        }
-    }
-
-    private var customWordsSection: some View {
-        Section {
-            TextEditor(text: $state.customWords)
-                .font(.body)
-                .frame(minHeight: 54, maxHeight: 96)
-                .scrollContentBackground(.hidden)
-                .padding(6)
-                .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(Color(nsColor: .textBackgroundColor))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .strokeBorder(Color.secondary.opacity(0.25), lineWidth: 1)
-                )
-            SettingCaption(String(localized: "Names, project titles, and technical terms separated by commas or new lines."))
-        } header: {
-            Text(String(localized: "Custom words"))
         }
     }
 
@@ -1137,6 +1193,28 @@ struct RecognitionTab: View {
             }
         }
         models.download(model)
+    }
+    #endif
+
+    private var customWordsSection: some View {
+        Section {
+            TextEditor(text: $state.customWords)
+                .font(.body)
+                .frame(minHeight: 54, maxHeight: 96)
+                .scrollContentBackground(.hidden)
+                .padding(6)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(Color(nsColor: .textBackgroundColor))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .strokeBorder(Color.secondary.opacity(0.25), lineWidth: 1)
+                )
+            SettingCaption(String(localized: "Names, project titles, and technical terms separated by commas or new lines."))
+        } header: {
+            Text(String(localized: "Custom words"))
+        }
     }
 
     private var currentPreset: ServerPreset {

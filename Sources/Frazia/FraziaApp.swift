@@ -320,13 +320,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
                     item.target = self
                 }
             }
-            menu.addItem(.separator())
-            for row in ModelStore.shared.rows where row.isDownloaded {
-                let item = menu.addItem(withTitle: row.model.displayName, action: #selector(selectModel(_:)), keyEquivalent: "")
-                item.target = self
-                item.representedObject = row.model.id
-                item.state = row.model.id == state.localModelID ? .on : .off
+            #if FRAZIA_DEV_BENCHMARK
+            if AppIdentity.isDevelopment() {
+                menu.addItem(.separator())
+                for row in ModelStore.shared.rows where row.isDownloaded {
+                    let item = menu.addItem(withTitle: row.model.displayName, action: #selector(selectModel(_:)), keyEquivalent: "")
+                    item.target = self
+                    item.representedObject = row.model.id
+                    item.state = row.model.id == state.localModelID ? .on : .off
+                }
             }
+            #endif
         }
         menu.addItem(.separator())
         let languages = NSMenu(title: String(localized: "Language"))

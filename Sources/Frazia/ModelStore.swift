@@ -261,6 +261,34 @@ final class ModelStore: ObservableObject {
         (rows + cleanupRows).filter(\.isDownloaded).reduce(0) { $0 + $1.model.sizeMB }
     }
 
+    var totalDownloadedBytes: Int64 {
+        (rows + cleanupRows).filter(\.isDownloaded).reduce(Int64(0)) { $0 + $1.model.expectedBytes }
+    }
+
+    func unusedDownloadedModels(keeping activeModelIDs: Set<String>) -> [LocalModel] {
+        (rows + cleanupRows)
+            .filter { $0.isDownloaded && !$0.isDownloading && !activeModelIDs.contains($0.model.id) }
+            .map(\.model)
+    }
+
+    func unusedDownloadedBytes(keeping activeModelIDs: Set<String>) -> Int64 {
+        unusedDownloadedModels(keeping: activeModelIDs)
+            .reduce(Int64(0)) { $0 + $1.expectedBytes }
+    }
+
+    @discardableResult
+    func deleteUnusedModels(keeping activeModelIDs: Set<String>) -> Int {
+        let targets = unusedDownloadedModels(keeping: activeModelIDs)
+        var removed = 0
+        for model in targets {
+            delete(model)
+            if !isDownloaded(model.id) {
+                removed += 1
+            }
+        }
+        return removed
+    }
+
     func totalBytes(for modelIDs: [String]) -> Int64 {
         modelIDs.reduce(Int64(0)) { sum, id in
             sum + (model(for: id)?.expectedBytes ?? 0)
