@@ -92,7 +92,7 @@ cmake -S Vendor/llama.cpp -B "$LLAMA_BUILD" \
 cmake --build "$LLAMA_BUILD" --target llama-server --config Release -j "$JOBS"
 
 print '==> [3/5] Xcode release build (Swift + MLX Metal shaders)'
-XCODE_DERIVED="${VOICEHELPER_XCODE_DERIVED:-$PWD/.build/xcode-release}"
+XCODE_DERIVED="${VOICEHELPER_XCODE_DERIVED:-${VOICEHELPER_SWIFT_SCRATCH:-$PWD/.build/xcode-release}}"
 XCODE_EXTRA_ARGS=()
 if [[ "$SIGNING_MODE" == dev ]]; then
   XCODE_EXTRA_ARGS+=("SWIFT_ACTIVE_COMPILATION_CONDITIONS=\$(inherited) FRAZIA_DEV_BENCHMARK")

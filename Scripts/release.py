@@ -191,7 +191,9 @@ def sparkle_tool(name, *, work=None):
         raise ReleaseError(f"Missing Sparkle CLI tool '{name}' in VOICEHELPER_SPARKLE_BIN")
     roots = []
     if work is not None:
+        roots.append(Path(work) / "swift-build/SourcePackages/artifacts")
         roots.append(Path(work) / "swift-build/artifacts")
+    roots.append(ROOT / ".build/xcode-release/SourcePackages/artifacts")
     roots.append(ROOT / ".build/artifacts")
     for artifacts in roots:
         if not artifacts.is_dir():
