@@ -497,6 +497,85 @@ def markdown_to_html(markdown_text):
     return "\n".join(blocks)
 
 
+XML_LANG_ATTR = "{http://www.w3.org/XML/1998/namespace}lang"
+APPCAST_LANGUAGE_HEADINGS = {
+    "english": "en",
+    "русский": "ru",
+}
+APPCAST_EXCLUDED_HEADING_PREFIXES = (
+    "verification",
+    "проверк",
+    "sha-256",
+    "sha256",
+    "checksum",
+    "installation",
+    "установка",
+    "requirements",
+    "требования",
+    "compatibility",
+    "совместимость",
+    "downloads",
+    "загрузк",
+)
+
+
+def _is_excluded_appcast_heading(heading_text):
+    normalized = heading_text.strip().lower()
+    return any(normalized.startswith(prefix) for prefix in APPCAST_EXCLUDED_HEADING_PREFIXES)
+
+
+def _split_h2_sections(markdown_text):
+    preamble = []
+    sections = []
+    current_heading = None
+    current_lines = []
+    in_code = False
+
+    for raw in markdown_text.splitlines():
+        stripped = raw.strip()
+        if stripped.startswith("```"):
+            in_code = not in_code
+        if not in_code and stripped.startswith("## "):
+            if current_heading is not None:
+                sections.append((current_heading, "\n".join(current_lines).strip()))
+            current_heading = stripped[3:].strip()
+            current_lines = []
+        elif current_heading is None:
+            preamble.append(raw)
+        else:
+            current_lines.append(raw)
+
+    if current_heading is not None:
+        sections.append((current_heading, "\n".join(current_lines).strip()))
+    return "\n".join(preamble).strip(), sections
+
+
+def appcast_descriptions_from_markdown(markdown_text):
+    """Extract clean user-facing Sparkle descriptions, localized by xml:lang when bilingual."""
+    cleaned = re.sub(r"<!--.*?-->", "", markdown_text, flags=re.DOTALL)
+    preamble, sections = _split_h2_sections(cleaned)
+
+    localized = []
+    for heading, body in sections:
+        lang = APPCAST_LANGUAGE_HEADINGS.get(heading.strip().lower())
+        if lang and body:
+            rendered = markdown_to_html(body)
+            if rendered:
+                localized.append((lang, rendered))
+    if localized:
+        return localized
+
+    kept_chunks = []
+    if preamble:
+        kept_chunks.append(preamble)
+    for heading, body in sections:
+        if _is_excluded_appcast_heading(heading):
+            continue
+        kept_chunks.append(f"## {heading}\n\n{body}" if body else f"## {heading}")
+    rendered = markdown_to_html("\n\n".join(kept_chunks))
+    return [(None, rendered)] if rendered else []
+
+
 def _parse_existing_appcast(path):
     if not path.is_file():
         return []
@@ -515,8 +594,11 @@ def _parse_existing_appcast(path):
         min_os = (item_el.findtext(sparkle_prefix + "minimumSystemVersion") or "13.0").strip()
         hw = (item_el.findtext(sparkle_prefix + "hardwareRequirements") or "arm64").strip()
         chan = (item_el.findtext(sparkle_prefix + "channel") or "stable").strip() or "stable"
-        desc_el = item_el.find("description")
-        desc = desc_el.text if desc_el is not None and desc_el.text else None
+        descriptions = []
+        for desc_el in item_el.findall("description"):
+            if desc_el.text:
+                lang = desc_el.attrib.get(XML_LANG_ATTR) or desc_el.attrib.get("lang")
+                descriptions.append((lang, desc_el.text))
         items.append({
             "title": (item_el.findtext("title") or f"Version {short_text} ({version_text})").strip(),
             "link": (item_el.findtext("link") or "").strip(),
@@ -526,7 +608,7 @@ def _parse_existing_appcast(path):
             "min_macos": min_os,
             "hardware": hw,
             "channel": chan,
-            "description_html": desc,
+            "descriptions": descriptions,
             "url": enclosure.attrib.get("url", ""),
             "length": int(enclosure.attrib.get("length", "0")),
             "ed_signature": enclosure.attrib.get(sparkle_prefix + "edSignature", ""),
@@ -556,9 +638,10 @@ def _serialize_appcast(items):
         lines.append(f"      <sparkle:hardwareRequirements>{escape(item['hardware'])}</sparkle:hardwareRequirements>")
         if item["channel"] != "stable":
             lines.append(f"      <sparkle:channel>{escape(item['channel'])}</sparkle:channel>")
-        if item.get("description_html"):
-            safe_cdata = item["description_html"].replace("]]>", "]]]]><![CDATA[>")
-            lines.append(f"      <description><![CDATA[{safe_cdata}]]></description>")
+        for lang, desc_html in item.get("descriptions") or []:
+            safe_cdata = desc_html.replace("]]>", "]]]]><![CDATA[>")
+            lang_attr = f" xml:lang={quoteattr(lang)}" if lang else ""
+            lines.append(f"      <description{lang_attr}><![CDATA[{safe_cdata}]]></description>")
         lines.append(
             f"      <enclosure url={quoteattr(item['url'])} "
             f"length={quoteattr(str(item['length']))} "
@@ -611,7 +694,7 @@ def generate_appcast_command(args):
             byte_length = zip_path.stat().st_size
         else:
             ed_signature, byte_length = sign_sparkle_archive(zip_path, key_file=args.sparkle_key_file)
-    description_html = markdown_to_html(args.notes.read_text(encoding="utf-8")) if args.notes else None
+    descriptions = appcast_descriptions_from_markdown(args.notes.read_text(encoding="utf-8")) if args.notes else []
     new_item = {
         "title": f"Frazia {version} ({build})",
         "link": f"https://github.com/dvoineu/VoiceHelper-downloads/releases/tag/v{version}-build.{build}",
@@ -621,7 +704,7 @@ def generate_appcast_command(args):
         "min_macos": min_macos,
         "hardware": arch,
         "channel": args.channel,
-        "description_html": description_html,
+        "descriptions": descriptions,
         "url": f"{download_prefix}/v{version}-build.{build}/{zip_path.name}",
         "length": byte_length,
         "ed_signature": ed_signature,

@@ -256,6 +256,58 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual([i.findtext(sparkle_ns + "version") for i in stable], ["9"])
         self.assertEqual([i.findtext(sparkle_ns + "version") for i in beta], ["11"])
 
+    def test_appcast_localizes_bilingual_notes_and_strips_technical_sections(self):
+        xml_lang = "{http://www.w3.org/XML/1998/namespace}lang"
+        out = self.root / "site/appcast.xml"
+        notes = self.root / "bilingual.md"
+        notes.write_text(
+            "# Frazia 1.2 (12) · macOS · Apple Silicon\n\n"
+            "[English](#english) · [Русский](#русский)\n\n"
+            "## English\n\n"
+            "- **Faster dictation:** Cleaner offline text.\n\n"
+            "## Русский\n\n"
+            "- **Быстрее диктовка:** Чистый офлайн-текст.\n\n"
+            "## Installation & Requirements / Установка и требования\n\n"
+            "- Run `brew upgrade --cask frazia`.\n\n"
+            "## Verification and limitations / Проверки и ограничения\n\n"
+            "379 Swift tests passed, sign_update --verify ok.\n\n"
+            "## SHA-256\n\n"
+            "```text\n"
+            "deadbeef  Frazia-1.2-12-arm64.dmg\n"
+            "```\n",
+            encoding="utf-8",
+        )
+        z12 = self.root / "Frazia-1.2-12-arm64.zip"
+        z12.write_bytes(b"zip-12")
+        z13 = self.root / "Frazia-1.2-13-arm64.zip"
+        z13.write_bytes(b"zip-13-beta")
+
+        res12 = self.release(
+            "appcast", "--zip", str(z12), "--version", "1.2", "--build-number", "12",
+            "--arch", "arm64", "--channel", "stable", "--notes", str(notes), "--output", str(out)
+        )
+        self.assertEqual(res12.returncode, 0, res12.stderr)
+
+        # Adding a beta item must preserve both localized descriptions on the existing stable item.
+        res13 = self.release(
+            "appcast", "--zip", str(z13), "--version", "1.2", "--build-number", "13",
+            "--arch", "arm64", "--channel", "beta", "--output", str(out)
+        )
+        self.assertEqual(res13.returncode, 0, res13.stderr)
+
+        sparkle_ns = "{http://www.andymatuschak.org/xml-namespaces/sparkle}"
+        items = ET.parse(out).getroot().findall("channel/item")
+        stable = next(item for item in items if item.find(sparkle_ns + "channel") is None)
+        descs = {el.attrib.get(xml_lang): (el.text or "") for el in stable.findall("description")}
+        self.assertEqual(set(descs.keys()), {"en", "ru"})
+        self.assertIn("Faster dictation", descs["en"])
+        self.assertNotIn("Быстрее диктовка", descs["en"])
+        self.assertIn("Быстрее диктовка", descs["ru"])
+        self.assertNotIn("Faster dictation", descs["ru"])
+        combined = descs["en"] + descs["ru"]
+        for forbidden in ("Verification", "Проверки", "SHA-256", "deadbeef", "379 Swift", "sign_update", "brew upgrade"):
+            self.assertNotIn(forbidden, combined)
+
 
 if __name__ == "__main__":
     unittest.main()
