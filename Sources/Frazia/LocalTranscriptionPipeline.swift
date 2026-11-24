@@ -204,6 +204,14 @@ enum LocalTranscriptionPipeline {
             )
         }
 
+        // On 8 GB Macs (<16 GB unified memory), unload the speech model before loading
+        // the cleanup LLM so both models never compete for GPU/unified memory simultaneously.
+        if MacHardware.current.memoryGB < 16 {
+            await WhisperEngine.shared.evictAsync()
+            await MLXAudioASREngine.shared.evict()
+            await LlamaAudioEngine.shared.stopServer()
+        }
+
         let cleanupStart = ContinuousClock.now
         let finalText: String
         if let secondaryText, let secondaryID = config.secondaryModelID {

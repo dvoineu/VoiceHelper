@@ -155,6 +155,17 @@ final class WhisperEngine: @unchecked Sendable {
         queue.async { [self] in releaseContext() }
     }
 
+    /// Releases the loaded Whisper context and waits for the native unload to finish
+    /// (used on <16 GB Macs before loading a cleanup LLM to cap peak memory).
+    func evictAsync() async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            queue.async { [self] in
+                releaseContext()
+                continuation.resume()
+            }
+        }
+    }
+
     private func scheduleIdleRelease() {
         idleTimer?.cancel()
         let generation = UUID()

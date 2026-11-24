@@ -17,6 +17,23 @@
         }
       }
     },
+    "%@ GB+ RAM": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ GB+ RAM"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "От %@ ГБ RAM"
+          }
+        }
+      }
+    },
     "%@ is already used for dictation. Choose a different shortcut for Paste Last Dictation.": {
       "localizations": {
         "en": {
@@ -93,6 +110,125 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@ · %2$lld МБ"
+          }
+        }
+      }
+    },
+    "%@ · ~%@ GB RAM · %@ on disk": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · ~%@ GB RAM · %@ on disk"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · ~%@ ГБ RAM · %@ на диске"
+          }
+        }
+      }
+    },
+    "%@ — %@ gives the best mix of accuracy and free memory. Maximum accuracy requires 16 GB+ RAM.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ — %@ gives the best mix of accuracy and free memory. Maximum accuracy requires 16 GB+ RAM."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ — режим «%@» даёт лучший баланс точности и свободной памяти. Максимальная точность требует от 16 ГБ RAM."
+          }
+        }
+      }
+    },
+    "%@ — %@ is ideal for everyday work, and Maximum accuracy is ready whenever you need top precision.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ — %@ is ideal for everyday work, and Maximum accuracy is ready whenever you need top precision."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ — режим «%@» идеален для ежедневной работы, а «Максимальная точность» готова для самых важных текстов."
+          }
+        }
+      }
+    },
+    "%@ — %@ keeps local dictation responsive. Cloud engines are faster on Intel Macs.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ — %@ keeps local dictation responsive. Cloud engines are faster on Intel Macs."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ — режим «%@» оставляет локальную диктовку отзывчивой. На Mac с Intel облачные движки работают быстрее."
+          }
+        }
+      }
+    },
+    "%@ — %@ keeps plenty of memory free for other apps. All four modes are available.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ — %@ keeps plenty of memory free for other apps. All four modes are available."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ — режим «%@» оставляет много свободной памяти для других программ. Доступны все четыре режима."
+          }
+        }
+      }
+    },
+    "%@ — Download %@…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ — Download %@…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ — скачать %@…"
+          }
+        }
+      }
+    },
+    "%@, %@ GB RAM": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@, %@ GB RAM"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@, %@ ГБ RAM"
           }
         }
       }
@@ -841,6 +977,23 @@
         }
       }
     },
+    "Apple Silicon": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple Silicon"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple Silicon"
+          }
+        }
+      }
+    },
     "Apple Silicon MLX model with strong Russian, English, and technical vocabulary.": {
       "localizations": {
         "en": {
@@ -1289,6 +1442,74 @@
           "stringUnit": {
             "state": "translated",
             "value": "Оптимальная для русского и других языков"
+          }
+        }
+      }
+    },
+    "Best for critical dictation with complex terms and numbers — verifies speech with two models.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Best for critical dictation with complex terms and numbers — verifies speech with two models."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Для самых важных текстов со сложными терминами и цифрами — сверяет речь двумя моделями."
+          }
+        }
+      }
+    },
+    "Best for emails, documents, and technical terms — cleans punctuation, fillers, and self-corrections.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Best for emails, documents, and technical terms — cleans punctuation, fillers, and self-corrections."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Для писем, документов и терминов — чистит пунктуацию, слова-паразиты и оговорки."
+          }
+        }
+      }
+    },
+    "Best for everyday dictation: fast recognition while leaving plenty of free memory.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Best for everyday dictation: fast recognition while leaving plenty of free memory."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "На каждый день: быстрое распознавание, грамотный текст и много свободной памяти."
+          }
+        }
+      }
+    },
+    "Best for instant replies and short notes with minimal memory usage.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Best for instant replies and short notes with minimal memory usage."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Для быстрых ответов и коротких заметок с минимальной нагрузкой на память."
           }
         }
       }
@@ -2766,6 +2987,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Скачано %lld МБ"
+          }
+        }
+      }
+    },
+    "Downloading %@ of %@: %@…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Downloading %@ of %@: %@…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Загрузка %@ из %@: %@…"
           }
         }
       }
@@ -4393,6 +4631,23 @@
         }
       }
     },
+    "Maximum accuracy": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Maximum accuracy"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Максимальная точность"
+          }
+        }
+      }
+    },
     "Maximum dictation length": {
       "localizations": {
         "en": {
@@ -4729,6 +4984,23 @@
         }
       }
     },
+    "Models stay in memory for 5 minutes after dictation and unload automatically when macOS needs RAM.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Models stay in memory for 5 minutes after dictation and unload automatically when macOS needs RAM."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Модели хранятся в памяти 5 минут после диктовки и автоматически выгружаются, когда macOS нужна оперативная память."
+          }
+        }
+      }
+    },
     "Models to test": {
       "localizations": {
         "en": {
@@ -5029,6 +5301,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Не разрешено"
+          }
+        }
+      }
+    },
+    "Not enough disk space for this mode. Free up space or choose a lighter mode.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not enough disk space for this mode. Free up space or choose a lighter mode."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Недостаточно места на диске для этого режима. Освободите место или выберите более лёгкий режим."
           }
         }
       }
@@ -6304,6 +6593,40 @@
         }
       }
     },
+    "Requires Apple Silicon (M-series Mac) for on-device text cleanup.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Requires Apple Silicon (M-series Mac) for on-device text cleanup."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Требуется Apple Silicon (Mac на процессоре серии M) для локальной правки текста."
+          }
+        }
+      }
+    },
+    "Requires at least %@ GB RAM to run two speech models and text cleanup smoothly.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Requires at least %@ GB RAM to run two speech models and text cleanup smoothly."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Требуется минимум %@ ГБ RAM для плавной работы двух речевых моделей и корректора."
+          }
+        }
+      }
+    },
     "Reset & Request Again…": {
       "localizations": {
         "en": {
@@ -7261,6 +7584,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Стабильный"
+          }
+        }
+      }
+    },
+    "Standard": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Standard"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сбалансированный"
           }
         }
       }
@@ -8750,6 +9090,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Украинский"
+          }
+        }
+      }
+    },
+    "Ultra-fast": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ultra-fast"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ультрабыстрый"
           }
         }
       }

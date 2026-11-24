@@ -209,8 +209,31 @@ final class ModelStore: ObservableObject {
         catalog + cleanupCatalog
     }
 
+    struct PresetDownloadState: Equatable {
+        let preset: LocalRecognitionPreset
+        let modelIDs: [String]
+        var currentIndex: Int
+        var currentModelID: String
+        var currentModelName: String
+        var totalBytes: Int64
+        var completedBytes: Int64
+        var currentModelBytes: Int64
+        var currentModelProgress: Double
+
+        var stepNumber: Int { currentIndex + 1 }
+        var totalSteps: Int { modelIDs.count }
+
+        var overallProgress: Double {
+            guard totalBytes > 0 else { return currentModelProgress }
+            let downloaded = Double(completedBytes) + currentModelProgress * Double(currentModelBytes)
+            return min(1.0, max(0.0, downloaded / Double(totalBytes)))
+        }
+    }
+
     @Published var rows: [Row] = []
     @Published var cleanupRows: [Row] = []
+    @Published private(set) var presetDownload: PresetDownloadState?
+    @Published private(set) var presetDownloadErrors: [LocalRecognitionPreset: String] = [:]
 
     let directory: URL
     private let configuration: URLSessionConfiguration
@@ -219,7 +242,8 @@ final class ModelStore: ObservableObject {
     private var activeSession: URLSession?
     private var activeID: UUID?
     private var activeModelID: String?
-    var isDownloading: Bool { activeID != nil }
+    private var presetDownloadCompletion: (() -> Void)?
+    var isDownloading: Bool { activeID != nil || presetDownload != nil }
 
     var availableBytes: Int64? {
         var existing = directory
@@ -235,6 +259,76 @@ final class ModelStore: ObservableObject {
 
     var totalDownloadedMB: Int {
         (rows + cleanupRows).filter(\.isDownloaded).reduce(0) { $0 + $1.model.sizeMB }
+    }
+
+    func totalBytes(for modelIDs: [String]) -> Int64 {
+        modelIDs.reduce(Int64(0)) { sum, id in
+            sum + (model(for: id)?.expectedBytes ?? 0)
+        }
+    }
+
+    func remainingDownloadBytes(for modelIDs: [String]) -> Int64 {
+        modelIDs.filter { !isDownloaded($0) }.reduce(Int64(0)) { sum, id in
+            sum + (model(for: id)?.expectedBytes ?? 0)
+        }
+    }
+
+    static func formatByteCount(_ bytes: Int64) -> String {
+        let formatter = ByteCountFormatter()
+        formatter.allowedUnits = [.useMB, .useGB]
+        formatter.countStyle = .file
+        formatter.isAdaptive = true
+        return formatter.string(fromByteCount: max(0, bytes))
+    }
+
+    func downloadPreset(
+        _ preset: LocalRecognitionPreset,
+        modelIDs: [String],
+        onCompleted: @escaping () -> Void
+    ) {
+        var seen = Set<String>()
+        let missing = modelIDs.filter { id in
+            seen.insert(id).inserted && !isDownloaded(id) && model(for: id) != nil
+        }
+        presetDownloadErrors[preset] = nil
+        if missing.isEmpty {
+            onCompleted()
+            return
+        }
+        guard !isDownloading else { return }
+
+        let neededBytes = totalBytes(for: missing)
+        if let availableBytes, availableBytes < neededBytes + 256 * 1024 * 1024 {
+            presetDownloadErrors[preset] = String(localized: "Not enough disk space for this mode. Free up space or choose a lighter mode.")
+            return
+        }
+
+        guard let firstModel = model(for: missing[0]) else { return }
+        presetDownloadCompletion = onCompleted
+        presetDownload = PresetDownloadState(
+            preset: preset,
+            modelIDs: missing,
+            currentIndex: 0,
+            currentModelID: firstModel.id,
+            currentModelName: firstModel.displayName,
+            totalBytes: neededBytes,
+            completedBytes: 0,
+            currentModelBytes: firstModel.expectedBytes,
+            currentModelProgress: 0
+        )
+        startDownloadNow(firstModel)
+    }
+
+    func cancelPresetDownload() {
+        guard let currentID = presetDownload?.currentModelID,
+              let currentModel = model(for: currentID) else {
+            presetDownload = nil
+            presetDownloadCompletion = nil
+            return
+        }
+        presetDownload = nil
+        presetDownloadCompletion = nil
+        cancelDownload(currentModel)
     }
 
     func model(for id: String) -> LocalModel? {
@@ -345,9 +439,16 @@ final class ModelStore: ObservableObject {
     }
 
     func download(_ model: LocalModel) {
+        guard !isDownloaded(model.id), !isDownloading else { return }
+        startDownloadNow(model)
+    }
+
+    private func startDownloadNow(_ model: LocalModel) {
         guard !isDownloaded(model.id), activeID == nil else { return }
         if let availableBytes, availableBytes < model.spec.requiredDiskBytes + 128 * 1024 * 1024 {
-            update(model.id) { $0.error = String(localized: "Not enough disk space for this model. Free up space or choose a smaller model.") }
+            let message = String(localized: "Not enough disk space for this model. Free up space or choose a smaller model.")
+            update(model.id) { $0.error = message }
+            failPresetDownloadIfMatching(modelID: model.id, errorMessage: message)
             return
         }
         let id = UUID()
@@ -379,6 +480,7 @@ final class ModelStore: ObservableObject {
                     return
                 }
                 var completed = false
+                var errorMessage: String? = nil
                 do {
                     try FileManager.default.createDirectory(at: self.directory, withIntermediateDirectories: true)
                     let destination = self.path(for: model)
@@ -391,19 +493,17 @@ final class ModelStore: ObservableObject {
                     completed = true
                 } catch {
                     try? FileManager.default.removeItem(at: temporary)
+                    errorMessage = error.localizedDescription
                     self.update(model.id) { $0.isDownloading = false; $0.progress = 0; $0.error = error.localizedDescription }
                 }
-                self.clearDownload()
-                if completed { self.onDownloadCompleted?(model.id) }
-                self.onDownloadEnded?(model.id, completed)
+                self.finishDownload(modelID: model.id, completed: completed, errorMessage: errorMessage)
             }
         }, onError: { [weak self] error, session in
             Task { @MainActor in
                 defer { session.finishTasksAndInvalidate() }
                 guard let self, self.activeID == id else { return }
                 self.update(model.id) { $0.isDownloading = false; $0.progress = 0; $0.error = error.localizedDescription }
-                self.clearDownload()
-                self.onDownloadEnded?(model.id, false)
+                self.finishDownload(modelID: model.id, completed: false, errorMessage: error.localizedDescription)
             }
         })
         let session = URLSession(configuration: configuration, delegate: observer, delegateQueue: nil)
@@ -465,8 +565,7 @@ final class ModelStore: ObservableObject {
                 await MainActor.run {
                     guard let self, self.activeID == id else { return }
                     self.update(model.id) { $0.isDownloading = false; $0.progress = 0 }
-                    self.clearDownload()
-                    self.onDownloadEnded?(model.id, false)
+                    self.finishDownload(modelID: model.id, completed: false, errorMessage: nil)
                 }
                 return
             } catch {
@@ -474,8 +573,7 @@ final class ModelStore: ObservableObject {
                 await MainActor.run {
                     guard let self, self.activeID == id else { return }
                     self.update(model.id) { $0.isDownloading = false; $0.progress = 0; $0.error = error.localizedDescription }
-                    self.clearDownload()
-                    self.onDownloadEnded?(model.id, false)
+                    self.finishDownload(modelID: model.id, completed: false, errorMessage: error.localizedDescription)
                 }
                 return
             }
@@ -483,9 +581,7 @@ final class ModelStore: ObservableObject {
             await MainActor.run {
                 guard let self, self.activeID == id else { return }
                 self.update(model.id) { $0.isDownloading = false; $0.progress = 1; $0.isDownloaded = completed }
-                self.clearDownload()
-                if completed { self.onDownloadCompleted?(model.id) }
-                self.onDownloadEnded?(model.id, completed)
+                self.finishDownload(modelID: model.id, completed: completed, errorMessage: nil)
             }
         }
     }
@@ -557,8 +653,7 @@ final class ModelStore: ObservableObject {
                 await MainActor.run {
                     guard let self, self.activeID == id else { return }
                     self.update(model.id) { $0.isDownloading = false; $0.progress = 0 }
-                    self.clearDownload()
-                    self.onDownloadEnded?(model.id, false)
+                    self.finishDownload(modelID: model.id, completed: false, errorMessage: nil)
                 }
                 return
             } catch {
@@ -566,8 +661,7 @@ final class ModelStore: ObservableObject {
                 await MainActor.run {
                     guard let self, self.activeID == id else { return }
                     self.update(model.id) { $0.isDownloading = false; $0.progress = 0; $0.error = error.localizedDescription }
-                    self.clearDownload()
-                    self.onDownloadEnded?(model.id, false)
+                    self.finishDownload(modelID: model.id, completed: false, errorMessage: error.localizedDescription)
                 }
                 return
             }
@@ -575,9 +669,7 @@ final class ModelStore: ObservableObject {
             await MainActor.run {
                 guard let self, self.activeID == id else { return }
                 self.update(model.id) { $0.isDownloading = false; $0.progress = 1; $0.isDownloaded = completed }
-                self.clearDownload()
-                if completed { self.onDownloadCompleted?(model.id) }
-                self.onDownloadEnded?(model.id, completed)
+                self.finishDownload(modelID: model.id, completed: completed, errorMessage: nil)
             }
         }
     }
@@ -633,9 +725,58 @@ final class ModelStore: ObservableObject {
         activeDownloadTask?.cancel()
         activeURLTask?.cancel()
         activeSession?.invalidateAndCancel()
+        if presetDownload?.currentModelID == model.id {
+            presetDownload = nil
+            presetDownloadCompletion = nil
+        }
         clearDownload()
         update(model.id) { $0.isDownloading = false; $0.progress = 0 }
         onDownloadEnded?(model.id, false)
+    }
+
+    private func finishDownload(modelID: String, completed: Bool, errorMessage: String?) {
+        clearDownload()
+        if completed { onDownloadCompleted?(modelID) }
+        onDownloadEnded?(modelID, completed)
+
+        guard var batch = presetDownload, batch.currentModelID == modelID else { return }
+        if !completed {
+            presetDownload = nil
+            presetDownloadCompletion = nil
+            if let errorMessage {
+                presetDownloadErrors[batch.preset] = errorMessage
+            }
+            return
+        }
+
+        batch.completedBytes += batch.currentModelBytes
+        batch.currentIndex += 1
+        while batch.currentIndex < batch.modelIDs.count, isDownloaded(batch.modelIDs[batch.currentIndex]) {
+            batch.completedBytes += model(for: batch.modelIDs[batch.currentIndex])?.expectedBytes ?? 0
+            batch.currentIndex += 1
+        }
+
+        if batch.currentIndex < batch.modelIDs.count,
+           let nextModel = model(for: batch.modelIDs[batch.currentIndex]) {
+            batch.currentModelID = nextModel.id
+            batch.currentModelName = nextModel.displayName
+            batch.currentModelBytes = nextModel.expectedBytes
+            batch.currentModelProgress = 0
+            presetDownload = batch
+            startDownloadNow(nextModel)
+        } else {
+            let completion = presetDownloadCompletion
+            presetDownload = nil
+            presetDownloadCompletion = nil
+            completion?()
+        }
+    }
+
+    private func failPresetDownloadIfMatching(modelID: String, errorMessage: String) {
+        guard let batch = presetDownload, batch.currentModelID == modelID else { return }
+        presetDownload = nil
+        presetDownloadCompletion = nil
+        presetDownloadErrors[batch.preset] = errorMessage
     }
 
     private func clearDownload() {
@@ -667,10 +808,16 @@ final class ModelStore: ObservableObject {
     private func update(_ id: String, _ mutate: (inout Row) -> Void) {
         if let index = rows.firstIndex(where: { $0.model.id == id }) {
             mutate(&rows[index])
+            if presetDownload?.currentModelID == id {
+                presetDownload?.currentModelProgress = rows[index].progress
+            }
             return
         }
         if let index = cleanupRows.firstIndex(where: { $0.model.id == id }) {
             mutate(&cleanupRows[index])
+            if presetDownload?.currentModelID == id {
+                presetDownload?.currentModelProgress = cleanupRows[index].progress
+            }
         }
     }
 

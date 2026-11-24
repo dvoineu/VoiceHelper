@@ -21,38 +21,104 @@ final class LocalMultiModelTests: XCTestCase {
     }
 
     func testLocalRecognitionPresetsResolveAndMatch() {
+        let mac8GB = MacHardware(chipName: "Apple M1", isAppleSilicon: true, memoryGB: 8)
+        let mac16GB = MacHardware(chipName: "Apple M3", isAppleSilicon: true, memoryGB: 16)
+        let mac36GB = MacHardware(chipName: "Apple M5 Max", isAppleSilicon: true, memoryGB: 36)
+        let intelMac = MacHardware(chipName: "Intel Core i7", isAppleSilicon: false, memoryGB: 16)
+
+        // Hardware-based recommendations.
+        XCTAssertEqual(LocalRecognitionPreset.recommended(for: mac8GB), .balanced)
+        XCTAssertEqual(LocalRecognitionPreset.recommended(for: mac16GB), .balanced)
+        XCTAssertEqual(LocalRecognitionPreset.recommended(for: mac36GB), .highAccuracy)
+        XCTAssertEqual(LocalRecognitionPreset.recommended(for: intelMac), .ultraFast)
+
         let allDownloaded: Set<String> = [
-            "large-v3-turbo", "gemma-4-e2b-q4", "gemma-4-e4b-q4",
-            "gemma-4-e4b-text-4bit", "qwen3.5-4b-4bit", "qwen3.5-9b-4bit",
+            "base", "small", "large-v3-turbo", "gemma-4-e2b-q4",
+            "gemma-4-e4b-text-4bit", "qwen3.5-4b-4bit",
         ]
-        let fast = LocalRecognitionPreset.fast.resolve(isDownloaded: { allDownloaded.contains($0) })
-        XCTAssertEqual(fast.primaryModelID, "large-v3-turbo")
-        XCTAssertEqual(fast.cleanupModelID, "gemma-4-e4b-text-4bit")
-        XCTAssertEqual(fast.cleanupMode, .polish)
-        XCTAssertFalse(fast.crossCheckEnabled)
-        XCTAssertTrue(fast.vadTrimSilenceEnabled)
-        XCTAssertTrue(fast.missingModelIDs.isEmpty)
 
-        let accuracy = LocalRecognitionPreset.highAccuracy.resolve(isDownloaded: { allDownloaded.contains($0) })
-        XCTAssertEqual(accuracy.primaryModelID, "large-v3-turbo")
-        XCTAssertEqual(accuracy.secondaryModelID, "gemma-4-e2b-q4")
-        XCTAssertEqual(accuracy.cleanupModelID, "gemma-4-e4b-text-4bit")
-        XCTAssertEqual(accuracy.cleanupMode, .polish)
-        XCTAssertTrue(accuracy.crossCheckEnabled)
-        XCTAssertTrue(accuracy.missingModelIDs.isEmpty)
+        // 8 GB Apple Silicon: 3 modes supported, Maximum accuracy requires 16 GB+ RAM.
+        let fast8 = LocalRecognitionPreset.ultraFast.resolve(hardware: mac8GB, isDownloaded: { allDownloaded.contains($0) })
+        XCTAssertTrue(fast8.isSupported)
+        XCTAssertEqual(fast8.primaryModelID, "small")
+        XCTAssertEqual(fast8.cleanupMode, .off)
 
-        // Fallback when only Qwen 3.5 4B and Gemma 4 E4B audio are downloaded.
-        let partial: Set<String> = ["large-v3-turbo", "gemma-4-e4b-q4", "qwen3.5-4b-4bit"]
-        let partialAccuracy = LocalRecognitionPreset.highAccuracy.resolve(isDownloaded: { partial.contains($0) })
-        XCTAssertEqual(partialAccuracy.secondaryModelID, "gemma-4-e4b-q4")
-        XCTAssertEqual(partialAccuracy.cleanupModelID, "qwen3.5-4b-4bit")
-        XCTAssertTrue(partialAccuracy.missingModelIDs.isEmpty)
+        let balanced8 = LocalRecognitionPreset.balanced.resolve(hardware: mac8GB, isDownloaded: { allDownloaded.contains($0) })
+        XCTAssertTrue(balanced8.isSupported)
+        XCTAssertEqual(balanced8.primaryModelID, "large-v3-turbo")
+        XCTAssertEqual(balanced8.cleanupMode, .off)
 
-        // Missing models are reported accurately when none are downloaded.
-        let noneMissing = LocalRecognitionPreset.highAccuracy.resolve(isDownloaded: { _ in false })
-        XCTAssertEqual(noneMissing.missingModelIDs, ["large-v3-turbo", "gemma-4-e2b-q4", "gemma-4-e4b-text-4bit"])
+        let high8 = LocalRecognitionPreset.highAccuracy.resolve(hardware: mac8GB, isDownloaded: { allDownloaded.contains($0) })
+        XCTAssertTrue(high8.isSupported)
+        XCTAssertEqual(high8.primaryModelID, "large-v3-turbo")
+        XCTAssertEqual(high8.cleanupModelID, "qwen3.5-4b-4bit")
+        XCTAssertEqual(high8.cleanupMode, .polish)
 
-        // Matching identifies Fast, High accuracy, and nil (custom).
+        let max8 = LocalRecognitionPreset.maximumAccuracy.resolve(hardware: mac8GB, isDownloaded: { allDownloaded.contains($0) })
+        XCTAssertFalse(max8.isSupported)
+        XCTAssertNotNil(max8.unsupportedReason)
+
+        // 16 GB+ Apple Silicon: all 4 modes supported.
+        let fast16 = LocalRecognitionPreset.ultraFast.resolve(hardware: mac16GB, isDownloaded: { allDownloaded.contains($0) })
+        XCTAssertEqual(fast16.primaryModelID, "large-v3-turbo")
+        XCTAssertEqual(fast16.cleanupMode, .off)
+
+        let balanced16 = LocalRecognitionPreset.balanced.resolve(hardware: mac16GB, isDownloaded: { allDownloaded.contains($0) })
+        XCTAssertEqual(balanced16.primaryModelID, "large-v3-turbo")
+        XCTAssertEqual(balanced16.cleanupModelID, "qwen3.5-4b-4bit")
+        XCTAssertFalse(balanced16.crossCheckEnabled)
+
+        let high36 = LocalRecognitionPreset.highAccuracy.resolve(hardware: mac36GB, isDownloaded: { allDownloaded.contains($0) })
+        XCTAssertEqual(high36.primaryModelID, "large-v3-turbo")
+        XCTAssertEqual(high36.cleanupModelID, "gemma-4-e4b-text-4bit")
+        XCTAssertFalse(high36.crossCheckEnabled)
+
+        let max36 = LocalRecognitionPreset.maximumAccuracy.resolve(hardware: mac36GB, isDownloaded: { allDownloaded.contains($0) })
+        XCTAssertTrue(max36.isSupported)
+        XCTAssertEqual(max36.primaryModelID, "large-v3-turbo")
+        XCTAssertEqual(max36.secondaryModelID, "gemma-4-e2b-q4")
+        XCTAssertEqual(max36.cleanupModelID, "gemma-4-e4b-text-4bit")
+        XCTAssertTrue(max36.crossCheckEnabled)
+
+        // Partial download: only missing models are listed.
+        let partial: Set<String> = ["large-v3-turbo", "gemma-4-e4b-text-4bit"]
+        let partialMax = LocalRecognitionPreset.maximumAccuracy.resolve(hardware: mac36GB, isDownloaded: { partial.contains($0) })
+        XCTAssertEqual(partialMax.requiredModelIDs, ["large-v3-turbo", "gemma-4-e2b-q4", "gemma-4-e4b-text-4bit"])
+        XCTAssertEqual(partialMax.missingModelIDs, ["gemma-4-e2b-q4"])
+
+        // Intel Mac: MLX modes are cleanly marked unsupported.
+        XCTAssertFalse(LocalRecognitionPreset.highAccuracy.resolve(hardware: intelMac, isDownloaded: { _ in false }).isSupported)
+        XCTAssertFalse(LocalRecognitionPreset.maximumAccuracy.resolve(hardware: intelMac, isDownloaded: { _ in false }).isSupported)
+
+        // Matching identifies each active preset and nil (custom).
+        XCTAssertEqual(
+            LocalRecognitionPreset.matching(
+                provider: .local,
+                localModelID: "large-v3-turbo",
+                secondaryLocalModelID: "",
+                cleanupModelID: "",
+                cleanupMode: .off,
+                crossCheckEnabled: false,
+                vadTrimSilenceEnabled: true,
+                hardware: mac36GB,
+                isDownloaded: { allDownloaded.contains($0) }
+            ),
+            .ultraFast
+        )
+        XCTAssertEqual(
+            LocalRecognitionPreset.matching(
+                provider: .local,
+                localModelID: "large-v3-turbo",
+                secondaryLocalModelID: "",
+                cleanupModelID: "qwen3.5-4b-4bit",
+                cleanupMode: .polish,
+                crossCheckEnabled: false,
+                vadTrimSilenceEnabled: true,
+                hardware: mac16GB,
+                isDownloaded: { allDownloaded.contains($0) }
+            ),
+            .balanced
+        )
         XCTAssertEqual(
             LocalRecognitionPreset.matching(
                 provider: .local,
@@ -62,9 +128,10 @@ final class LocalMultiModelTests: XCTestCase {
                 cleanupMode: .polish,
                 crossCheckEnabled: false,
                 vadTrimSilenceEnabled: true,
+                hardware: mac36GB,
                 isDownloaded: { allDownloaded.contains($0) }
             ),
-            .fast
+            .highAccuracy
         )
         XCTAssertEqual(
             LocalRecognitionPreset.matching(
@@ -75,9 +142,10 @@ final class LocalMultiModelTests: XCTestCase {
                 cleanupMode: .fixErrors,
                 crossCheckEnabled: true,
                 vadTrimSilenceEnabled: true,
+                hardware: mac36GB,
                 isDownloaded: { allDownloaded.contains($0) }
             ),
-            .highAccuracy
+            .maximumAccuracy
         )
         XCTAssertNil(
             LocalRecognitionPreset.matching(
@@ -88,6 +156,7 @@ final class LocalMultiModelTests: XCTestCase {
                 cleanupMode: .polish,
                 crossCheckEnabled: false,
                 vadTrimSilenceEnabled: true,
+                hardware: mac36GB,
                 isDownloaded: { allDownloaded.contains($0) }
             )
         )

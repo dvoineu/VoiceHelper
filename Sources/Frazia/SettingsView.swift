@@ -662,9 +662,7 @@ struct RecognitionTab: View {
 
             switch state.provider {
             case .local:
-                if !isOnboarding {
-                    localModeSection
-                }
+                localModeSection
                 localSection
             case .openai:
                 cloudSection(for: .openai)
@@ -721,37 +719,170 @@ struct RecognitionTab: View {
     }
 
     private var localModeSection: some View {
-        let activePreset = state.activeLocalPreset(isDownloaded: { models.isDownloaded($0) })
-        let missingNames: [String] = {
-            guard let activePreset else { return [] }
-            let spec = activePreset.resolve(isDownloaded: { models.isDownloaded($0) })
-            return spec.missingModelIDs.map { models.model(for: $0)?.displayName ?? $0 }
-        }()
-        return Section(String(localized: "Recognition mode")) {
-            HStack(alignment: .top, spacing: 10) {
-                ForEach(LocalRecognitionPreset.allCases) { preset in
-                    ChoiceCard(
-                        title: preset.title,
-                        subtitle: preset.subtitle,
-                        detail: preset.detail,
-                        isOn: activePreset == preset
-                    ) {
-                        state.applyLocalPreset(preset, isDownloaded: { models.isDownloaded($0) })
-                    }
-                }
-            }
-            if let activePreset {
-                SettingCaption(activePreset.summary)
-            } else {
-                SettingCaption(String(localized: "Custom combination selected below. Choose a mode above to switch back anytime."))
-            }
-            if !missingNames.isEmpty {
-                let list = missingNames.joined(separator: ", ")
-                InlineNotice(
-                    tone: .attention,
-                    text: String(localized: "Download \(list) below to use this mode.")
+        let hardware = MacHardware.current
+        let recommendedPreset = LocalRecognitionPreset.recommended(for: hardware)
+        let activePreset = state.activeLocalPreset(hardware: hardware, isDownloaded: { models.isDownloaded($0) })
+
+        return Section {
+            SettingCaption(LocalRecognitionPreset.hardwareSummary(for: hardware))
+
+            ForEach(LocalRecognitionPreset.allCases) { preset in
+                let spec = preset.resolve(hardware: hardware, isDownloaded: { models.isDownloaded($0) })
+                presetRowView(
+                    preset: preset,
+                    spec: spec,
+                    isActive: activePreset == preset,
+                    isRecommended: preset == recommendedPreset,
+                    prominentDownload: preset == recommendedPreset && activePreset == nil,
+                    hardware: hardware
                 )
             }
+        } header: {
+            Text(String(localized: "Recognition mode"))
+        } footer: {
+            VStack(alignment: .leading, spacing: 4) {
+                if activePreset == nil && !isOnboarding {
+                    SettingCaption(String(localized: "Custom combination selected below. Choose a mode above to switch back anytime."))
+                }
+                SettingCaption(String(localized: "Models stay in memory for 5 minutes after dictation and unload automatically when macOS needs RAM."))
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func presetRowView(
+        preset: LocalRecognitionPreset,
+        spec: LocalRecognitionPreset.ResolvedSpec,
+        isActive: Bool,
+        isRecommended: Bool,
+        prominentDownload: Bool,
+        hardware: MacHardware
+    ) -> some View {
+        let batch = models.presetDownload?.preset == preset ? models.presetDownload : nil
+        let remainingBytes = models.remainingDownloadBytes(for: spec.requiredModelIDs)
+        let totalBytes = models.totalBytes(for: spec.requiredModelIDs)
+        let remainingLabel = ModelStore.formatByteCount(remainingBytes)
+        let totalLabel = ModelStore.formatByteCount(totalBytes)
+        let ramLabel = String(format: "%.1f", spec.estimatedRAMGB)
+        let modelChain = spec.requiredModelIDs
+            .map { models.model(for: $0)?.displayName ?? $0 }
+            .joined(separator: " + ")
+        let rowError = models.presetDownloadErrors[preset]
+
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .top, spacing: 12) {
+                Button {
+                    guard spec.isSupported else { return }
+                    if spec.missingModelIDs.isEmpty {
+                        state.applyLocalPreset(preset, hardware: hardware, isDownloaded: { models.isDownloaded($0) })
+                    } else if !models.isDownloading && state.phase == .idle {
+                        startPresetDownload(preset, spec: spec, hardware: hardware)
+                    }
+                } label: {
+                    HStack(alignment: .top, spacing: 10) {
+                        Image(systemName: presetIconName(isActive: isActive, isSupported: spec.isSupported, isDownloading: batch != nil))
+                            .foregroundStyle(isActive ? Tone.accent.color : .secondary)
+                            .padding(.top, 2)
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack(spacing: 6) {
+                                Text(preset.title)
+                                    .fontWeight(.medium)
+                                    .foregroundStyle(spec.isSupported ? .primary : .secondary)
+                                if isRecommended {
+                                    StatusBadge(String(localized: "Recommended for your Mac"), tone: .accent)
+                                }
+                                if preset.minimumMemoryGB >= 16 {
+                                    StatusBadge(
+                                        String(localized: "\(String(preset.minimumMemoryGB)) GB+ RAM"),
+                                        tone: spec.isSupported ? .neutral : .attention
+                                    )
+                                }
+                            }
+                            if let unsupportedReason = spec.unsupportedReason {
+                                SettingCaption(unsupportedReason)
+                            } else {
+                                SettingCaption(preset.whenToUse)
+                                SettingCaption(String(localized: "\(modelChain) · ~\(ramLabel) GB RAM · \(totalLabel) on disk"))
+                            }
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+                .disabled(!spec.isSupported || (batch != nil))
+
+                Spacer(minLength: 8)
+
+                if !spec.isSupported {
+                    Text(spec.requiresAppleSilicon && !hardware.isAppleSilicon
+                         ? String(localized: "Apple Silicon")
+                         : String(localized: "\(String(spec.minimumMemoryGB)) GB+ RAM"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .padding(.top, 2)
+                } else if let batch {
+                    HStack(spacing: 6) {
+                        ProgressView(value: batch.overallProgress)
+                            .frame(width: 84)
+                        Text("\(Int((batch.overallProgress * 100).rounded()))%")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                        Button(String(localized: "Cancel")) { models.cancelPresetDownload() }
+                            .controlSize(.small)
+                    }
+                } else if isActive && spec.missingModelIDs.isEmpty {
+                    StatusBadge(String(localized: "In use"), tone: .success)
+                } else if spec.missingModelIDs.isEmpty {
+                    Button(String(localized: "Select")) {
+                        state.applyLocalPreset(preset, hardware: hardware, isDownloaded: { models.isDownloaded($0) })
+                    }
+                    .controlSize(.small)
+                } else if prominentDownload {
+                    Button(String(localized: "Download \(remainingLabel)")) {
+                        startPresetDownload(preset, spec: spec, hardware: hardware)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                    .disabled(models.isDownloading || state.phase != .idle)
+                } else {
+                    Button(String(localized: "Download \(remainingLabel)")) {
+                        startPresetDownload(preset, spec: spec, hardware: hardware)
+                    }
+                    .controlSize(.small)
+                    .disabled(models.isDownloading || state.phase != .idle)
+                }
+            }
+
+            if let batch {
+                SettingCaption(
+                    String(localized: "Downloading \(String(batch.stepNumber)) of \(String(batch.totalSteps)): \(batch.currentModelName)…")
+                )
+                .padding(.leading, 24)
+            }
+
+            if let rowError {
+                InlineNotice(
+                    tone: .failure,
+                    text: rowError,
+                    action: (String(localized: "Retry"), { startPresetDownload(preset, spec: spec, hardware: hardware) })
+                )
+            }
+        }
+        .opacity(spec.isSupported ? 1.0 : 0.65)
+    }
+
+    private func presetIconName(isActive: Bool, isSupported: Bool, isDownloading: Bool) -> String {
+        if !isSupported { return "lock.circle" }
+        if isDownloading { return "arrow.down.circle" }
+        return isActive ? "checkmark.circle.fill" : "circle"
+    }
+
+    private func startPresetDownload(
+        _ preset: LocalRecognitionPreset,
+        spec: LocalRecognitionPreset.ResolvedSpec,
+        hardware: MacHardware
+    ) {
+        models.downloadPreset(preset, modelIDs: spec.missingModelIDs) {
+            state.applyLocalPreset(preset, hardware: hardware, isDownloaded: { models.isDownloaded($0) })
         }
     }
 

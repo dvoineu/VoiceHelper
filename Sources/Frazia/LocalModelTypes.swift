@@ -70,10 +70,12 @@ enum TextCleanupMode: String, CaseIterable, Identifiable, Codable, Sendable {
     }
 }
 
-/// Preconfigured on-device speech + cleanup modes tuned on real Russian/English benchmarks.
+/// Preconfigured on-device speech + cleanup modes adapted to the Mac's memory and chip.
 enum LocalRecognitionPreset: String, CaseIterable, Identifiable, Codable, Sendable {
-    case fast
+    case ultraFast
+    case balanced
     case highAccuracy
+    case maximumAccuracy
 
     struct ResolvedSpec: Equatable, Sendable {
         let primaryModelID: String
@@ -82,6 +84,12 @@ enum LocalRecognitionPreset: String, CaseIterable, Identifiable, Codable, Sendab
         let cleanupMode: TextCleanupMode
         let crossCheckEnabled: Bool
         let vadTrimSilenceEnabled: Bool
+        let estimatedRAMGB: Double
+        let minimumMemoryGB: Int
+        let requiresAppleSilicon: Bool
+        let isSupported: Bool
+        let unsupportedReason: String?
+        let requiredModelIDs: [String]
         let missingModelIDs: [String]
     }
 
@@ -89,78 +97,173 @@ enum LocalRecognitionPreset: String, CaseIterable, Identifiable, Codable, Sendab
 
     var title: String {
         switch self {
-        case .fast: return String(localized: "Fast mode")
+        case .ultraFast: return String(localized: "Ultra-fast")
+        case .balanced: return String(localized: "Standard")
         case .highAccuracy: return String(localized: "High accuracy")
+        case .maximumAccuracy: return String(localized: "Maximum accuracy")
         }
     }
 
-    var subtitle: String {
+    var whenToUse: String {
         switch self {
-        case .fast: return String(localized: "Everyday dictation")
-        case .highAccuracy: return String(localized: "Two-model cross-check")
-        }
-    }
-
-    var detail: String {
-        switch self {
-        case .fast: return String(localized: "Whisper Turbo + Gemma 4 cleanup")
-        case .highAccuracy: return String(localized: "Whisper Turbo + Gemma 4 → Gemma 4")
-        }
-    }
-
-    var summary: String {
-        switch self {
-        case .fast:
-            return String(localized: "Recognizes with Whisper Large v3 Turbo and cleans punctuation, fillers, and self-corrections with Gemma 4 E4B (Text).")
+        case .ultraFast:
+            return String(localized: "Best for instant replies and short notes with minimal memory usage.")
+        case .balanced:
+            return String(localized: "Best for everyday dictation: fast recognition while leaving plenty of free memory.")
         case .highAccuracy:
-            return String(localized: "Runs Whisper Large v3 Turbo alongside Gemma 4 E2B and combines both transcripts with Gemma 4 E4B (Text) for maximum accuracy.")
+            return String(localized: "Best for emails, documents, and technical terms — cleans punctuation, fillers, and self-corrections.")
+        case .maximumAccuracy:
+            return String(localized: "Best for critical dictation with complex terms and numbers — verifies speech with two models.")
         }
     }
 
-    private var primaryCandidates: [String] {
-        ["large-v3-turbo"]
-    }
-
-    private var secondaryCandidates: [String] {
+    var minimumMemoryGB: Int {
         switch self {
-        case .fast: return []
-        case .highAccuracy: return ["gemma-4-e2b-q4", "gemma-4-e4b-q4", "qwen3-asr-1.7b-8bit"]
+        case .ultraFast, .balanced, .highAccuracy: return 8
+        case .maximumAccuracy: return 16
         }
     }
 
-    private var cleanupCandidates: [String] {
+    var requiresAppleSilicon: Bool {
         switch self {
-        case .fast: return ["gemma-4-e4b-text-4bit", "qwen3.5-4b-4bit", "qwen3.5-9b-4bit"]
-        case .highAccuracy: return ["gemma-4-e4b-text-4bit", "qwen3.5-9b-4bit", "qwen3.5-4b-4bit"]
+        case .ultraFast, .balanced: return false
+        case .highAccuracy, .maximumAccuracy: return true
         }
     }
 
-    func resolve(isDownloaded: (String) -> Bool) -> ResolvedSpec {
-        let primary = primaryCandidates.first(where: isDownloaded) ?? primaryCandidates[0]
-        let cleanup = cleanupCandidates.first(where: isDownloaded) ?? cleanupCandidates[0]
-        let secondary: String
+    /// Recommends the best default preset for this Mac's chip and unified memory.
+    static func recommended(for hardware: MacHardware = .current) -> LocalRecognitionPreset {
+        guard hardware.isAppleSilicon else { return .ultraFast }
+        if hardware.memoryGB >= 24 { return .highAccuracy }
+        return .balanced
+    }
+
+    static func hardwareSummary(for hardware: MacHardware = .current) -> String {
+        let mac = String(localized: "\(hardware.chipName), \(String(hardware.memoryGB)) GB RAM")
+        let rec = recommended(for: hardware).title
+        if !hardware.isAppleSilicon {
+            return String(localized: "\(mac) — \(rec) keeps local dictation responsive. Cloud engines are faster on Intel Macs.")
+        }
+        if hardware.memoryGB < 16 {
+            return String(localized: "\(mac) — \(rec) gives the best mix of accuracy and free memory. Maximum accuracy requires 16 GB+ RAM.")
+        }
+        if hardware.memoryGB < 24 {
+            return String(localized: "\(mac) — \(rec) keeps plenty of memory free for other apps. All four modes are available.")
+        }
+        return String(localized: "\(mac) — \(rec) is ideal for everyday work, and Maximum accuracy is ready whenever you need top precision.")
+    }
+
+    func resolve(
+        hardware: MacHardware = .current,
+        isDownloaded: (String) -> Bool
+    ) -> ResolvedSpec {
+        let isHighMem = hardware.isAppleSilicon && hardware.memoryGB >= 16
+        let supported: Bool
+        let unsupportedReason: String?
+        if requiresAppleSilicon && !hardware.isAppleSilicon {
+            supported = false
+            unsupportedReason = String(localized: "Requires Apple Silicon (M-series Mac) for on-device text cleanup.")
+        } else if hardware.memoryGB < minimumMemoryGB {
+            supported = false
+            unsupportedReason = String(localized: "Requires at least \(String(minimumMemoryGB)) GB RAM to run two speech models and text cleanup smoothly.")
+        } else {
+            supported = true
+            unsupportedReason = nil
+        }
+
+        let primaryID: String
+        let secondaryID: String
+        let cleanupID: String
+        let cleanupMode: TextCleanupMode
         let crossCheck: Bool
+        let estRAM: Double
+
         switch self {
-        case .fast:
-            secondary = ""
+        case .ultraFast:
+            primaryID = isHighMem ? "large-v3-turbo" : (hardware.isAppleSilicon ? "small" : "base")
+            secondaryID = ""
+            cleanupID = ""
+            cleanupMode = .off
             crossCheck = false
+            estRAM = isHighMem ? 1.7 : (hardware.isAppleSilicon ? 0.9 : 0.4)
+
+        case .balanced:
+            if !hardware.isAppleSilicon {
+                primaryID = "small"
+                secondaryID = ""
+                cleanupID = ""
+                cleanupMode = .off
+                crossCheck = false
+                estRAM = 0.9
+            } else if !isHighMem {
+                // 8 GB Apple Silicon: Whisper Large v3 Turbo solo — strong RU+EN accuracy with ~6 GB left free.
+                primaryID = "large-v3-turbo"
+                secondaryID = ""
+                cleanupID = ""
+                cleanupMode = .off
+                crossCheck = false
+                estRAM = 1.8
+            } else {
+                // 16 GB+ Apple Silicon: Whisper Turbo + lightweight Qwen 3.5 4B cleanup (~4.8 GB RAM).
+                primaryID = "large-v3-turbo"
+                secondaryID = ""
+                cleanupID = "qwen3.5-4b-4bit"
+                cleanupMode = .polish
+                crossCheck = false
+                estRAM = 4.8
+            }
+
         case .highAccuracy:
-            secondary = secondaryCandidates.first(where: isDownloaded) ?? secondaryCandidates[0]
+            if !isHighMem {
+                // 8 GB Apple Silicon: Whisper Turbo + Qwen 3.5 4B with sequential low-RAM eviction (~3.0 GB peak).
+                primaryID = "large-v3-turbo"
+                secondaryID = ""
+                cleanupID = "qwen3.5-4b-4bit"
+                cleanupMode = .polish
+                crossCheck = false
+                estRAM = 3.0
+            } else {
+                // 16 GB+ Apple Silicon: Whisper Turbo + Gemma 4 E4B (Text) — best single-pass Russian/EN polish.
+                primaryID = "large-v3-turbo"
+                secondaryID = ""
+                cleanupID = "gemma-4-e4b-text-4bit"
+                cleanupMode = .polish
+                crossCheck = false
+                estRAM = 6.5
+            }
+
+        case .maximumAccuracy:
+            // 16 GB+ Apple Silicon: Whisper Turbo + Gemma 4 E2B → Gemma 4 E4B (Text) cross-check (#1 benchmark winner).
+            primaryID = "large-v3-turbo"
+            secondaryID = "gemma-4-e2b-q4"
+            cleanupID = "gemma-4-e4b-text-4bit"
+            cleanupMode = .polish
             crossCheck = true
+            estRAM = 10.5
         }
 
-        var missing: [String] = []
-        if !isDownloaded(primary) { missing.append(primary) }
-        if crossCheck && !isDownloaded(secondary) { missing.append(secondary) }
-        if !isDownloaded(cleanup) { missing.append(cleanup) }
+        var required: [String] = [primaryID]
+        if crossCheck, !secondaryID.isEmpty, !required.contains(secondaryID) {
+            required.append(secondaryID)
+        }
+        if cleanupMode != .off, !cleanupID.isEmpty, !required.contains(cleanupID) {
+            required.append(cleanupID)
+        }
+        let missing = required.filter { !isDownloaded($0) }
 
         return ResolvedSpec(
-            primaryModelID: primary,
-            secondaryModelID: secondary,
-            cleanupModelID: cleanup,
-            cleanupMode: .polish,
+            primaryModelID: primaryID,
+            secondaryModelID: secondaryID,
+            cleanupModelID: cleanupID,
+            cleanupMode: cleanupMode,
             crossCheckEnabled: crossCheck,
             vadTrimSilenceEnabled: true,
+            estimatedRAMGB: estRAM,
+            minimumMemoryGB: minimumMemoryGB,
+            requiresAppleSilicon: requiresAppleSilicon,
+            isSupported: supported,
+            unsupportedReason: unsupportedReason,
+            requiredModelIDs: required,
             missingModelIDs: missing
         )
     }
@@ -173,14 +276,20 @@ enum LocalRecognitionPreset: String, CaseIterable, Identifiable, Codable, Sendab
         cleanupMode: TextCleanupMode,
         crossCheckEnabled: Bool,
         vadTrimSilenceEnabled: Bool,
+        hardware: MacHardware = .current,
         isDownloaded: (String) -> Bool
     ) -> LocalRecognitionPreset? {
-        guard provider == .local, vadTrimSilenceEnabled, cleanupMode != .off else { return nil }
+        guard provider == .local, vadTrimSilenceEnabled else { return nil }
         for preset in Self.allCases {
-            let spec = preset.resolve(isDownloaded: isDownloaded)
+            let spec = preset.resolve(hardware: hardware, isDownloaded: isDownloaded)
+            guard spec.isSupported else { continue }
             guard localModelID == spec.primaryModelID,
-                  cleanupModelID == spec.cleanupModelID,
                   crossCheckEnabled == spec.crossCheckEnabled else { continue }
+            if spec.cleanupMode == .off {
+                guard cleanupMode == .off else { continue }
+            } else {
+                guard cleanupMode != .off, cleanupModelID == spec.cleanupModelID else { continue }
+            }
             if spec.crossCheckEnabled && secondaryLocalModelID != spec.secondaryModelID {
                 continue
             }

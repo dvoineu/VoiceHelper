@@ -303,12 +303,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         }
         if state.provider == .local, state === AppState.shared {
             menu.addItem(.separator())
-            let activePreset = state.activeLocalPreset()
+            let hardware = MacHardware.current
+            let activePreset = state.activeLocalPreset(hardware: hardware)
             for preset in LocalRecognitionPreset.allCases {
-                let item = menu.addItem(withTitle: preset.title, action: #selector(selectLocalPreset(_:)), keyEquivalent: "")
-                item.target = self
-                item.representedObject = preset.rawValue
-                item.state = activePreset == preset ? .on : .off
+                let spec = preset.resolve(hardware: hardware, isDownloaded: { ModelStore.shared.isDownloaded($0) })
+                guard spec.isSupported else { continue }
+                if spec.missingModelIDs.isEmpty {
+                    let item = menu.addItem(withTitle: preset.title, action: #selector(selectLocalPreset(_:)), keyEquivalent: "")
+                    item.target = self
+                    item.representedObject = preset.rawValue
+                    item.state = activePreset == preset ? .on : .off
+                } else {
+                    let sizeLabel = ModelStore.formatByteCount(ModelStore.shared.remainingDownloadBytes(for: spec.requiredModelIDs))
+                    let title = String(localized: "\(preset.title) — Download \(sizeLabel)…")
+                    let item = menu.addItem(withTitle: title, action: #selector(openRecognitionSettings), keyEquivalent: "")
+                    item.target = self
+                }
             }
             menu.addItem(.separator())
             for row in ModelStore.shared.rows where row.isDownloaded {
@@ -400,6 +410,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         if let raw = item.representedObject as? String, let preset = LocalRecognitionPreset(rawValue: raw) {
             state.applyLocalPreset(preset)
         }
+    }
+    @objc private func openRecognitionSettings() {
+        state.settingsTab = .recognition
+        showSettingsWindow()
     }
     @objc private func selectModel(_ item: NSMenuItem) {
         if let id = item.representedObject as? String { state.localModelID = id }

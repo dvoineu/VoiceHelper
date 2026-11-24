@@ -468,7 +468,10 @@ final class AppState: ObservableObject {
     @Published var crossCheckEnabled: Bool = false { didSet { persist(crossCheckEnabled, "crossCheckEnabled") } }
     @Published var secondaryLocalModelID: String = "" { didSet { persist(secondaryLocalModelID, "secondaryLocalModelID") } }
 
-    func activeLocalPreset(isDownloaded: ((String) -> Bool)? = nil) -> LocalRecognitionPreset? {
+    func activeLocalPreset(
+        hardware: MacHardware = .current,
+        isDownloaded: ((String) -> Bool)? = nil
+    ) -> LocalRecognitionPreset? {
         let check: (String) -> Bool = isDownloaded ?? { ModelStore.shared.isDownloaded($0) }
         return LocalRecognitionPreset.matching(
             provider: provider,
@@ -478,16 +481,24 @@ final class AppState: ObservableObject {
             cleanupMode: textCleanupMode,
             crossCheckEnabled: crossCheckEnabled,
             vadTrimSilenceEnabled: vadTrimSilenceEnabled,
+            hardware: hardware,
             isDownloaded: check
         )
     }
 
-    func applyLocalPreset(_ preset: LocalRecognitionPreset, isDownloaded: ((String) -> Bool)? = nil) {
+    func applyLocalPreset(
+        _ preset: LocalRecognitionPreset,
+        hardware: MacHardware = .current,
+        isDownloaded: ((String) -> Bool)? = nil
+    ) {
         let check: (String) -> Bool = isDownloaded ?? { ModelStore.shared.isDownloaded($0) }
-        let spec = preset.resolve(isDownloaded: check)
+        let spec = preset.resolve(hardware: hardware, isDownloaded: check)
+        guard spec.isSupported else { return }
         provider = .local
         localModelID = spec.primaryModelID
-        cleanupModelID = spec.cleanupModelID
+        if !spec.cleanupModelID.isEmpty {
+            cleanupModelID = spec.cleanupModelID
+        }
         textCleanupMode = spec.cleanupMode
         crossCheckEnabled = spec.crossCheckEnabled
         secondaryLocalModelID = spec.secondaryModelID
