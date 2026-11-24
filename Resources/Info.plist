@@ -4,64 +4,66 @@
 <dict>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
+	<key>CFBundleDisplayName</key>
+	<string>Frazia</string>
+	<key>CFBundleExecutable</key>
+	<string>Frazia</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon.icns</string>
+	<key>CFBundleIdentifier</key>
+	<string>dev.voicehelper.VoiceHelper</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
 	<key>CFBundleLocalizations</key>
 	<array>
 		<string>en</string>
 		<string>ru</string>
 	</array>
-	<key>CFBundleDisplayName</key>
-	<string>Frazia</string>
-	<key>CFBundleIconFile</key>
-	<string>AppIcon.icns</string>
-	<key>CFBundleExecutable</key>
-	<string>Frazia</string>
-	<key>CFBundleIdentifier</key>
-	<string>dev.voicehelper.VoiceHelper</string>
-	<key>CFBundleInfoDictionaryVersion</key>
-	<string>6.0</string>
 	<key>CFBundleName</key>
 	<string>Frazia</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.2</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
 			<key>CFBundleURLName</key>
 			<string>dev.voicehelper.frazia.analytics</string>
 			<key>CFBundleURLSchemes</key>
-			<array><string>frazia</string></array>
+			<array>
+				<string>frazia</string>
+			</array>
 		</dict>
 	</array>
-	<key>CFBundleShortVersionString</key>
-	<string>1.1</string>
 	<key>CFBundleVersion</key>
-	<string>11</string>
+	<string>12</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>15.0</string>
 	<key>LSUIElement</key>
-	<true/>
-	<key>NSMicrophoneUsageDescription</key>
-	<string>Frazia records your speech and turns it into text at the cursor.</string>
-	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Frazia records your speech and turns it into text at the cursor.</string>
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
+	<key>SUAllowsAutomaticUpdates</key>
+	<false/>
+	<key>SUEnableAutomaticChecks</key>
+	<true/>
 	<key>SUFeedURL</key>
 	<string>https://dvoineu.github.io/Frazia/appcast.xml</string>
 	<key>SUPublicEDKey</key>
 	<string>/YGn7rCgHJeQ5C6np+wo20Pmz6Nyp2NU20oPHZ2N1n8=</string>
-	<key>SUEnableAutomaticChecks</key>
-	<true/>
-	<key>SUAllowsAutomaticUpdates</key>
-	<false/>
-	<key>SUSendProfileInfo</key>
-	<false/>
 	<key>SUScheduledCheckInterval</key>
 	<integer>86400</integer>
-	<key>NSPrincipalClass</key>
-	<string>NSApplication</string>
+	<key>SUSendProfileInfo</key>
+	<false/>
 </dict>
 </plist>
