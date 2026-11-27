@@ -127,6 +127,22 @@ cp -R "$VH_FIXTURE_BIN"/. "$out"/
         self.assertEqual((old / "original").read_text(), "previous fixture")
         self.assertEqual(list((self.root / "build").glob(".stage.*")), [])
 
+    def test_build_disables_llama_web_ui_and_discards_stale_assets(self):
+        dist = self.root / "Vendor/llama.cpp/build-macos15/ui/apps/chat/dist"
+        dist.mkdir(parents=True)
+        (dist / "index.html").write_text("incomplete downloaded UI")
+        self.command("cmake", '''if [ "$1" = "-S" ] && [ "$2" = "Vendor/llama.cpp" ]; then
+  printf "%s\\n" "$@" > llama-cmake-args
+fi''')
+
+        result = self.run_build()
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        flags = (self.root / "llama-cmake-args").read_text().splitlines()
+        self.assertIn("-DLLAMA_BUILD_UI=OFF", flags)
+        self.assertIn("-DLLAMA_USE_PREBUILT_UI=OFF", flags)
+        self.assertFalse(dist.exists())
+
     def test_successful_replacement_isolates_dev_bundle_and_archives_backup(self):
         self.previous_app()
         result = self.run_build()

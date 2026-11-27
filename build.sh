@@ -81,6 +81,9 @@ if [[ "$(git -C Vendor/llama.cpp rev-parse HEAD)" != "$LLAMA_REV" ]]; then
   print -u2 "llama.cpp revision mismatch; expected $LLAMA_REV (see llama-revision.txt)"
   exit 1
 fi
+# Frazia runs the server with --no-webui. Remove the old generated dist so
+# llama.cpp cannot fall back to embedding it after provisioning is disabled.
+rm -rf -- "$LLAMA_BUILD/ui/apps/chat/dist"
 cmake -S Vendor/llama.cpp -B "$LLAMA_BUILD" \
   -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET="$MIN_MACOS" \
   -DCMAKE_OSX_ARCHITECTURES="$ARCH" -DBUILD_SHARED_LIBS=OFF -DGGML_BLAS=OFF \
@@ -88,6 +91,7 @@ cmake -S Vendor/llama.cpp -B "$LLAMA_BUILD" \
   -DGGML_METAL=ON -DGGML_METAL_EMBED_LIBRARY=ON \
   -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF \
   -DLLAMA_BUILD_TOOLS=ON -DLLAMA_BUILD_SERVER=ON \
+  -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF \
   -DLLAMA_CURL=OFF -DLLAMA_OPENSSL=OFF
 cmake --build "$LLAMA_BUILD" --target llama-server --config Release -j "$JOBS"
 
