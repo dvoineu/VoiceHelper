@@ -95,10 +95,10 @@ final class PermissionsTests: XCTestCase {
         XCTAssertFalse(downloads.needsMoveToApplications(isDevelopmentBuild: true))
 
         let buildDir = Permissions.installLocation(
-            bundleURL: URL(fileURLWithPath: "/Users/tester/VoiceHelper/build/Frazia Dev.app"),
+            bundleURL: URL(fileURLWithPath: "/Users/tester/Frazia/build/Frazia Dev.app"),
             homeDirectoryURL: home
         )
-        XCTAssertEqual(buildDir, .other("/Users/tester/VoiceHelper/build"))
+        XCTAssertEqual(buildDir, .other("/Users/tester/Frazia/build"))
         XCTAssertTrue(buildDir.needsMoveToApplications(isDevelopmentBuild: false))
         XCTAssertFalse(buildDir.needsMoveToApplications(isDevelopmentBuild: true))
     }
@@ -142,7 +142,7 @@ final class PermissionsTests: XCTestCase {
         let candidates = [
             current,
             URL(fileURLWithPath: "/Users/tester/Downloads/Frazia.app"),
-            URL(fileURLWithPath: "/Users/tester/VoiceHelper/build/Frazia.app"),
+            URL(fileURLWithPath: "/Users/tester/Frazia/build/Frazia.app"),
             URL(fileURLWithPath: "/Users/tester/Downloads/Frazia.app"),
             URL(fileURLWithPath: "/Volumes/Frazia/Frazia.app"),
             URL(fileURLWithPath: "/private/var/folders/ab/cd/T/AppTranslocation/1/d/Frazia.app"),
@@ -152,7 +152,7 @@ final class PermissionsTests: XCTestCase {
         let existing: Set<String> = [
             "/Applications/Frazia.app",
             "/Users/tester/Downloads/Frazia.app",
-            "/Users/tester/VoiceHelper/build/Frazia.app",
+            "/Users/tester/Frazia/build/Frazia.app",
             "/Volumes/Frazia/Frazia.app",
             "/private/var/folders/ab/cd/T/AppTranslocation/1/d/Frazia.app",
             "/Users/tester/.Trash/Frazia.app",
@@ -167,12 +167,12 @@ final class PermissionsTests: XCTestCase {
         )
         XCTAssertEqual(duplicates.map(\.path), [
             "/Users/tester/Downloads/Frazia.app",
-            "/Users/tester/VoiceHelper/build/Frazia.app",
+            "/Users/tester/Frazia/build/Frazia.app",
         ])
 
         let devDuplicates = Permissions.duplicateApplicationURLs(
             bundleID: "dev.voicehelper.VoiceHelper.dev",
-            currentBundleURL: URL(fileURLWithPath: "/Users/tester/VoiceHelper/build/Frazia Dev.app"),
+            currentBundleURL: URL(fileURLWithPath: "/Users/tester/Frazia/build/Frazia Dev.app"),
             homeDirectoryURL: home,
             registeredURLs: { _ in candidates },
             fileExists: { _ in true }
