@@ -694,12 +694,16 @@ struct RecognitionTab: View {
         }
         .formStyle(.grouped)
         .onAppear {
+            models.refresh()
             useCustomURL = currentPreset == .custom
             #if FRAZIA_DEV_BENCHMARK
             if let activeEngine = models.model(for: state.localModelID)?.engine {
                 selectedLocalEngine = activeEngine
             }
             #endif
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            models.refresh()
         }
         #if FRAZIA_DEV_BENCHMARK
         .onChange(of: state.localModelID) { newID in
@@ -753,6 +757,19 @@ struct RecognitionTab: View {
             SettingCaption(LocalRecognitionPreset.hardwareSummary(for: hardware))
             if isOnboarding, let available = models.availableBytes {
                 SettingCaption(String(localized: "Available disk space: \(ByteCountFormatter.string(fromByteCount: available, countStyle: .file))"))
+            }
+
+            if let activeDownload = models.standaloneDownloadRow {
+                standaloneDownloadBanner(row: activeDownload)
+            } else if activePreset == nil,
+                      models.presetDownload == nil,
+                      let failedRow = models.rows.first(where: { $0.model.id == state.localModelID && !$0.isDownloading && !$0.isDownloaded && $0.error != nil }),
+                      let errorText = failedRow.error {
+                InlineNotice(
+                    tone: .failure,
+                    text: errorText,
+                    action: (String(localized: "Retry"), { models.download(failedRow.model) })
+                )
             }
 
             ForEach(LocalRecognitionPreset.allCases) { preset in
@@ -833,6 +850,8 @@ struct RecognitionTab: View {
             .map { models.model(for: $0)?.displayName ?? $0 }
             .joined(separator: " + ")
         let rowError = models.presetDownloadErrors[preset]
+        let isDownloadBlocked = models.isDownloading || state.phase != .idle
+        let isActiveAndReady = isActive && spec.missingModelIDs.isEmpty
 
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .top, spacing: 12) {
@@ -840,13 +859,13 @@ struct RecognitionTab: View {
                     guard spec.isSupported else { return }
                     if spec.missingModelIDs.isEmpty {
                         state.applyLocalPreset(preset, hardware: hardware, isDownloaded: { models.isDownloaded($0) })
-                    } else if !models.isDownloading && state.phase == .idle {
+                    } else if !isDownloadBlocked {
                         startPresetDownload(preset, spec: spec, hardware: hardware)
                     }
                 } label: {
                     HStack(alignment: .top, spacing: 10) {
-                        Image(systemName: presetIconName(isActive: isActive, isSupported: spec.isSupported, isDownloading: batch != nil))
-                            .foregroundStyle(isActive ? Tone.accent.color : .secondary)
+                        Image(systemName: presetIconName(isActive: isActiveAndReady, isSupported: spec.isSupported, isDownloading: batch != nil))
+                            .foregroundStyle(isActiveAndReady ? Tone.accent.color : .secondary)
                             .padding(.top, 2)
                         VStack(alignment: .leading, spacing: 3) {
                             HStack(spacing: 6) {
@@ -873,7 +892,7 @@ struct RecognitionTab: View {
                     }
                 }
                 .buttonStyle(.plain)
-                .disabled(!spec.isSupported || (batch != nil))
+                .disabled(!spec.isSupported || batch != nil || (!spec.missingModelIDs.isEmpty && isDownloadBlocked))
 
                 Spacer(minLength: 8)
 
@@ -894,7 +913,7 @@ struct RecognitionTab: View {
                         Button(String(localized: "Cancel")) { models.cancelPresetDownload() }
                             .controlSize(.small)
                     }
-                } else if isActive && spec.missingModelIDs.isEmpty {
+                } else if isActiveAndReady {
                     StatusBadge(String(localized: "In use"), tone: .success)
                 } else if spec.missingModelIDs.isEmpty {
                     Button(String(localized: "Select")) {
@@ -907,13 +926,15 @@ struct RecognitionTab: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.small)
-                    .disabled(models.isDownloading || state.phase != .idle)
+                    .disabled(isDownloadBlocked)
+                    .help(isDownloadBlocked ? downloadDisabledHelp : "")
                 } else {
                     Button(String(localized: "Download \(remainingLabel)")) {
                         startPresetDownload(preset, spec: spec, hardware: hardware)
                     }
                     .controlSize(.small)
-                    .disabled(models.isDownloading || state.phase != .idle)
+                    .disabled(isDownloadBlocked)
+                    .help(isDownloadBlocked ? downloadDisabledHelp : "")
                 }
             }
 
@@ -933,6 +954,36 @@ struct RecognitionTab: View {
             }
         }
         .opacity(spec.isSupported ? 1.0 : 0.65)
+    }
+
+    @ViewBuilder
+    private func standaloneDownloadBanner(row: ModelStore.Row) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "arrow.down.circle")
+                .foregroundStyle(Tone.accent.color)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(String(localized: "Downloading model \(row.model.displayName)"))
+                    .font(.callout.weight(.medium))
+                SettingCaption(String(localized: "Cancel to choose a different mode right away."))
+            }
+            Spacer(minLength: 8)
+            ProgressView(value: row.progress)
+                .frame(width: 84)
+            Text("\(Int((row.progress * 100).rounded()))%")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+            Button(String(localized: "Cancel")) {
+                models.cancelDownload(row.model)
+            }
+            .controlSize(.small)
+        }
+    }
+
+    private var downloadDisabledHelp: String {
+        if state.phase != .idle {
+            return String(localized: "Finish dictation before downloading models.")
+        }
+        return String(localized: "Another model download is already in progress. Cancel it to start a different one.")
     }
 
     private func presetIconName(isActive: Bool, isSupported: Bool, isDownloading: Bool) -> String {

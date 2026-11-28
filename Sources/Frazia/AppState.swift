@@ -1768,10 +1768,25 @@ final class AppState: ObservableObject {
         }
     }
 
-    func downloadMissingModelFromHUD(_ modelID: String) {
+    func downloadMissingModelFromHUD(
+        _ modelID: String,
+        store: ModelStore? = nil,
+        hardware: MacHardware = .current
+    ) {
+        let models = store ?? ModelStore.shared
         dismissHUD()
-        if let model = ModelStore.shared.catalog.first(where: { $0.id == modelID }) {
-            ModelStore.shared.download(model)
+        if let preset = activeLocalPreset(hardware: hardware, isDownloaded: { models.isDownloaded($0) }) {
+            let spec = preset.resolve(hardware: hardware, isDownloaded: { models.isDownloaded($0) })
+            if spec.isSupported, spec.missingModelIDs.contains(modelID) {
+                models.downloadPreset(preset, modelIDs: spec.missingModelIDs) { [weak self] in
+                    self?.applyLocalPreset(preset, hardware: hardware, isDownloaded: { models.isDownloaded($0) })
+                }
+                openSettings(tab: .recognition)
+                return
+            }
+        }
+        if let model = models.model(for: modelID) {
+            models.download(model)
         }
         openSettings(tab: .recognition)
     }

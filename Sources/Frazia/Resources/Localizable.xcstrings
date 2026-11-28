@@ -945,6 +945,22 @@
         }
       }
     },
+    "Another model download is already in progress. Cancel it to start a different one.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Another model download is already in progress. Cancel it to start a different one."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Уже идёт загрузка другой модели. Отмените её, чтобы скачать другой режим."
+          }
+        }
+      }
+    },
     "Appears centered near the bottom of the screen.": {
       "localizations": {
         "en": {
@@ -1574,6 +1590,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Отменить диктовку"
+          }
+        }
+      }
+    },
+    "Cancel to choose a different mode right away.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel to choose a different mode right away."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отмените загрузку, чтобы сразу выбрать другой режим."
           }
         }
       }
@@ -3375,6 +3407,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Быстрее всего и работает почти везде."
+          }
+        }
+      }
+    },
+    "Finish dictation before downloading models.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finish dictation before downloading models."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Завершите диктовку перед загрузкой моделей."
           }
         }
       }

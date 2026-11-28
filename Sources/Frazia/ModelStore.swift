@@ -61,7 +61,7 @@ final class ModelStore: ObservableObject {
         }
     }
 
-    struct Row: Identifiable {
+    struct Row: Identifiable, Equatable {
         let model: LocalModel
         var isDownloaded: Bool
         var isDownloading: Bool
@@ -245,6 +245,12 @@ final class ModelStore: ObservableObject {
     private var presetDownloadCompletion: (() -> Void)?
     var isDownloading: Bool { activeID != nil || presetDownload != nil }
 
+    /// Active single-model download that is not part of a preset batch (e.g. started from HUD or dev tools).
+    var standaloneDownloadRow: Row? {
+        guard presetDownload == nil, let activeModelID else { return nil }
+        return (rows + cleanupRows).first { $0.model.id == activeModelID && $0.isDownloading }
+    }
+
     var availableBytes: Int64? {
         var existing = directory
         while !FileManager.default.fileExists(atPath: existing.path), existing.path != "/" {
@@ -258,17 +264,19 @@ final class ModelStore: ObservableObject {
     var onDownloadEnded: ((String, Bool) -> Void)?
 
     var totalDownloadedMB: Int {
-        (rows + cleanupRows).filter(\.isDownloaded).reduce(0) { $0 + $1.model.sizeMB }
+        allModels.filter { isDownloaded($0.id) }.reduce(0) { $0 + $1.sizeMB }
     }
 
     var totalDownloadedBytes: Int64 {
-        (rows + cleanupRows).filter(\.isDownloaded).reduce(Int64(0)) { $0 + $1.model.expectedBytes }
+        allModels.filter { isDownloaded($0.id) }.reduce(Int64(0)) { $0 + $1.expectedBytes }
     }
 
     func unusedDownloadedModels(keeping activeModelIDs: Set<String>) -> [LocalModel] {
-        (rows + cleanupRows)
-            .filter { $0.isDownloaded && !$0.isDownloading && !activeModelIDs.contains($0.model.id) }
-            .map(\.model)
+        allModels.filter { model in
+            isDownloaded(model.id)
+                && activeModelID != model.id
+                && !activeModelIDs.contains(model.id)
+        }
     }
 
     func unusedDownloadedBytes(keeping activeModelIDs: Set<String>) -> Int64 {
@@ -385,7 +393,7 @@ final class ModelStore: ObservableObject {
     }
 
     var downloadedSpeechModels: [LocalModel] {
-        rows.filter(\.isDownloaded).map(\.model)
+        catalog.filter { isDownloaded($0.id) }
     }
 
     init(directory: URL? = nil, configuration: URLSessionConfiguration = .default) {
@@ -396,22 +404,33 @@ final class ModelStore: ObservableObject {
     }
 
     func refresh() {
-        rows = catalog.map { model in
-            Row(
+        let existingByID = Dictionary(uniqueKeysWithValues: (rows + cleanupRows).map { ($0.id, $0) })
+        let nextRows = catalog.map { model -> Row in
+            let downloaded = isDownloaded(model.id)
+            let downloading = activeModelID == model.id
+            let previous = existingByID[model.id]
+            return Row(
                 model: model,
-                isDownloaded: isDownloaded(model.id),
-                isDownloading: activeModelID == model.id,
-                progress: 0
+                isDownloaded: downloaded,
+                isDownloading: downloading,
+                progress: downloading ? (previous?.progress ?? 0) : (downloaded ? 1 : 0),
+                error: (downloading || downloaded) ? nil : previous?.error
             )
         }
-        cleanupRows = cleanupCatalog.map { model in
-            Row(
+        let nextCleanupRows = cleanupCatalog.map { model -> Row in
+            let downloaded = isDownloaded(model.id)
+            let downloading = activeModelID == model.id
+            let previous = existingByID[model.id]
+            return Row(
                 model: model,
-                isDownloaded: isDownloaded(model.id),
-                isDownloading: activeModelID == model.id,
-                progress: 0
+                isDownloaded: downloaded,
+                isDownloading: downloading,
+                progress: downloading ? (previous?.progress ?? 0) : (downloaded ? 1 : 0),
+                error: (downloading || downloaded) ? nil : previous?.error
             )
         }
+        if nextRows != rows { rows = nextRows }
+        if nextCleanupRows != cleanupRows { cleanupRows = nextCleanupRows }
     }
 
     func path(for model: LocalModel) -> URL {
@@ -517,11 +536,13 @@ final class ModelStore: ObservableObject {
                     } else {
                         try FileManager.default.moveItem(at: temporary, to: destination)
                     }
+                    self.clearDownload()
                     self.update(model.id) { $0.isDownloading = false; $0.progress = 1; $0.isDownloaded = true }
                     completed = true
                 } catch {
                     try? FileManager.default.removeItem(at: temporary)
                     errorMessage = error.localizedDescription
+                    self.clearDownload()
                     self.update(model.id) { $0.isDownloading = false; $0.progress = 0; $0.error = error.localizedDescription }
                 }
                 self.finishDownload(modelID: model.id, completed: completed, errorMessage: errorMessage)
@@ -530,6 +551,7 @@ final class ModelStore: ObservableObject {
             Task { @MainActor in
                 defer { session.finishTasksAndInvalidate() }
                 guard let self, self.activeID == id else { return }
+                self.clearDownload()
                 self.update(model.id) { $0.isDownloading = false; $0.progress = 0; $0.error = error.localizedDescription }
                 self.finishDownload(modelID: model.id, completed: false, errorMessage: error.localizedDescription)
             }
@@ -592,6 +614,7 @@ final class ModelStore: ObservableObject {
                 try? FileManager.default.removeItem(at: stageDir)
                 await MainActor.run {
                     guard let self, self.activeID == id else { return }
+                    self.clearDownload()
                     self.update(model.id) { $0.isDownloading = false; $0.progress = 0 }
                     self.finishDownload(modelID: model.id, completed: false, errorMessage: nil)
                 }
@@ -600,6 +623,7 @@ final class ModelStore: ObservableObject {
                 try? FileManager.default.removeItem(at: stageDir)
                 await MainActor.run {
                     guard let self, self.activeID == id else { return }
+                    self.clearDownload()
                     self.update(model.id) { $0.isDownloading = false; $0.progress = 0; $0.error = error.localizedDescription }
                     self.finishDownload(modelID: model.id, completed: false, errorMessage: error.localizedDescription)
                 }
@@ -608,6 +632,7 @@ final class ModelStore: ObservableObject {
 
             await MainActor.run {
                 guard let self, self.activeID == id else { return }
+                self.clearDownload()
                 self.update(model.id) { $0.isDownloading = false; $0.progress = 1; $0.isDownloaded = completed }
                 self.finishDownload(modelID: model.id, completed: completed, errorMessage: nil)
             }
@@ -680,6 +705,7 @@ final class ModelStore: ObservableObject {
                 try? FileManager.default.removeItem(at: stageDir)
                 await MainActor.run {
                     guard let self, self.activeID == id else { return }
+                    self.clearDownload()
                     self.update(model.id) { $0.isDownloading = false; $0.progress = 0 }
                     self.finishDownload(modelID: model.id, completed: false, errorMessage: nil)
                 }
@@ -688,6 +714,7 @@ final class ModelStore: ObservableObject {
                 try? FileManager.default.removeItem(at: stageDir)
                 await MainActor.run {
                     guard let self, self.activeID == id else { return }
+                    self.clearDownload()
                     self.update(model.id) { $0.isDownloading = false; $0.progress = 0; $0.error = error.localizedDescription }
                     self.finishDownload(modelID: model.id, completed: false, errorMessage: error.localizedDescription)
                 }
@@ -696,6 +723,7 @@ final class ModelStore: ObservableObject {
 
             await MainActor.run {
                 guard let self, self.activeID == id else { return }
+                self.clearDownload()
                 self.update(model.id) { $0.isDownloading = false; $0.progress = 1; $0.isDownloaded = completed }
                 self.finishDownload(modelID: model.id, completed: completed, errorMessage: nil)
             }
