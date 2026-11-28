@@ -301,6 +301,101 @@ final class LocalMultiModelTests: XCTestCase {
         XCTAssertTrue(store.unusedDownloadedModels(keeping: keep).isEmpty)
     }
 
+    @MainActor
+    func testModelStoreReflectsExternalDeletionImmediatelyAndPreservesActiveDownloadOnRefresh() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("frazia-live-disk-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [HangingDownloadProtocol.self]
+        let store = ModelStore(directory: tempDir, configuration: config)
+        let qwen = try XCTUnwrap(store.model(for: "qwen3-asr-1.7b-8bit"))
+        let gemmaText = try XCTUnwrap(store.model(for: "gemma-4-e4b-text-4bit"))
+        let tiny = try XCTUnwrap(store.model(for: "tiny"))
+
+        for model in [qwen, gemmaText] {
+            let dir = store.path(for: model)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try Data("{}".utf8).write(to: dir.appendingPathComponent("config.json"))
+            try Data("ok\n".utf8).write(to: dir.appendingPathComponent(ModelStore.completionMarkerName))
+        }
+        store.refresh()
+        XCTAssertEqual(store.totalDownloadedBytes, qwen.expectedBytes + gemmaText.expectedBytes)
+        XCTAssertEqual(store.unusedDownloadedBytes(keeping: [qwen.id]), gemmaText.expectedBytes)
+
+        // External deletion (e.g. Finder) must immediately reflect in storage totals even before refresh().
+        try FileManager.default.removeItem(at: store.path(for: gemmaText))
+        XCTAssertEqual(store.totalDownloadedBytes, qwen.expectedBytes)
+        XCTAssertEqual(store.unusedDownloadedBytes(keeping: [qwen.id]), 0)
+        XCTAssertTrue(store.unusedDownloadedModels(keeping: [qwen.id]).isEmpty)
+
+        // Starting a standalone download exposes standaloneDownloadRow and survives refresh().
+        store.download(tiny)
+        defer { store.cancelDownload(tiny) }
+        XCTAssertTrue(store.isDownloading)
+        XCTAssertEqual(store.standaloneDownloadRow?.model.id, tiny.id)
+        if let idx = store.rows.firstIndex(where: { $0.id == tiny.id }) {
+            store.rows[idx].progress = 0.42
+        }
+
+        store.refresh()
+        XCTAssertTrue(store.isDownloading)
+        XCTAssertEqual(store.standaloneDownloadRow?.model.id, tiny.id)
+        XCTAssertEqual(store.standaloneDownloadRow?.progress ?? 0, 0.42, accuracy: 0.001)
+        XCTAssertEqual(store.cleanupRows.first(where: { $0.id == gemmaText.id })?.isDownloaded, false)
+
+        store.cancelDownload(tiny)
+        XCTAssertFalse(store.isDownloading)
+        XCTAssertNil(store.standaloneDownloadRow)
+    }
+
+    @MainActor
+    func testHUDMissingModelDownloadUsesActivePresetAndFallsBackToStandaloneBanner() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("frazia-hud-download-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [HangingDownloadProtocol.self]
+        let store = ModelStore(directory: tempDir, configuration: config)
+        let mac36GB = MacHardware(chipName: "Apple M5 Max", isAppleSilicon: true, memoryGB: 36)
+
+        // When active settings match a preset (Ultra-fast), HUD download runs as a visible preset batch.
+        let state = AppState(systemIntegration: false)
+        state.provider = .local
+        state.localModelID = "large-v3-turbo"
+        state.textCleanupMode = .off
+        state.crossCheckEnabled = false
+        state.vadTrimSilenceEnabled = true
+
+        state.downloadMissingModelFromHUD("large-v3-turbo", store: store, hardware: mac36GB)
+        XCTAssertEqual(state.settingsTab, .recognition)
+        XCTAssertTrue(store.isDownloading)
+        XCTAssertEqual(store.presetDownload?.preset, .ultraFast)
+        XCTAssertEqual(store.presetDownload?.modelIDs, ["large-v3-turbo"])
+        XCTAssertNil(store.standaloneDownloadRow)
+
+        store.cancelPresetDownload()
+        XCTAssertFalse(store.isDownloading)
+        XCTAssertNil(store.presetDownload)
+
+        // When active settings are a custom/legacy model (not a preset), HUD download is exposed via standaloneDownloadRow.
+        state.localModelID = "base"
+        state.downloadMissingModelFromHUD("base", store: store, hardware: mac36GB)
+        let baseModel = try XCTUnwrap(store.model(for: "base"))
+        defer { store.cancelDownload(baseModel) }
+        XCTAssertTrue(store.isDownloading)
+        XCTAssertNil(store.presetDownload)
+        XCTAssertEqual(store.standaloneDownloadRow?.model.id, "base")
+
+        store.cancelDownload(baseModel)
+        XCTAssertFalse(store.isDownloading)
+        XCTAssertNil(store.standaloneDownloadRow)
+    }
+
     func testHuggingFaceRepoFilterSelectsWeightsAndTokenizerFilesOnly() {
         XCTAssertTrue(HuggingFaceRepoClient.shouldDownload(filename: "config.json"))
         XCTAssertTrue(HuggingFaceRepoClient.shouldDownload(filename: "model-00001-of-00002.safetensors"))
@@ -445,4 +540,11 @@ final class LocalMultiModelTests: XCTestCase {
         XCTAssertTrue(html.contains("0.0%"))
     }
     #endif
+}
+
+private final class HangingDownloadProtocol: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {}
+    override func stopLoading() {}
 }
