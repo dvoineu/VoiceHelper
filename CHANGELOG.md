@@ -4,6 +4,13 @@
 
 ## English
 
+### Frazia 1.2.2 (14)
+
+- **Visible model downloads from the overlay:** Starting a missing-model download from the HUD now runs through the active recognition mode (or shows a dedicated progress bar with **Cancel** for standalone downloads), so other modes are never locked without visible progress.
+- **Live disk usage and storage cleanup:** **Storage used** and **Remove Unused** now read files on disk directly and refresh when returning to **Settings → Recognition**, preventing stale totals after external file changes.
+
+[Download and full release notes](https://github.com/dvoineu/VoiceHelper-downloads/releases/tag/v1.2.2-build.14).
+
 ### Frazia 1.2.1 (13)
 
 - **Cleaner in-app update notes:** **Check for Updates…** now shows release notes only in your macOS language, without internal verification details or raw checksums.
@@ -81,6 +88,13 @@ First public Developer ID signed and Apple notarized DMG/ZIP for Apple Silicon, 
 [Previous release](https://github.com/dvoineu/VoiceHelper-downloads/releases/tag/v1.1-build.3).
 
 ## Русский
+
+### Frazia 1.2.2 (14)
+
+- **Видимая загрузка моделей из оверлея:** запуск загрузки отсутствующей модели из HUD теперь идёт через активный режим распознавания (а для одиночных загрузок показывается отдельная строка прогресса с кнопкой **«Отменить»**), поэтому другие режимы больше не блокируются без видимого прогресса.
+- **Актуальный подсчёт места на диске и очистки:** **«Занято на диске»** и **«Удалить лишние»** теперь проверяют файлы на диске напрямую и обновляются при возврате в **Настройки → Распознавание**, без устаревших значений после удаления файлов в Finder.
+
+[Скачать и прочитать полное описание](https://github.com/dvoineu/VoiceHelper-downloads/releases/tag/v1.2.2-build.14).
 
 ### Frazia 1.2.1 (13)
 
