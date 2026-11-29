@@ -1,3 +1,5 @@
+import Combine
+import CryptoKit
 import XCTest
 @testable import Frazia
 
@@ -460,6 +462,390 @@ final class LocalMultiModelTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testGemma4ChunkingRunsSinglePassForShortAudioAndSplitsLongAudioSafely() async throws {
+        // 1. Short audio (10s <= 25s): single call, no VAD chunking overhead.
+        let shortSamples = [Float](repeating: 0.1, count: 10 * 16000)
+        var vadCalls = 0
+        var receivedCounts: [Int] = []
+        let shortOut = try await LocalTranscriptionPipeline.transcribeInChunks(
+            samples: shortSamples,
+            maxChunkSeconds: LocalTranscriptionPipeline.vadChunkSeconds,
+            useVADChunking: true,
+            hardMaxChunkSamples: LocalTranscriptionPipeline.gemmaHardMaxChunkSamples,
+            splitWithVAD: { _, _ in
+                vadCalls += 1
+                return []
+            },
+            transcribeChunk: { chunk in
+                receivedCounts.append(chunk.count)
+                return "Короткая фраза."
+            }
+        )
+        XCTAssertEqual(shortOut, "Короткая фраза.")
+        XCTAssertEqual(vadCalls, 0)
+        XCTAssertEqual(receivedCounts, [shortSamples.count])
+
+        // 2. Long audio (200s = 3m20s): VAD splits into pause-aligned chunks, blank chunks are skipped.
+        let longSamples = [Float](repeating: 0.1, count: 200 * 16000)
+        var longCounts: [Int] = []
+        var callIndex = 0
+        let vadChunks = [
+            [Float](repeating: 0.1, count: 20 * 16000),
+            [Float](repeating: 0.1, count: 24 * 16000),
+            [Float](repeating: 0.1, count: 18 * 16000),
+        ]
+        let longOut = try await LocalTranscriptionPipeline.transcribeInChunks(
+            samples: longSamples,
+            maxChunkSeconds: LocalTranscriptionPipeline.vadChunkSeconds,
+            useVADChunking: true,
+            hardMaxChunkSamples: LocalTranscriptionPipeline.gemmaHardMaxChunkSamples,
+            splitWithVAD: { _, _ in vadChunks },
+            transcribeChunk: { chunk in
+                longCounts.append(chunk.count)
+                callIndex += 1
+                if callIndex == 2 { return "[BLANK_AUDIO]" }
+                return "Фрагмент \(callIndex)."
+            }
+        )
+        XCTAssertEqual(longOut, "Фрагмент 1. Фрагмент 3.")
+        XCTAssertEqual(longCounts, vadChunks.map(\.count))
+
+        // 3. Hard ceiling enforcement: even when VAD returns an unsplit 200s buffer or VAD chunking is off,
+        //    every chunk sent to Gemma 4 stays <= gemmaHardMaxChunkSamples (28s).
+        for useVAD in [false, true] {
+            var clampedCounts: [Int] = []
+            let joined = try await LocalTranscriptionPipeline.transcribeInChunks(
+                samples: longSamples,
+                maxChunkSeconds: LocalTranscriptionPipeline.vadChunkSeconds,
+                useVADChunking: useVAD,
+                hardMaxChunkSamples: LocalTranscriptionPipeline.gemmaHardMaxChunkSamples,
+                splitWithVAD: { input, _ in [input] },
+                transcribeChunk: { chunk in
+                    clampedCounts.append(chunk.count)
+                    return "ok"
+                }
+            )
+            XCTAssertEqual(clampedCounts.count, 8) // ceil(200 / 28) == 8
+            XCTAssertTrue(clampedCounts.allSatisfy { $0 <= LocalTranscriptionPipeline.gemmaHardMaxChunkSamples })
+            XCTAssertEqual(clampedCounts.reduce(0, +), longSamples.count)
+            XCTAssertEqual(joined.split(separator: " ").count, 8)
+        }
+
+        // 4. Token budget for max Gemma 4 chunk (28s = ~700 audio tokens) leaves >1000 tokens headroom inside -c 4096.
+        let maxChunkTokens = LlamaAudioEngine.recommendedMaxTokens(forSampleCount: LocalTranscriptionPipeline.gemmaHardMaxChunkSamples)
+        XCTAssertEqual(LlamaAudioEngine.recommendedMaxTokens(forSampleCount: 2 * 16000), 266)
+        XCTAssertEqual(maxChunkTokens, 2048)
+        XCTAssertLessThan(700 + 200 + maxChunkTokens, 4096)
+    }
+
+    @MainActor
+    func testGemma4ChunkingHonorsCancellationBetweenChunks() async {
+        let longSamples = [Float](repeating: 0.1, count: 90 * 16000)
+        var calls = 0
+        let task = Task { @MainActor in
+            try await LocalTranscriptionPipeline.transcribeInChunks(
+                samples: longSamples,
+                maxChunkSeconds: LocalTranscriptionPipeline.vadChunkSeconds,
+                useVADChunking: false,
+                hardMaxChunkSamples: LocalTranscriptionPipeline.gemmaHardMaxChunkSamples,
+                transcribeChunk: { _ in
+                    calls += 1
+                    try await Task.sleep(nanoseconds: 50_000_000)
+                    return "part \(calls)"
+                }
+            )
+        }
+        try? await Task.sleep(nanoseconds: 20_000_000)
+        task.cancel()
+        do {
+            _ = try await task.value
+            XCTFail("Expected CancellationError")
+        } catch is CancellationError {
+            XCTAssertLessThanOrEqual(calls, 1)
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+    }
+
+    @MainActor
+    private func installFakeRepoModel(_ id: String, in store: ModelStore) throws {
+        let model = try XCTUnwrap(store.model(for: id))
+        let dir = store.path(for: model)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try Data("{}".utf8).write(to: dir.appendingPathComponent("config.json"))
+        try Data("ok\n".utf8).write(to: dir.appendingPathComponent(ModelStore.completionMarkerName))
+    }
+
+    @MainActor
+    private func installFakeSingleFileModel(_ id: String, in store: ModelStore) throws {
+        let model = try XCTUnwrap(store.model(for: id))
+        let file = store.path(for: model)
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(repeating: 0xAB, count: 64).write(to: file)
+    }
+
+    @MainActor
+    func testAppStateLocalPipelineEvictsSpeechModelsBeforeCleanupOn8GBMacAndSkipsOn16GB() async throws {
+        let modelRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("frazia-evict-models-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: modelRoot) }
+        let modelStore = ModelStore(directory: modelRoot)
+        try installFakeSingleFileModel("large-v3-turbo", in: modelStore)
+        try installFakeRepoModel("qwen3.5-4b-4bit", in: modelStore)
+        modelStore.refresh()
+
+        let profiles: [(hardware: MacHardware, expectEvict: Bool, expectBeam: Bool)] = [
+            (MacHardware(chipName: "Apple M1", isAppleSilicon: true, memoryGB: 8), true, false),
+            (MacHardware(chipName: "Apple M2 Pro", isAppleSilicon: true, memoryGB: 16), false, true),
+        ]
+
+        for profile in profiles {
+            var events: [String] = []
+            var observedBeam: Bool?
+            var inserted: String?
+            let deps = LocalTranscriptionPipeline.Dependencies(
+                hardware: profile.hardware,
+                trimSilence: { samples in
+                    events.append("trim")
+                    return Array(samples.prefix(8000))
+                },
+                transcribeModel: { _, modelID, _, _, cleanupMode, useBeam, useVADChunking, _ in
+                    events.append("asr:\(modelID)")
+                    XCTAssertEqual(cleanupMode, .off, "Primary ASR stays faithful when a cleanup LLM will run")
+                    XCTAssertTrue(useVADChunking)
+                    observedBeam = useBeam
+                    return "raw hello world"
+                },
+                evictSpeechModels: {
+                    events.append("evict")
+                },
+                cleanup: { text, _, mode, _, _ in
+                    events.append("cleanup")
+                    XCTAssertEqual(text, "raw hello world")
+                    XCTAssertEqual(mode, .polish)
+                    return "Hello, world."
+                }
+            )
+
+            let state = AppState(
+                recorder: PipelineFixtureRecorder(),
+                requestMicrophone: { true },
+                systemIntegration: false,
+                insertText: { text, _, _, _, _ in inserted = text; return .inserted },
+                modelStore: modelStore,
+                localPipelineDependencies: deps,
+                assessSpeech: { _ in .init(decision: .speech, peak: 0.2) }
+            )
+            state.provider = .local
+            state.localModelID = "large-v3-turbo"
+            state.vadTrimSilenceEnabled = true
+            state.textCleanupMode = .polish
+            state.cleanupModelID = "qwen3.5-4b-4bit"
+            state.crossCheckEnabled = false
+
+            state.startDictation()
+            await state.waitForStartup()
+            state.finishDictation()
+            await state.waitForCompletion()
+            state.shutdown()
+
+            XCTAssertEqual(inserted, "Hello, world.")
+            XCTAssertEqual(observedBeam, profile.expectBeam)
+            let expectedEvents = profile.expectEvict
+                ? ["trim", "asr:large-v3-turbo", "evict", "cleanup"]
+                : ["trim", "asr:large-v3-turbo", "cleanup"]
+            XCTAssertEqual(events, expectedEvents)
+        }
+    }
+
+    @MainActor
+    func testAppStateCrossCheckTrimsSilenceOnceAndPropagatesVADChunkingFlag() async throws {
+        let modelRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("frazia-crosscheck-models-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: modelRoot) }
+        let modelStore = ModelStore(directory: modelRoot)
+        try installFakeSingleFileModel("large-v3-turbo", in: modelStore)
+        try installFakeRepoModel("qwen3-asr-1.7b-8bit", in: modelStore)
+        try installFakeRepoModel("qwen3.5-4b-4bit", in: modelStore)
+        modelStore.refresh()
+
+        for vadEnabled in [true, false] {
+            var trimCount = 0
+            var events: [String] = []
+            var recordedChunkFlags: [String: Bool] = [:]
+            var recordedSampleCounts: [String: Int] = [:]
+            var inserted: String?
+            let deps = LocalTranscriptionPipeline.Dependencies(
+                hardware: MacHardware(chipName: "Apple M1", isAppleSilicon: true, memoryGB: 8),
+                trimSilence: { samples in
+                    trimCount += 1
+                    events.append("trim")
+                    return Array(samples.prefix(6400))
+                },
+                transcribeModel: { samples, modelID, _, _, _, _, useVADChunking, _ in
+                    events.append("asr:\(modelID)")
+                    recordedChunkFlags[modelID] = useVADChunking
+                    recordedSampleCounts[modelID] = samples.count
+                    return modelID == "large-v3-turbo" ? "primary text" : "secondary text"
+                },
+                evictSpeechModels: {
+                    events.append("evict")
+                },
+                arbitrate: { _, primary, _, secondary, _, _, _, _ in
+                    events.append("arbitrate")
+                    XCTAssertEqual(primary, "primary text")
+                    XCTAssertEqual(secondary, "secondary text")
+                    return "Arbitrated text."
+                }
+            )
+
+            let state = AppState(
+                recorder: PipelineFixtureRecorder(),
+                requestMicrophone: { true },
+                systemIntegration: false,
+                insertText: { text, _, _, _, _ in inserted = text; return .inserted },
+                modelStore: modelStore,
+                localPipelineDependencies: deps,
+                assessSpeech: { _ in .init(decision: .speech, peak: 0.2) }
+            )
+            state.provider = .local
+            state.localModelID = "large-v3-turbo"
+            state.vadTrimSilenceEnabled = vadEnabled
+            state.textCleanupMode = .polish
+            state.cleanupModelID = "qwen3.5-4b-4bit"
+            state.crossCheckEnabled = true
+            state.secondaryLocalModelID = "qwen3-asr-1.7b-8bit"
+
+            state.startDictation()
+            await state.waitForStartup()
+            state.finishDictation()
+            await state.waitForCompletion()
+            state.shutdown()
+
+            XCTAssertEqual(inserted, "Arbitrated text.")
+            XCTAssertEqual(trimCount, vadEnabled ? 1 : 0, "trimSilence must run at most once even with cross-check")
+            XCTAssertEqual(recordedChunkFlags["large-v3-turbo"], vadEnabled)
+            XCTAssertEqual(recordedChunkFlags["qwen3-asr-1.7b-8bit"], vadEnabled)
+            let expectedCount = vadEnabled ? 6400 : 16000
+            XCTAssertEqual(recordedSampleCounts["large-v3-turbo"], expectedCount)
+            XCTAssertEqual(recordedSampleCounts["qwen3-asr-1.7b-8bit"], expectedCount)
+            let expectedEvents = vadEnabled
+                ? ["trim", "asr:large-v3-turbo", "asr:qwen3-asr-1.7b-8bit", "evict", "arbitrate"]
+                : ["asr:large-v3-turbo", "asr:qwen3-asr-1.7b-8bit", "evict", "arbitrate"]
+            XCTAssertEqual(events, expectedEvents)
+        }
+    }
+
+    @MainActor
+    func testAppStateLocalCleanupFailurePreservesRawTranscriptInDictations() async throws {
+        let modelRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("frazia-cleanup-fail-models-\(UUID().uuidString)", isDirectory: true)
+        let sessionRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("frazia-cleanup-fail-sessions-\(UUID().uuidString)", isDirectory: true)
+        defer {
+            try? FileManager.default.removeItem(at: modelRoot)
+            try? FileManager.default.removeItem(at: sessionRoot)
+        }
+
+        let modelStore = ModelStore(directory: modelRoot)
+        try installFakeSingleFileModel("large-v3-turbo", in: modelStore)
+        try installFakeRepoModel("qwen3.5-4b-4bit", in: modelStore)
+        modelStore.refresh()
+
+        let sessionStore = SessionStore(directory: sessionRoot, retention: .oneDay, keyProvider: FixtureSessionKey())
+        let deps = LocalTranscriptionPipeline.Dependencies(
+            hardware: MacHardware(chipName: "Apple M1", isAppleSilicon: true, memoryGB: 8),
+            trimSilence: { $0 },
+            transcribeModel: { _, _, _, _, _, _, _, _ in "preserved raw local transcript" },
+            evictSpeechModels: {},
+            cleanup: { _, _, _, _, _ in throw URLError(.timedOut) }
+        )
+
+        let state = AppState(
+            recorder: PipelineFixtureRecorder(),
+            requestMicrophone: { true },
+            systemIntegration: false,
+            insertText: { _, _, _, _, _ in
+                XCTFail("Cleanup failed; text must not be inserted")
+                return .attemptedUnverified
+            },
+            sessionStore: sessionStore,
+            modelStore: modelStore,
+            localPipelineDependencies: deps,
+            assessSpeech: { _ in .init(decision: .speech, peak: 0.2) }
+        )
+        state.provider = .local
+        state.localModelID = "large-v3-turbo"
+        state.textCleanupMode = .polish
+        state.cleanupModelID = "qwen3.5-4b-4bit"
+
+        state.startDictation()
+        await state.waitForStartup()
+        state.finishDictation()
+        await state.waitForCompletion()
+        state.shutdown()
+
+        let rows = try await SessionStore(directory: sessionRoot, retention: .oneDay, keyProvider: FixtureSessionKey()).list()
+        XCTAssertEqual(rows.count, 1)
+        XCTAssertEqual(rows.first?.rawText, "preserved raw local transcript")
+        XCTAssertGreaterThan(rows.first?.audioBytes ?? 0, 0)
+    }
+
+    @MainActor
+    func testLocalTranscriptionPipelineRunUsesUnifiedStagesAndEvictsOn8GB() async throws {
+        let modelRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("frazia-pipeline-run-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: modelRoot) }
+        let modelStore = ModelStore(directory: modelRoot)
+        try installFakeSingleFileModel("large-v3-turbo", in: modelStore)
+        try installFakeRepoModel("qwen3-asr-1.7b-8bit", in: modelStore)
+        try installFakeRepoModel("qwen3.5-4b-4bit", in: modelStore)
+        modelStore.refresh()
+
+        var events: [String] = []
+        let deps = LocalTranscriptionPipeline.Dependencies(
+            hardware: MacHardware(chipName: "Apple M1", isAppleSilicon: true, memoryGB: 8),
+            trimSilence: { samples in
+                events.append("trim")
+                return samples
+            },
+            transcribeModel: { _, modelID, _, _, _, _, _, _ in
+                events.append("asr:\(modelID)")
+                return modelID == "large-v3-turbo" ? "first draft" : "second draft"
+            },
+            evictSpeechModels: {
+                events.append("evict")
+            },
+            arbitrate: { _, first, _, second, _, _, _, _ in
+                events.append("arbitrate")
+                return "\(first) + \(second)"
+            }
+        )
+
+        let result = try await LocalTranscriptionPipeline.run(
+            samples: [Float](repeating: 0.1, count: 16000),
+            config: LocalPipelineConfig(
+                modelID: "large-v3-turbo",
+                language: "en",
+                customWords: "",
+                trimSilence: true,
+                useVADChunking: true,
+                cleanupMode: .polish,
+                cleanupModelID: "qwen3.5-4b-4bit",
+                secondaryModelID: "qwen3-asr-1.7b-8bit",
+                useWhisperBeamSearch: false
+            ),
+            store: modelStore,
+            dependencies: deps
+        )
+
+        XCTAssertEqual(result.rawText, "first draft")
+        XCTAssertEqual(result.secondaryText, "second draft")
+        XCTAssertEqual(result.finalText, "first draft + second draft")
+        XCTAssertEqual(events, ["trim", "asr:large-v3-turbo", "asr:qwen3-asr-1.7b-8bit", "evict", "arbitrate"])
+    }
+
     func testAudioEncodingWriteAndReadAudioFileRoundTrip() async throws {
         let tmp = FileManager.default.temporaryDirectory
             .appendingPathComponent("frazia-audio-\(UUID().uuidString).wav")
@@ -540,11 +926,373 @@ final class LocalMultiModelTests: XCTestCase {
         XCTAssertTrue(html.contains("0.0%"))
     }
     #endif
+
+    @MainActor
+    func testAllCatalogModelsPinImmutableHuggingFaceRevisions() {
+        let store = ModelStore(directory: FileManager.default.temporaryDirectory)
+        XCTAssertFalse(store.allModels.isEmpty)
+
+        func extractResolveRevision(from url: URL) -> String? {
+            let parts = url.pathComponents
+            guard let resolveIndex = parts.firstIndex(of: "resolve"),
+                  resolveIndex + 1 < parts.count else { return nil }
+            return parts[resolveIndex + 1]
+        }
+
+        for model in store.allModels {
+            XCTAssertFalse(model.url.absoluteString.contains("/resolve/main/"), "Unpinned main URL on \(model.id)")
+            switch model.spec {
+            case .singleFile(let url, _, _, let sha256):
+                let rev = extractResolveRevision(from: url)
+                XCTAssertNotNil(rev, "Missing /resolve/<sha>/ on \(model.id)")
+                XCTAssertTrue(rev.map(HuggingFaceRepoClient.isCommitSHA) ?? false, "Non-SHA revision \(rev ?? "") on \(model.id)")
+                XCTAssertEqual(sha256.count, 64, "Missing SHA-256 on \(model.id)")
+
+            case .multiFile(_, let files):
+                XCTAssertFalse(files.isEmpty)
+                for file in files {
+                    XCTAssertFalse(file.url.absoluteString.contains("/resolve/main/"), "Unpinned main URL on \(model.id)/\(file.fileName)")
+                    let rev = extractResolveRevision(from: file.url)
+                    XCTAssertNotNil(rev, "Missing /resolve/<sha>/ on \(model.id)/\(file.fileName)")
+                    XCTAssertTrue(rev.map(HuggingFaceRepoClient.isCommitSHA) ?? false, "Non-SHA revision \(rev ?? "") on \(model.id)/\(file.fileName)")
+                    XCTAssertEqual(file.sha256.count, 64)
+                }
+
+            case .huggingFaceRepo(_, _, let revision, _):
+                XCTAssertTrue(HuggingFaceRepoClient.isCommitSHA(revision), "Non-SHA revision \(revision) on \(model.id)")
+                XCTAssertTrue(model.url.absoluteString.contains("/tree/\(revision)"), "Tree URL missing revision on \(model.id)")
+            }
+        }
+    }
+
+    func testHuggingFaceRepoClientUsesPinnedRevisionAndVerifiesLFSAndNonLFSFiles() async throws {
+        let revision = "89e96d92ba34aca20b3e29fb10cc284097d1219f"
+        let configBytes = Data("{\"model_type\":\"qwen3_asr\"}".utf8)
+        let weightsBytes = Data([0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08])
+        let expectedConfigGitBlob = Self.gitBlobSHA1(configBytes)
+        let expectedWeightsSHA256 = Self.sha256Hex(weightsBytes)
+
+        var requestedAPIURLs: [String] = []
+        let apiPayload = """
+        {
+          "siblings": [
+            { "rfilename": "README.md", "size": 12, "blobId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" },
+            { "rfilename": "config.json", "size": \(configBytes.count), "blobId": "\(expectedConfigGitBlob)" },
+            {
+              "rfilename": "model.safetensors",
+              "size": 134,
+              "blobId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "lfs": { "sha256": "\(expectedWeightsSHA256)", "size": \(weightsBytes.count) }
+            }
+          ]
+        }
+        """
+
+        StubHuggingFaceProtocol.handler = { request in
+            let urlString = request.url?.absoluteString ?? ""
+            requestedAPIURLs.append(urlString)
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (response, Data(apiPayload.utf8))
+        }
+        defer { StubHuggingFaceProtocol.handler = nil }
+
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [StubHuggingFaceProtocol.self]
+
+        let files = try await HuggingFaceRepoClient.listRequiredFiles(
+            repoID: "mlx-community/Qwen3-ASR-0.6B-8bit",
+            revision: revision,
+            configuration: config
+        )
+
+        XCTAssertEqual(
+            requestedAPIURLs,
+            ["https://huggingface.co/api/models/mlx-community/Qwen3-ASR-0.6B-8bit/revision/\(revision)?blobs=true"]
+        )
+        XCTAssertEqual(files.count, 2)
+        let cfg = try XCTUnwrap(files.first(where: { $0.relativePath == "config.json" }))
+        XCTAssertEqual(cfg.url.absoluteString, "https://huggingface.co/mlx-community/Qwen3-ASR-0.6B-8bit/resolve/\(revision)/config.json")
+        XCTAssertEqual(cfg.size, Int64(configBytes.count))
+        XCTAssertNil(cfg.sha256)
+        XCTAssertEqual(cfg.gitBlobSHA1, expectedConfigGitBlob)
+
+        let weights = try XCTUnwrap(files.first(where: { $0.relativePath == "model.safetensors" }))
+        XCTAssertEqual(weights.url.absoluteString, "https://huggingface.co/mlx-community/Qwen3-ASR-0.6B-8bit/resolve/\(revision)/model.safetensors")
+        XCTAssertEqual(weights.size, Int64(weightsBytes.count))
+        XCTAssertEqual(weights.sha256, expectedWeightsSHA256)
+        XCTAssertNil(weights.gitBlobSHA1, "LFS files must verify payload SHA-256, not pointer git blob SHA-1")
+    }
+
+    @MainActor
+    func testHuggingFaceRepoDownloadWritesRevisionMarkerRejectsTamperedNonLFSAndKeepsLegacyCompat() async throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("frazia-hf-pin-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [StubHuggingFaceProtocol.self]
+        let store = ModelStore(directory: tempDir, configuration: config)
+        let model = try XCTUnwrap(store.model(for: "qwen3-asr-0.6b-8bit"))
+        guard case .huggingFaceRepo(_, let repoID, let revision, _) = model.spec else {
+            return XCTFail("Expected huggingFaceRepo spec")
+        }
+
+        let validConfig = Data("{\"model_type\":\"qwen3_asr\",\"ok\":true}".utf8)
+        let tamperedConfig = Data("{\"model_type\":\"qwen3_asr\",\"ok\":evil}".utf8) // exact same byte length!
+        XCTAssertEqual(validConfig.count, tamperedConfig.count)
+        let weightsBytes = Data([0x10, 0x20, 0x30, 0x40, 0x50, 0x60])
+        let validConfigBlob = Self.gitBlobSHA1(validConfig)
+        let weightsSHA256 = Self.sha256Hex(weightsBytes)
+
+        let apiJSON = """
+        {
+          "siblings": [
+            { "rfilename": "config.json", "size": \(validConfig.count), "blobId": "\(validConfigBlob)" },
+            { "rfilename": "model.safetensors", "size": 120, "blobId": "cccccccccccccccccccccccccccccccccccccccc",
+              "lfs": { "sha256": "\(weightsSHA256)", "size": \(weightsBytes.count) } }
+          ]
+        }
+        """
+
+        // 1. Tampered non-LFS file (same byte size, wrong git blob SHA-1) must fail verification.
+        StubHuggingFaceProtocol.handler = { request in
+            let url = request.url!
+            let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            if url.absoluteString.contains("/api/models/") { return (response, Data(apiJSON.utf8)) }
+            if url.lastPathComponent == "config.json" { return (response, tamperedConfig) }
+            if url.lastPathComponent == "model.safetensors" { return (response, weightsBytes) }
+            return (HTTPURLResponse(url: url, statusCode: 404, httpVersion: nil, headerFields: nil)!, Data())
+        }
+        defer { StubHuggingFaceProtocol.handler = nil }
+
+        var tamperedResult: Bool?
+        let tamperedDone = expectation(description: "tampered download finishes")
+        let tamperedSub = store.downloadEvents.sink { event in
+            guard event.modelID == model.id else { return }
+            tamperedResult = event.completed
+            tamperedDone.fulfill()
+        }
+        store.download(model)
+        await fulfillment(of: [tamperedDone], timeout: 5)
+        tamperedSub.cancel()
+        XCTAssertEqual(tamperedResult, false)
+        XCTAssertFalse(store.isDownloaded(model.id))
+        XCTAssertNotNil(store.rows.first(where: { $0.id == model.id })?.error)
+
+        // 2. Valid LFS + non-LFS download succeeds and writes `revision=<sha>\n` to `.frazia-complete`.
+        StubHuggingFaceProtocol.handler = { request in
+            let url = request.url!
+            let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            if url.absoluteString.contains("/api/models/") { return (response, Data(apiJSON.utf8)) }
+            if url.lastPathComponent == "config.json" { return (response, validConfig) }
+            if url.lastPathComponent == "model.safetensors" { return (response, weightsBytes) }
+            return (HTTPURLResponse(url: url, statusCode: 404, httpVersion: nil, headerFields: nil)!, Data())
+        }
+
+        var validResult: Bool?
+        let validDone = expectation(description: "valid download finishes")
+        let validSub = store.downloadEvents.sink { event in
+            guard event.modelID == model.id else { return }
+            validResult = event.completed
+            validDone.fulfill()
+        }
+        store.download(model)
+        await fulfillment(of: [validDone], timeout: 5)
+        validSub.cancel()
+        XCTAssertEqual(validResult, true)
+        XCTAssertTrue(store.isDownloaded(model.id))
+        XCTAssertEqual(store.installedRevision(for: model.id), revision)
+        let markerPath = store.path(for: model).appendingPathComponent(ModelStore.completionMarkerName)
+        let markerText = try String(contentsOf: markerPath, encoding: .utf8)
+        XCTAssertEqual(markerText, "revision=\(revision)\n")
+        _ = repoID
+
+        // 3. Legacy `"ok\n"` marker stays recognized as downloaded while reporting nil installedRevision.
+        let legacyModel = try XCTUnwrap(store.model(for: "qwen3.5-4b-4bit"))
+        let legacyDir = store.path(for: legacyModel)
+        try FileManager.default.createDirectory(at: legacyDir, withIntermediateDirectories: true)
+        try Data("{}".utf8).write(to: legacyDir.appendingPathComponent("config.json"))
+        try Data("ok\n".utf8).write(to: legacyDir.appendingPathComponent(ModelStore.completionMarkerName))
+        XCTAssertTrue(store.isDownloaded(legacyModel.id))
+        XCTAssertNil(store.installedRevision(for: legacyModel.id))
+    }
+
+    @MainActor
+    func testModelStoreDownloadEventsSupportIndependentSubscribersAndCleanUnsubscribe() async throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("frazia-events-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [HangingDownloadProtocol.self]
+        let store = ModelStore(directory: tempDir, configuration: config)
+        let tiny = try XCTUnwrap(store.model(for: "tiny"))
+
+        var eventsA: [ModelStore.DownloadEvent] = []
+        var eventsB: [ModelStore.DownloadEvent] = []
+        let subA = store.downloadEvents.sink { eventsA.append($0) }
+        var subB: AnyCancellable? = store.downloadEvents.sink { eventsB.append($0) }
+
+        // First download + instant cancel: both A and B receive exactly one cancellation event.
+        store.download(tiny)
+        XCTAssertTrue(store.isDownloading)
+        store.cancelDownload(tiny)
+        XCTAssertFalse(store.isDownloading)
+        try await Task.sleep(nanoseconds: 30_000_000)
+
+        XCTAssertEqual(eventsA.count, 1)
+        XCTAssertEqual(eventsB.count, 1)
+        XCTAssertEqual(eventsA.first, ModelStore.DownloadEvent(modelID: "tiny", completed: false, errorMessage: nil))
+
+        // Unsubscribe B, trigger a second cycle: only A receives the new event (no leaked listener).
+        subB?.cancel()
+        subB = nil
+        store.download(tiny)
+        store.cancelDownload(tiny)
+        try await Task.sleep(nanoseconds: 30_000_000)
+
+        XCTAssertEqual(eventsA.count, 2)
+        XCTAssertEqual(eventsB.count, 1)
+        subA.cancel()
+    }
+
+    func testVerifiedFileDownloaderAtomicInstallAndStagingCleanupOnError() async throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("frazia-vfd-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let fileA = Data("payload-alpha".utf8)
+        let fileB = Data("payload-beta-123".utf8)
+        let urlA = URL(string: "https://example.invalid/a.bin")!
+        let urlB = URL(string: "https://example.invalid/b.bin")!
+
+        StubHuggingFaceProtocol.handler = { request in
+            let url = request.url!
+            let ok = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            if url == urlA { return (ok, fileA) }
+            if url == urlB { return (ok, fileB) }
+            return (HTTPURLResponse(url: url, statusCode: 404, httpVersion: nil, headerFields: nil)!, Data())
+        }
+        defer { StubHuggingFaceProtocol.handler = nil }
+
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [StubHuggingFaceProtocol.self]
+
+        // 1. Multi-file success installs atomically into destination directory.
+        let multiDest = tempDir.appendingPathComponent("multi-model", isDirectory: true)
+        let multiSpec = ModelDownloadSpec.multiFile(directoryName: "multi-model", files: [
+            PinnedModelFile(fileName: "a.bin", url: urlA, expectedBytes: Int64(fileA.count), sha256: Self.sha256Hex(fileA)),
+            PinnedModelFile(fileName: "b.bin", url: urlB, expectedBytes: Int64(fileB.count), sha256: Self.sha256Hex(fileB)),
+        ])
+        try await VerifiedFileDownloader.downloadModel(
+            spec: multiSpec,
+            destination: multiDest,
+            parentDirectory: tempDir,
+            configuration: config,
+            availableBytes: { nil },
+            onProgress: { _ in }
+        )
+        XCTAssertEqual(try Data(contentsOf: multiDest.appendingPathComponent("a.bin")), fileA)
+        XCTAssertEqual(try Data(contentsOf: multiDest.appendingPathComponent("b.bin")), fileB)
+
+        // 2. Failing second file leaves existing destination intact and does not leave a partial destination.
+        let failDest = tempDir.appendingPathComponent("fail-model", isDirectory: true)
+        let failSpec = ModelDownloadSpec.multiFile(directoryName: "fail-model", files: [
+            PinnedModelFile(fileName: "a.bin", url: urlA, expectedBytes: Int64(fileA.count), sha256: Self.sha256Hex(fileA)),
+            PinnedModelFile(fileName: "b.bin", url: urlB, expectedBytes: Int64(fileB.count), sha256: String(repeating: "0", count: 64)),
+        ])
+        do {
+            try await VerifiedFileDownloader.downloadModel(
+                spec: failSpec,
+                destination: failDest,
+                parentDirectory: tempDir,
+                configuration: config,
+                availableBytes: { nil },
+                onProgress: { _ in }
+            )
+            XCTFail("Expected SHA-256 verification error")
+        } catch {
+            XCTAssertFalse(FileManager.default.fileExists(atPath: failDest.path))
+        }
+
+        // 3. Pre-cancelled task aborts immediately via ActiveTransferHandle before network transfer completes.
+        let hangConfig = URLSessionConfiguration.ephemeral
+        hangConfig.protocolClasses = [HangingDownloadProtocol.self]
+        let cancelTask = Task {
+            try await VerifiedFileDownloader.downloadVerifiedFile(
+                from: urlA,
+                expectedBytes: Int64(fileA.count),
+                sha256: Self.sha256Hex(fileA),
+                configuration: hangConfig,
+                onBytesWritten: { _ in }
+            )
+        }
+        cancelTask.cancel()
+        do {
+            _ = try await cancelTask.value
+            XCTFail("Expected CancellationError")
+        } catch is CancellationError {
+            // Expected
+        } catch {
+            XCTFail("Expected CancellationError, got \(error)")
+        }
+    }
+
+    private static func sha256Hex(_ data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static func gitBlobSHA1(_ data: Data) -> String {
+        var hasher = Insecure.SHA1()
+        hasher.update(data: Data("blob \(data.count)\0".utf8))
+        hasher.update(data: data)
+        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+}
+
+private final class PipelineFixtureRecorder: AudioRecording {
+    var onLevel: ((Float) -> Void)?
+    var onChunk: ((Data) -> Void)?
+    func start() throws { onChunk?(SessionStore.pcm([Float](repeating: 0.1, count: 16000))) }
+    func stop() -> AudioRecorder.Recording { .init(samples: [Float](repeating: 0.1, count: 16000), duration: 1) }
+    func cancel() {}
 }
 
 private final class HangingDownloadProtocol: URLProtocol {
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {}
+    override func stopLoading() {}
+}
+
+private final class StubHuggingFaceProtocol: URLProtocol {
+    private static let lock = NSLock()
+    private static var _handler: ((URLRequest) throws -> (HTTPURLResponse, Data))?
+    static var handler: ((URLRequest) throws -> (HTTPURLResponse, Data))? {
+        get { lock.withLock { _handler } }
+        set { lock.withLock { _handler = newValue } }
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        guard let handler = Self.handler else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
+            return
+        }
+        do {
+            let (response, data) = try handler(request)
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: data)
+            client?.urlProtocolDidFinishLoading(self)
+        } catch {
+            client?.urlProtocol(self, didFailWithError: error)
+        }
+    }
+
     override func stopLoading() {}
 }

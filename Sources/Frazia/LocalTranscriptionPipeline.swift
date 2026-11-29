@@ -1,5 +1,19 @@
 import Foundation
 
+/// Samples prepared once for a local dictation pass so silence trimming never runs twice
+/// when dual-ASR cross-checking is active.
+struct PreparedLocalAudio: Sendable {
+    let samples: [Float]
+}
+
+/// Output of the post-ASR refinement stage (optional secondary ASR cross-check + MLX cleanup LLM).
+struct LocalRefinementResult: Sendable, Equatable {
+    let finalText: String
+    let secondaryText: String?
+    let secondaryASRDuration: TimeInterval
+    let cleanupDuration: TimeInterval
+}
+
 /// Output of one local recognition + optional text cleanup pass.
 struct LocalPipelineResult: Sendable, Equatable {
     let rawText: String
@@ -51,8 +65,311 @@ struct LocalPipelineConfig: Sendable, Equatable {
 /// cross-checking, and optional on-device LLM text cleanup (Qwen 3.5 / Gemma 4 text).
 @MainActor
 enum LocalTranscriptionPipeline {
+    /// Target pause-aligned chunk duration for fixed-window / bounded-context ASR models.
+    nonisolated static let vadChunkSeconds: Double = 25.0
+    /// Hard upper bound per Gemma 4 Audio request (~700 audio tokens at 25 tok/s, safely inside `-c 4096`
+    /// and <= ~1.2 MB Base64 WAV) even when VAD finds no pauses or `useVADChunking` is disabled.
+    nonisolated static let gemmaHardMaxChunkSamples: Int = 28 * Int(AudioRecorder.sampleRate)
+
+    /// Injectable runtime collaborators for deterministic unit testing of pipeline orchestration
+    /// (RAM eviction threshold, single-pass VAD trimming, cross-check, cleanup failure recovery).
+    struct Dependencies {
+        typealias TrimSilence = @MainActor ([Float]) async -> [Float]
+        typealias TranscribeModel = @MainActor (
+            _ samples: [Float],
+            _ modelID: String,
+            _ language: String,
+            _ customWords: String,
+            _ cleanupMode: TextCleanupMode,
+            _ useWhisperBeamSearch: Bool,
+            _ useVADChunking: Bool,
+            _ store: ModelStore
+        ) async throws -> String
+        typealias EvictSpeechModels = @MainActor () async -> Void
+        typealias CleanupText = @MainActor (
+            _ text: String,
+            _ modelDirectory: String,
+            _ mode: TextCleanupMode,
+            _ language: String,
+            _ customWords: String
+        ) async throws -> String
+        typealias ArbitrateText = @MainActor (
+            _ primaryName: String,
+            _ primaryText: String,
+            _ secondaryName: String,
+            _ secondaryText: String,
+            _ modelDirectory: String,
+            _ mode: TextCleanupMode,
+            _ language: String,
+            _ customWords: String
+        ) async throws -> String
+
+        var hardware: MacHardware
+        var trimSilence: TrimSilence
+        var transcribeModel: TranscribeModel
+        var evictSpeechModels: EvictSpeechModels
+        var cleanup: CleanupText
+        var arbitrate: ArbitrateText
+
+        init(
+            hardware: MacHardware = .current,
+            trimSilence: TrimSilence? = nil,
+            transcribeModel: TranscribeModel? = nil,
+            evictSpeechModels: EvictSpeechModels? = nil,
+            cleanup: CleanupText? = nil,
+            arbitrate: ArbitrateText? = nil
+        ) {
+            self.hardware = hardware
+            self.trimSilence = trimSilence ?? { samples in
+                await SpeechDetector.shared.trimSilence(samples: samples)
+            }
+            self.transcribeModel = transcribeModel ?? { samples, modelID, language, customWords, cleanupMode, useBeamSearch, useVADChunking, store in
+                try await LocalTranscriptionPipeline.transcribeSingleModel(
+                    samples: samples,
+                    modelID: modelID,
+                    language: language,
+                    customWords: customWords,
+                    cleanupMode: cleanupMode,
+                    useWhisperBeamSearch: useBeamSearch,
+                    useVADChunking: useVADChunking,
+                    store: store
+                )
+            }
+            self.evictSpeechModels = evictSpeechModels ?? {
+                await LocalTranscriptionPipeline.evictAllSpeechEngines()
+            }
+            self.cleanup = cleanup ?? { text, modelDirectory, mode, language, customWords in
+                try await MLXTextPostProcessor.shared.cleanup(
+                    text: text,
+                    modelDirectory: modelDirectory,
+                    mode: mode,
+                    language: language,
+                    customWords: customWords
+                )
+            }
+            self.arbitrate = arbitrate ?? { primaryName, primaryText, secondaryName, secondaryText, modelDirectory, mode, language, customWords in
+                try await MLXTextPostProcessor.shared.arbitrate(
+                    primaryName: primaryName,
+                    primaryText: primaryText,
+                    secondaryName: secondaryName,
+                    secondaryText: secondaryText,
+                    modelDirectory: modelDirectory,
+                    mode: mode,
+                    language: language,
+                    customWords: customWords
+                )
+            }
+        }
+
+        static var live: Dependencies { Dependencies() }
+    }
+
     static func shouldUseBeamSearch(for modelID: String, hardware: MacHardware = .current) -> Bool {
         hardware.isAppleSilicon && hardware.memoryGB >= 16 && (modelID == "large-v3-turbo" || modelID == "medium")
+    }
+
+    static func evictAllSpeechEngines() async {
+        await WhisperEngine.shared.evictAsync()
+        await MLXAudioASREngine.shared.evict()
+        await LlamaAudioEngine.shared.stopServer()
+    }
+
+    /// On 8 GB Macs (<16 GB unified memory), unload all local ASR engines before loading
+    /// the cleanup LLM so both models never compete for GPU/unified memory simultaneously.
+    static func evictSpeechModelsIfLowMemory(
+        hardware: MacHardware = .current,
+        evict: (@MainActor () async -> Void)? = nil
+    ) async {
+        guard hardware.memoryGB < 16 else { return }
+        if let evict {
+            await evict()
+        } else {
+            await evictAllSpeechEngines()
+        }
+    }
+
+    static func willRunCleanup(config: LocalPipelineConfig, store: ModelStore? = nil) -> Bool {
+        let store = store ?? .shared
+        return config.cleanupMode != .off
+            && config.cleanupModelID.flatMap { store.modelPath(for: $0) } != nil
+    }
+
+    static func prepareSamples(
+        _ samples: [Float],
+        trimSilence: Bool,
+        dependencies: Dependencies? = nil
+    ) async throws -> PreparedLocalAudio {
+        let deps = dependencies ?? .live
+        try Task.checkCancellation()
+        let prepared = trimSilence ? await deps.trimSilence(samples) : samples
+        try Task.checkCancellation()
+        return PreparedLocalAudio(samples: prepared)
+    }
+
+    static func transcribePrimary(
+        prepared: PreparedLocalAudio,
+        config: LocalPipelineConfig,
+        store: ModelStore? = nil,
+        dependencies: Dependencies? = nil
+    ) async throws -> String {
+        let store = store ?? .shared
+        let deps = dependencies ?? .live
+        let willRunCleanupLLM = willRunCleanup(config: config, store: store)
+        // Keep Gemma 4's primary pass strictly faithful when a separate cleanup LLM will run afterwards,
+        // so Raw output stays identical across solo vs cleanup runs.
+        let primaryASRMode: TextCleanupMode = willRunCleanupLLM ? .off : config.cleanupMode
+        return try await deps.transcribeModel(
+            prepared.samples,
+            config.modelID,
+            config.language,
+            config.customWords,
+            primaryASRMode,
+            config.useWhisperBeamSearch,
+            config.useVADChunking,
+            store
+        )
+    }
+
+    /// Runs optional dual-ASR cross-check (reusing `prepared` without re-trimming silence),
+    /// evicts ASR engines on <16 GB Macs, and executes MLX text cleanup or arbitration.
+    static func refine(
+        primaryText: String,
+        prepared: PreparedLocalAudio?,
+        allowCrossCheck: Bool = true,
+        config: LocalPipelineConfig,
+        store: ModelStore? = nil,
+        dependencies: Dependencies? = nil
+    ) async throws -> LocalRefinementResult {
+        let store = store ?? .shared
+        let deps = dependencies ?? .live
+        guard config.cleanupMode != .off,
+              !primaryText.isEmpty,
+              let cleanupID = config.cleanupModelID,
+              let cleanupDir = store.modelPath(for: cleanupID) else {
+            return LocalRefinementResult(
+                finalText: primaryText,
+                secondaryText: nil,
+                secondaryASRDuration: 0,
+                cleanupDuration: 0
+            )
+        }
+        try Task.checkCancellation()
+
+        var secondaryText: String? = nil
+        var secondaryDuration: TimeInterval = 0
+        if allowCrossCheck,
+           let prepared,
+           let secondaryID = config.secondaryModelID,
+           !secondaryID.isEmpty,
+           secondaryID != config.modelID,
+           store.isDownloaded(secondaryID) {
+            let secondaryStart = ContinuousClock.now
+            let secondRaw = try await deps.transcribeModel(
+                prepared.samples,
+                secondaryID,
+                config.language,
+                config.customWords,
+                .off,
+                shouldUseBeamSearch(for: secondaryID, hardware: deps.hardware),
+                config.useVADChunking,
+                store
+            )
+            secondaryDuration = durationSeconds(from: secondaryStart.duration(to: .now))
+            let cleanedSecond = SpeechRecognition.clean(secondRaw, provider: .local)
+            if !cleanedSecond.isEmpty {
+                secondaryText = cleanedSecond
+            }
+        }
+        try Task.checkCancellation()
+
+        await evictSpeechModelsIfLowMemory(hardware: deps.hardware, evict: deps.evictSpeechModels)
+        try Task.checkCancellation()
+
+        let cleanupStart = ContinuousClock.now
+        let finalText: String
+        if let secondaryText, let secondaryID = config.secondaryModelID {
+            let primaryName = store.model(for: config.modelID)?.displayName ?? config.modelID
+            let secondaryName = store.model(for: secondaryID)?.displayName ?? secondaryID
+            finalText = try await deps.arbitrate(
+                primaryName,
+                primaryText,
+                secondaryName,
+                secondaryText,
+                cleanupDir,
+                config.cleanupMode,
+                config.language,
+                config.customWords
+            )
+        } else {
+            finalText = try await deps.cleanup(
+                primaryText,
+                cleanupDir,
+                config.cleanupMode,
+                config.language,
+                config.customWords
+            )
+        }
+        let cleanupDuration = durationSeconds(from: cleanupStart.duration(to: .now))
+
+        return LocalRefinementResult(
+            finalText: finalText,
+            secondaryText: secondaryText,
+            secondaryASRDuration: secondaryDuration,
+            cleanupDuration: cleanupDuration
+        )
+    }
+
+    /// Splits `samples` into safe chunks when long, transcribes each sequentially with cancellation
+    /// checks, and joins non-empty cleaned segments.
+    static func transcribeInChunks(
+        samples: [Float],
+        maxChunkSeconds: Double = vadChunkSeconds,
+        useVADChunking: Bool,
+        hardMaxChunkSamples: Int? = nil,
+        splitWithVAD: ([Float], Double) async -> [[Float]] = { input, seconds in
+            await SpeechDetector.shared.speechChunks(samples: input, maxChunkSeconds: seconds)
+        },
+        transcribeChunk: ([Float]) async throws -> String
+    ) async throws -> String {
+        guard !samples.isEmpty else { return "" }
+        let vadThreshold = Int(maxChunkSeconds * AudioRecorder.sampleRate)
+        let needsSplit = (useVADChunking && samples.count > vadThreshold)
+            || (hardMaxChunkSamples.map { samples.count > $0 } ?? false)
+
+        guard needsSplit else {
+            return try await transcribeChunk(samples)
+        }
+
+        let rawChunks: [[Float]]
+        if useVADChunking && samples.count > vadThreshold {
+            rawChunks = await splitWithVAD(samples, maxChunkSeconds)
+        } else {
+            rawChunks = [samples]
+        }
+
+        // Enforce `hardMaxChunkSamples` on every chunk (guards against VAD fallback returning unsplit long audio).
+        let boundedChunks: [[Float]]
+        if let limit = hardMaxChunkSamples, limit > 0 {
+            boundedChunks = rawChunks.flatMap { chunk -> [[Float]] in
+                if chunk.count > limit {
+                    return SpeechDetector.fixedChunks(samples: chunk, maxChunkSamples: limit)
+                }
+                return [chunk]
+            }
+        } else {
+            boundedChunks = rawChunks
+        }
+
+        var parts: [String] = []
+        for chunk in boundedChunks where !chunk.isEmpty {
+            try Task.checkCancellation()
+            let part = try await transcribeChunk(chunk)
+            let cleaned = SpeechRecognition.clean(part, provider: .local)
+            if !cleaned.isEmpty {
+                parts.append(cleaned)
+            }
+        }
+        return parts.joined(separator: " ")
     }
 
     static func transcribeSingleModel(
@@ -63,8 +380,9 @@ enum LocalTranscriptionPipeline {
         cleanupMode: TextCleanupMode,
         useWhisperBeamSearch: Bool,
         useVADChunking: Bool = true,
-        store: ModelStore = .shared
+        store: ModelStore? = nil
     ) async throws -> String {
+        let store = store ?? .shared
         guard let model = store.model(for: modelID), let engine = model.engine else {
             throw TranscriptionError.modelMissing(modelID)
         }
@@ -80,30 +398,20 @@ enum LocalTranscriptionPipeline {
             let prompt = CustomWordsParser.whisperInitialPrompt(from: customWords, language: language)
             // Long recordings (>25s) can drop phrases across Whisper's 30s window boundaries;
             // split cleanly on Silero VAD pauses when enabled.
-            if useVADChunking && samples.count > 25 * 16000 {
-                let chunks = await SpeechDetector.shared.speechChunks(samples: samples, maxChunkSeconds: 25.0)
-                var parts: [String] = []
-                for chunk in chunks {
-                    try Task.checkCancellation()
-                    let part = try await WhisperEngine.shared.transcribe(
-                        samples: chunk,
-                        modelPath: modelPath,
-                        language: language,
-                        initialPrompt: prompt,
-                        useBeamSearch: useWhisperBeamSearch
-                    )
-                    let cleaned = SpeechRecognition.clean(part, provider: .local)
-                    if !cleaned.isEmpty { parts.append(cleaned) }
-                }
-                return parts.joined(separator: " ")
-            }
-            return try await WhisperEngine.shared.transcribe(
+            return try await transcribeInChunks(
                 samples: samples,
-                modelPath: modelPath,
-                language: language,
-                initialPrompt: prompt,
-                useBeamSearch: useWhisperBeamSearch
-            )
+                maxChunkSeconds: vadChunkSeconds,
+                useVADChunking: useVADChunking,
+                hardMaxChunkSamples: nil
+            ) { chunk in
+                try await WhisperEngine.shared.transcribe(
+                    samples: chunk,
+                    modelPath: modelPath,
+                    language: language,
+                    initialPrompt: prompt,
+                    useBeamSearch: useWhisperBeamSearch
+                )
+            }
 
         case .qwen3ASR:
             guard let modelDir = store.modelPath(for: modelID) else {
@@ -120,130 +428,63 @@ enum LocalTranscriptionPipeline {
             guard let paths = store.gemmaModelPaths(for: modelID) else {
                 throw TranscriptionError.modelMissing(model.displayName)
             }
-            return try await LlamaAudioEngine.shared.transcribe(
+            // Gemma 4 Audio encodes at 25 tokens/sec inside `-c 4096`: split long recordings
+            // on Silero VAD pauses and enforce a hard 28s chunk ceiling so 3–10 min dictations
+            // never overflow the context window or inflate Base64 payloads.
+            return try await transcribeInChunks(
                 samples: samples,
-                modelURL: paths.model,
-                mmprojURL: paths.mmproj,
-                language: language,
-                customWords: customWords,
-                cleanupMode: cleanupMode
-            )
+                maxChunkSeconds: vadChunkSeconds,
+                useVADChunking: useVADChunking,
+                hardMaxChunkSamples: gemmaHardMaxChunkSamples
+            ) { chunk in
+                try await LlamaAudioEngine.shared.transcribe(
+                    samples: chunk,
+                    modelURL: paths.model,
+                    mmprojURL: paths.mmproj,
+                    language: language,
+                    customWords: customWords,
+                    cleanupMode: cleanupMode
+                )
+            }
         }
     }
 
     static func run(
         samples: [Float],
         config: LocalPipelineConfig,
-        store: ModelStore = .shared
+        store: ModelStore? = nil,
+        dependencies: Dependencies? = nil
     ) async throws -> LocalPipelineResult {
-        try Task.checkCancellation()
-        let preparedSamples: [Float]
-        if config.trimSilence {
-            preparedSamples = await SpeechDetector.shared.trimSilence(samples: samples)
-        } else {
-            preparedSamples = samples
-        }
-        try Task.checkCancellation()
+        let store = store ?? .shared
+        let deps = dependencies ?? .live
+        let prepared = try await prepareSamples(samples, trimSilence: config.trimSilence, dependencies: deps)
 
-        let willRunCleanupLLM = config.cleanupMode != .off
-            && config.cleanupModelID.flatMap { store.modelPath(for: $0) } != nil
-
-        // Keep Gemma 4's primary pass strictly faithful when a separate cleanup LLM will run afterwards,
-        // so Raw output stays identical across solo vs cleanup runs.
-        let primaryASRMode: TextCleanupMode = willRunCleanupLLM ? .off : config.cleanupMode
-
-        let asrStart = ContinuousClock.now
-        let primaryRaw = try await transcribeSingleModel(
-            samples: preparedSamples,
-            modelID: config.modelID,
-            language: config.language,
-            customWords: config.customWords,
-            cleanupMode: primaryASRMode,
-            useWhisperBeamSearch: config.useWhisperBeamSearch,
-            useVADChunking: config.useVADChunking,
-            store: store
+        let primaryStart = ContinuousClock.now
+        let primaryRaw = try await transcribePrimary(
+            prepared: prepared,
+            config: config,
+            store: store,
+            dependencies: deps
         )
+        let primaryDuration = durationSeconds(from: primaryStart.duration(to: .now))
         let primaryText = SpeechRecognition.clean(primaryRaw, provider: .local)
         try Task.checkCancellation()
 
-        var secondaryText: String? = nil
-        if willRunCleanupLLM,
-           let secondaryID = config.secondaryModelID,
-           !secondaryID.isEmpty,
-           secondaryID != config.modelID,
-           store.isDownloaded(secondaryID) {
-            let secondRaw = try await transcribeSingleModel(
-                samples: preparedSamples,
-                modelID: secondaryID,
-                language: config.language,
-                customWords: config.customWords,
-                cleanupMode: .off,
-                useWhisperBeamSearch: shouldUseBeamSearch(for: secondaryID),
-                useVADChunking: config.useVADChunking,
-                store: store
-            )
-            let cleanedSecond = SpeechRecognition.clean(secondRaw, provider: .local)
-            if !cleanedSecond.isEmpty {
-                secondaryText = cleanedSecond
-            }
-        }
-        let asrDuration = durationSeconds(from: asrStart.duration(to: .now))
-
-        try Task.checkCancellation()
-
-        guard willRunCleanupLLM,
-              let cleanupID = config.cleanupModelID,
-              let cleanupDir = store.modelPath(for: cleanupID),
-              !primaryText.isEmpty else {
-            return LocalPipelineResult(
-                rawText: primaryText,
-                finalText: primaryText,
-                secondaryText: secondaryText,
-                asrDuration: asrDuration,
-                cleanupDuration: 0
-            )
-        }
-
-        // On 8 GB Macs (<16 GB unified memory), unload the speech model before loading
-        // the cleanup LLM so both models never compete for GPU/unified memory simultaneously.
-        if MacHardware.current.memoryGB < 16 {
-            await WhisperEngine.shared.evictAsync()
-            await MLXAudioASREngine.shared.evict()
-            await LlamaAudioEngine.shared.stopServer()
-        }
-
-        let cleanupStart = ContinuousClock.now
-        let finalText: String
-        if let secondaryText, let secondaryID = config.secondaryModelID {
-            let primaryName = store.model(for: config.modelID)?.displayName ?? config.modelID
-            let secondaryName = store.model(for: secondaryID)?.displayName ?? secondaryID
-            finalText = try await MLXTextPostProcessor.shared.arbitrate(
-                primaryName: primaryName,
-                primaryText: primaryText,
-                secondaryName: secondaryName,
-                secondaryText: secondaryText,
-                modelDirectory: cleanupDir,
-                mode: config.cleanupMode,
-                language: config.language,
-                customWords: config.customWords
-            )
-        } else {
-            finalText = try await MLXTextPostProcessor.shared.cleanup(
-                text: primaryText,
-                modelDirectory: cleanupDir,
-                mode: config.cleanupMode,
-                language: config.language,
-                customWords: config.customWords
-            )
-        }
-        let cleanupDuration = durationSeconds(from: cleanupStart.duration(to: .now))
+        let refinement = try await refine(
+            primaryText: primaryText,
+            prepared: prepared,
+            allowCrossCheck: true,
+            config: config,
+            store: store,
+            dependencies: deps
+        )
 
         return LocalPipelineResult(
             rawText: primaryText,
-            finalText: finalText,
-            secondaryText: secondaryText,
-            asrDuration: asrDuration,
-            cleanupDuration: cleanupDuration
+            finalText: refinement.finalText,
+            secondaryText: refinement.secondaryText,
+            asrDuration: primaryDuration + refinement.secondaryASRDuration,
+            cleanupDuration: refinement.cleanupDuration
         )
     }
 
