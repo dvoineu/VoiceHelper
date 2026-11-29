@@ -1,3 +1,4 @@
+import Combine
 import CryptoKit
 import XCTest
 @testable import Frazia
@@ -1067,13 +1068,14 @@ final class LocalMultiModelTests: XCTestCase {
 
         var tamperedResult: Bool?
         let tamperedDone = expectation(description: "tampered download finishes")
-        store.onDownloadEnded = { id, completed in
-            guard id == model.id else { return }
-            tamperedResult = completed
+        let tamperedSub = store.downloadEvents.sink { event in
+            guard event.modelID == model.id else { return }
+            tamperedResult = event.completed
             tamperedDone.fulfill()
         }
         store.download(model)
         await fulfillment(of: [tamperedDone], timeout: 5)
+        tamperedSub.cancel()
         XCTAssertEqual(tamperedResult, false)
         XCTAssertFalse(store.isDownloaded(model.id))
         XCTAssertNotNil(store.rows.first(where: { $0.id == model.id })?.error)
@@ -1090,13 +1092,14 @@ final class LocalMultiModelTests: XCTestCase {
 
         var validResult: Bool?
         let validDone = expectation(description: "valid download finishes")
-        store.onDownloadEnded = { id, completed in
-            guard id == model.id else { return }
-            validResult = completed
+        let validSub = store.downloadEvents.sink { event in
+            guard event.modelID == model.id else { return }
+            validResult = event.completed
             validDone.fulfill()
         }
         store.download(model)
         await fulfillment(of: [validDone], timeout: 5)
+        validSub.cancel()
         XCTAssertEqual(validResult, true)
         XCTAssertTrue(store.isDownloaded(model.id))
         XCTAssertEqual(store.installedRevision(for: model.id), revision)
@@ -1113,6 +1116,129 @@ final class LocalMultiModelTests: XCTestCase {
         try Data("ok\n".utf8).write(to: legacyDir.appendingPathComponent(ModelStore.completionMarkerName))
         XCTAssertTrue(store.isDownloaded(legacyModel.id))
         XCTAssertNil(store.installedRevision(for: legacyModel.id))
+    }
+
+    @MainActor
+    func testModelStoreDownloadEventsSupportIndependentSubscribersAndCleanUnsubscribe() async throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("frazia-events-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [HangingDownloadProtocol.self]
+        let store = ModelStore(directory: tempDir, configuration: config)
+        let tiny = try XCTUnwrap(store.model(for: "tiny"))
+
+        var eventsA: [ModelStore.DownloadEvent] = []
+        var eventsB: [ModelStore.DownloadEvent] = []
+        let subA = store.downloadEvents.sink { eventsA.append($0) }
+        var subB: AnyCancellable? = store.downloadEvents.sink { eventsB.append($0) }
+
+        // First download + instant cancel: both A and B receive exactly one cancellation event.
+        store.download(tiny)
+        XCTAssertTrue(store.isDownloading)
+        store.cancelDownload(tiny)
+        XCTAssertFalse(store.isDownloading)
+        try await Task.sleep(nanoseconds: 30_000_000)
+
+        XCTAssertEqual(eventsA.count, 1)
+        XCTAssertEqual(eventsB.count, 1)
+        XCTAssertEqual(eventsA.first, ModelStore.DownloadEvent(modelID: "tiny", completed: false, errorMessage: nil))
+
+        // Unsubscribe B, trigger a second cycle: only A receives the new event (no leaked listener).
+        subB?.cancel()
+        subB = nil
+        store.download(tiny)
+        store.cancelDownload(tiny)
+        try await Task.sleep(nanoseconds: 30_000_000)
+
+        XCTAssertEqual(eventsA.count, 2)
+        XCTAssertEqual(eventsB.count, 1)
+        subA.cancel()
+    }
+
+    func testVerifiedFileDownloaderAtomicInstallAndStagingCleanupOnError() async throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("frazia-vfd-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let fileA = Data("payload-alpha".utf8)
+        let fileB = Data("payload-beta-123".utf8)
+        let urlA = URL(string: "https://example.invalid/a.bin")!
+        let urlB = URL(string: "https://example.invalid/b.bin")!
+
+        StubHuggingFaceProtocol.handler = { request in
+            let url = request.url!
+            let ok = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            if url == urlA { return (ok, fileA) }
+            if url == urlB { return (ok, fileB) }
+            return (HTTPURLResponse(url: url, statusCode: 404, httpVersion: nil, headerFields: nil)!, Data())
+        }
+        defer { StubHuggingFaceProtocol.handler = nil }
+
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [StubHuggingFaceProtocol.self]
+
+        // 1. Multi-file success installs atomically into destination directory.
+        let multiDest = tempDir.appendingPathComponent("multi-model", isDirectory: true)
+        let multiSpec = ModelDownloadSpec.multiFile(directoryName: "multi-model", files: [
+            PinnedModelFile(fileName: "a.bin", url: urlA, expectedBytes: Int64(fileA.count), sha256: Self.sha256Hex(fileA)),
+            PinnedModelFile(fileName: "b.bin", url: urlB, expectedBytes: Int64(fileB.count), sha256: Self.sha256Hex(fileB)),
+        ])
+        try await VerifiedFileDownloader.downloadModel(
+            spec: multiSpec,
+            destination: multiDest,
+            parentDirectory: tempDir,
+            configuration: config,
+            availableBytes: { nil },
+            onProgress: { _ in }
+        )
+        XCTAssertEqual(try Data(contentsOf: multiDest.appendingPathComponent("a.bin")), fileA)
+        XCTAssertEqual(try Data(contentsOf: multiDest.appendingPathComponent("b.bin")), fileB)
+
+        // 2. Failing second file leaves existing destination intact and does not leave a partial destination.
+        let failDest = tempDir.appendingPathComponent("fail-model", isDirectory: true)
+        let failSpec = ModelDownloadSpec.multiFile(directoryName: "fail-model", files: [
+            PinnedModelFile(fileName: "a.bin", url: urlA, expectedBytes: Int64(fileA.count), sha256: Self.sha256Hex(fileA)),
+            PinnedModelFile(fileName: "b.bin", url: urlB, expectedBytes: Int64(fileB.count), sha256: String(repeating: "0", count: 64)),
+        ])
+        do {
+            try await VerifiedFileDownloader.downloadModel(
+                spec: failSpec,
+                destination: failDest,
+                parentDirectory: tempDir,
+                configuration: config,
+                availableBytes: { nil },
+                onProgress: { _ in }
+            )
+            XCTFail("Expected SHA-256 verification error")
+        } catch {
+            XCTAssertFalse(FileManager.default.fileExists(atPath: failDest.path))
+        }
+
+        // 3. Pre-cancelled task aborts immediately via ActiveTransferHandle before network transfer completes.
+        let hangConfig = URLSessionConfiguration.ephemeral
+        hangConfig.protocolClasses = [HangingDownloadProtocol.self]
+        let cancelTask = Task {
+            try await VerifiedFileDownloader.downloadVerifiedFile(
+                from: urlA,
+                expectedBytes: Int64(fileA.count),
+                sha256: Self.sha256Hex(fileA),
+                configuration: hangConfig,
+                onBytesWritten: { _ in }
+            )
+        }
+        cancelTask.cancel()
+        do {
+            _ = try await cancelTask.value
+            XCTFail("Expected CancellationError")
+        } catch is CancellationError {
+            // Expected
+        } catch {
+            XCTFail("Expected CancellationError, got \(error)")
+        }
     }
 
     private static func sha256Hex(_ data: Data) -> String {

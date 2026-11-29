@@ -617,7 +617,11 @@ struct RecognitionTab: View {
     @State private var useCustomURL = false
     @State private var confirmingUnusedCleanup = false
     #if FRAZIA_DEV_BENCHMARK
-    @State private var pendingSelectionModelID: String?
+    private enum PendingModelSelection: Equatable {
+        case speech(String)
+        case cleanup(String)
+    }
+    @State private var pendingSelection: PendingModelSelection?
     @State private var selectedLocalEngine: LocalASREngineKind = .whisper
     @State private var modelPendingDelete: ModelStore.LocalModel?
     @State private var showingComparisonSheet = false
@@ -706,6 +710,19 @@ struct RecognitionTab: View {
             models.refresh()
         }
         #if FRAZIA_DEV_BENCHMARK
+        .onReceive(models.downloadEvents) { event in
+            guard let pending = pendingSelection else { return }
+            switch pending {
+            case .speech(let id) where id == event.modelID:
+                if event.completed { state.localModelID = id }
+                pendingSelection = nil
+            case .cleanup(let id) where id == event.modelID:
+                if event.completed { state.cleanupModelID = id }
+                pendingSelection = nil
+            default:
+                break
+            }
+        }
         .onChange(of: state.localModelID) { newID in
             if let engine = models.model(for: newID)?.engine {
                 selectedLocalEngine = engine
@@ -1216,15 +1233,7 @@ struct RecognitionTab: View {
     }
 
     private func selectAndDownloadCleanup(_ model: ModelStore.LocalModel) {
-        pendingSelectionModelID = model.id
-        let previous = models.onDownloadCompleted
-        models.onDownloadCompleted = { id in
-            previous?(id)
-            if pendingSelectionModelID == id {
-                state.cleanupModelID = id
-                pendingSelectionModelID = nil
-            }
-        }
+        pendingSelection = .cleanup(model.id)
         models.download(model)
     }
 
@@ -1234,15 +1243,7 @@ struct RecognitionTab: View {
             models.download(model)
             return
         }
-        pendingSelectionModelID = model.id
-        let previous = models.onDownloadCompleted
-        models.onDownloadCompleted = { id in
-            previous?(id)
-            if pendingSelectionModelID == id {
-                state.localModelID = id
-                pendingSelectionModelID = nil
-            }
-        }
+        pendingSelection = .speech(model.id)
         models.download(model)
     }
     #endif
