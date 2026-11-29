@@ -700,11 +700,11 @@ final class AppState: ObservableObject {
         hotkeys.onPasteLastPressed = { [weak self] in self?.pasteLastDictation() }
         reregisterHotkeys()
 
-        let previousDownloadEnded = ModelStore.shared.onDownloadEnded
-        ModelStore.shared.onDownloadEnded = { [weak self] modelID, completed in
-            previousDownloadEnded?(modelID, completed)
-            self?.handleModelDownloadEnded(modelID: modelID, completed: completed)
-        }
+        self.modelStore.downloadEvents
+            .sink { [weak self] event in
+                self?.handleModelDownloadEnded(modelID: event.modelID, completed: event.completed)
+            }
+            .store(in: &cancellables)
     }
 
     // MARK: - Key Probe & Microphone
