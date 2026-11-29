@@ -529,6 +529,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
                 NSApp.reply(toApplicationShouldTerminate: true)
             }
         }, expired: {
+            LlamaAudioEngine.terminateAllImmediately()
             _exit(exitCode)
         })
         return .terminateLater
