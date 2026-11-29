@@ -99,7 +99,7 @@ final class SpeechDetector: @unchecked Sendable {
         }
         guard let assessment = try? await assess(samples),
               !assessment.frameProbabilities.isEmpty else {
-            return Self.fallbackFixedChunks(samples: samples, maxChunkSamples: maxChunkSamples)
+            return Self.fixedChunks(samples: samples, maxChunkSamples: maxChunkSamples)
         }
         let ranges = Self.splitRanges(
             probabilities: assessment.frameProbabilities,
@@ -220,11 +220,12 @@ final class SpeechDetector: @unchecked Sendable {
         return packed.isEmpty ? [0..<totalSamples] : packed
     }
 
-    private static func fallbackFixedChunks(samples: [Float], maxChunkSamples: Int) -> [[Float]] {
+    static func fixedChunks(samples: [Float], maxChunkSamples: Int) -> [[Float]] {
+        let step = max(1, maxChunkSamples)
         var result: [[Float]] = []
         var offset = 0
         while offset < samples.count {
-            let end = min(samples.count, offset + maxChunkSamples)
+            let end = min(samples.count, offset + step)
             result.append(Array(samples[offset..<end]))
             offset = end
         }

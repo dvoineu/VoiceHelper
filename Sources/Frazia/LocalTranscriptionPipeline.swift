@@ -51,8 +51,67 @@ struct LocalPipelineConfig: Sendable, Equatable {
 /// cross-checking, and optional on-device LLM text cleanup (Qwen 3.5 / Gemma 4 text).
 @MainActor
 enum LocalTranscriptionPipeline {
+    /// Target pause-aligned chunk duration for fixed-window / bounded-context ASR models.
+    nonisolated static let vadChunkSeconds: Double = 25.0
+    /// Hard upper bound per Gemma 4 Audio request (~700 audio tokens at 25 tok/s, safely inside `-c 4096`
+    /// and <= ~1.2 MB Base64 WAV) even when VAD finds no pauses or `useVADChunking` is disabled.
+    nonisolated static let gemmaHardMaxChunkSamples: Int = 28 * Int(AudioRecorder.sampleRate)
+
     static func shouldUseBeamSearch(for modelID: String, hardware: MacHardware = .current) -> Bool {
         hardware.isAppleSilicon && hardware.memoryGB >= 16 && (modelID == "large-v3-turbo" || modelID == "medium")
+    }
+
+    /// Splits `samples` into safe chunks when long, transcribes each sequentially with cancellation
+    /// checks, and joins non-empty cleaned segments.
+    static func transcribeInChunks(
+        samples: [Float],
+        maxChunkSeconds: Double = vadChunkSeconds,
+        useVADChunking: Bool,
+        hardMaxChunkSamples: Int? = nil,
+        splitWithVAD: ([Float], Double) async -> [[Float]] = { input, seconds in
+            await SpeechDetector.shared.speechChunks(samples: input, maxChunkSeconds: seconds)
+        },
+        transcribeChunk: ([Float]) async throws -> String
+    ) async throws -> String {
+        guard !samples.isEmpty else { return "" }
+        let vadThreshold = Int(maxChunkSeconds * AudioRecorder.sampleRate)
+        let needsSplit = (useVADChunking && samples.count > vadThreshold)
+            || (hardMaxChunkSamples.map { samples.count > $0 } ?? false)
+
+        guard needsSplit else {
+            return try await transcribeChunk(samples)
+        }
+
+        let rawChunks: [[Float]]
+        if useVADChunking && samples.count > vadThreshold {
+            rawChunks = await splitWithVAD(samples, maxChunkSeconds)
+        } else {
+            rawChunks = [samples]
+        }
+
+        // Enforce `hardMaxChunkSamples` on every chunk (guards against VAD fallback returning unsplit long audio).
+        let boundedChunks: [[Float]]
+        if let limit = hardMaxChunkSamples, limit > 0 {
+            boundedChunks = rawChunks.flatMap { chunk -> [[Float]] in
+                if chunk.count > limit {
+                    return SpeechDetector.fixedChunks(samples: chunk, maxChunkSamples: limit)
+                }
+                return [chunk]
+            }
+        } else {
+            boundedChunks = rawChunks
+        }
+
+        var parts: [String] = []
+        for chunk in boundedChunks where !chunk.isEmpty {
+            try Task.checkCancellation()
+            let part = try await transcribeChunk(chunk)
+            let cleaned = SpeechRecognition.clean(part, provider: .local)
+            if !cleaned.isEmpty {
+                parts.append(cleaned)
+            }
+        }
+        return parts.joined(separator: " ")
     }
 
     static func transcribeSingleModel(
@@ -63,8 +122,9 @@ enum LocalTranscriptionPipeline {
         cleanupMode: TextCleanupMode,
         useWhisperBeamSearch: Bool,
         useVADChunking: Bool = true,
-        store: ModelStore = .shared
+        store: ModelStore? = nil
     ) async throws -> String {
+        let store = store ?? .shared
         guard let model = store.model(for: modelID), let engine = model.engine else {
             throw TranscriptionError.modelMissing(modelID)
         }
@@ -80,30 +140,20 @@ enum LocalTranscriptionPipeline {
             let prompt = CustomWordsParser.whisperInitialPrompt(from: customWords, language: language)
             // Long recordings (>25s) can drop phrases across Whisper's 30s window boundaries;
             // split cleanly on Silero VAD pauses when enabled.
-            if useVADChunking && samples.count > 25 * 16000 {
-                let chunks = await SpeechDetector.shared.speechChunks(samples: samples, maxChunkSeconds: 25.0)
-                var parts: [String] = []
-                for chunk in chunks {
-                    try Task.checkCancellation()
-                    let part = try await WhisperEngine.shared.transcribe(
-                        samples: chunk,
-                        modelPath: modelPath,
-                        language: language,
-                        initialPrompt: prompt,
-                        useBeamSearch: useWhisperBeamSearch
-                    )
-                    let cleaned = SpeechRecognition.clean(part, provider: .local)
-                    if !cleaned.isEmpty { parts.append(cleaned) }
-                }
-                return parts.joined(separator: " ")
-            }
-            return try await WhisperEngine.shared.transcribe(
+            return try await transcribeInChunks(
                 samples: samples,
-                modelPath: modelPath,
-                language: language,
-                initialPrompt: prompt,
-                useBeamSearch: useWhisperBeamSearch
-            )
+                maxChunkSeconds: vadChunkSeconds,
+                useVADChunking: useVADChunking,
+                hardMaxChunkSamples: nil
+            ) { chunk in
+                try await WhisperEngine.shared.transcribe(
+                    samples: chunk,
+                    modelPath: modelPath,
+                    language: language,
+                    initialPrompt: prompt,
+                    useBeamSearch: useWhisperBeamSearch
+                )
+            }
 
         case .qwen3ASR:
             guard let modelDir = store.modelPath(for: modelID) else {
@@ -120,22 +170,33 @@ enum LocalTranscriptionPipeline {
             guard let paths = store.gemmaModelPaths(for: modelID) else {
                 throw TranscriptionError.modelMissing(model.displayName)
             }
-            return try await LlamaAudioEngine.shared.transcribe(
+            // Gemma 4 Audio encodes at 25 tokens/sec inside `-c 4096`: split long recordings
+            // on Silero VAD pauses and enforce a hard 28s chunk ceiling so 3–10 min dictations
+            // never overflow the context window or inflate Base64 payloads.
+            return try await transcribeInChunks(
                 samples: samples,
-                modelURL: paths.model,
-                mmprojURL: paths.mmproj,
-                language: language,
-                customWords: customWords,
-                cleanupMode: cleanupMode
-            )
+                maxChunkSeconds: vadChunkSeconds,
+                useVADChunking: useVADChunking,
+                hardMaxChunkSamples: gemmaHardMaxChunkSamples
+            ) { chunk in
+                try await LlamaAudioEngine.shared.transcribe(
+                    samples: chunk,
+                    modelURL: paths.model,
+                    mmprojURL: paths.mmproj,
+                    language: language,
+                    customWords: customWords,
+                    cleanupMode: cleanupMode
+                )
+            }
         }
     }
 
     static func run(
         samples: [Float],
         config: LocalPipelineConfig,
-        store: ModelStore = .shared
+        store: ModelStore? = nil
     ) async throws -> LocalPipelineResult {
+        let store = store ?? .shared
         try Task.checkCancellation()
         let preparedSamples: [Float]
         if config.trimSilence {
