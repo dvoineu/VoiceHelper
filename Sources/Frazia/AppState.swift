@@ -1,208 +1,5 @@
 import AppKit
 import Combine
-import ServiceManagement
-
-enum FeatureFlags {
-    static var appProfiles = false
-    static var dictionary = false
-    static var updates = true
-    static var supportReport = false
-}
-
-enum InterfaceLanguage: String, CaseIterable, Identifiable, Sendable {
-    case system = ""
-    case ru = "ru"
-    case en = "en"
-
-    var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .system: return String(localized: "System default")
-        case .ru: return "Русский"
-        case .en: return "English"
-        }
-    }
-
-    static func current(defaults: UserDefaults = .standard) -> Self {
-        if let stored = defaults.string(forKey: "interfaceLanguage"), let value = Self(rawValue: stored) {
-            return value
-        }
-        if let list = defaults.stringArray(forKey: "AppleLanguages"), list.count == 1,
-           let first = list.first, let value = Self(rawValue: first), value != .system {
-            return value
-        }
-        return .system
-    }
-
-    static func apply(_ language: Self, defaults: UserDefaults = .standard) {
-        switch language {
-        case .system:
-            defaults.removeObject(forKey: "interfaceLanguage")
-            defaults.removeObject(forKey: "AppleLanguages")
-        case .ru, .en:
-            defaults.set(language.rawValue, forKey: "interfaceLanguage")
-            defaults.set([language.rawValue], forKey: "AppleLanguages")
-        }
-        defaults.synchronize()
-    }
-}
-
-enum STTProvider: String, CaseIterable, Identifiable, Codable, Sendable {
-    case local
-    case openai
-    case deepgram
-
-    var id: String { rawValue }
-
-    var label: String {
-        switch self {
-        case .local: return String(localized: "Local Whisper")
-        case .openai: return String(localized: "OpenAI-compatible API")
-        case .deepgram: return String(localized: "Deepgram (streaming)")
-        }
-    }
-
-    var shortLabel: String {
-        switch self {
-        case .local: return String(localized: "Local Whisper")
-        case .openai: return String(localized: "OpenAI API")
-        case .deepgram: return "Deepgram"
-        }
-    }
-
-    static var cardOrder: [STTProvider] { [.local, .openai, .deepgram] }
-
-    var cardTitle: String {
-        switch self {
-        case .local: return String(localized: "On this Mac")
-        case .deepgram: return "Deepgram"
-        case .openai: return String(localized: "OpenAI-compatible API")
-        }
-    }
-
-    var cardSubtitle: String {
-        switch self {
-        case .local: return String(localized: "Offline models")
-        case .deepgram: return String(localized: "Streaming")
-        case .openai: return String(localized: "Cloud API")
-        }
-    }
-
-    var cardDetail: String {
-        switch self {
-        case .local: return String(localized: "Works without internet. Audio never leaves this Mac.")
-        case .deepgram: return String(localized: "Recognizes while you speak. Requires an API key.")
-        case .openai: return String(localized: "Transcribes after you stop. Requires an API key.")
-        }
-    }
-}
-
-enum KeyCheck: Equatable, Sendable {
-    case idle
-    case checking
-    case ok(model: String, at: Date)
-    case rejected(code: Int)
-    case offline(host: String)
-}
-
-enum ProviderProbe {
-    static func check(
-        provider: STTProvider,
-        key: String,
-        baseURL: String = "https://api.openai.com/v1",
-        model: String,
-        session: URLSession = .shared,
-        now: Date = Date()
-    ) async -> KeyCheck {
-        let trimmedKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedKey.isEmpty, provider != .local else { return .idle }
-
-        let endpointURL: URL?
-        let authValue: String
-        let fallbackHost: String
-        switch provider {
-        case .local:
-            return .idle
-        case .deepgram:
-            endpointURL = URL(string: "https://api.deepgram.com/v1/projects")
-            authValue = "Token \(trimmedKey)"
-            fallbackHost = "api.deepgram.com"
-        case .openai:
-            let base = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
-                .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-            endpointURL = URL(string: "\(base)/models")
-            authValue = "Bearer \(trimmedKey)"
-            fallbackHost = URL(string: base)?.host ?? base
-        }
-
-        guard let url = endpointURL, provider == .deepgram || isProbeableBaseURL(baseURL),
-              let host = url.host, !host.isEmpty else {
-            return .offline(host: fallbackHost)
-        }
-
-        var request = URLRequest(url: url, timeoutInterval: 5)
-        request.httpMethod = "GET"
-        request.setValue(authValue, forHTTPHeaderField: "Authorization")
-
-        do {
-            let (_, response) = try await session.data(for: request)
-            guard let http = response as? HTTPURLResponse else {
-                return .offline(host: host)
-            }
-            if (200..<300).contains(http.statusCode) {
-                let trimmedModel = model.trimmingCharacters(in: .whitespacesAndNewlines)
-                return .ok(model: trimmedModel.isEmpty ? provider.shortLabel : trimmedModel, at: now)
-            }
-            return .rejected(code: http.statusCode)
-        } catch {
-            return .offline(host: host)
-        }
-    }
-
-    /// The key goes only to a complete https address; plain http is allowed
-    /// for a server on this Mac.
-    static func isProbeableBaseURL(_ baseURL: String) -> Bool {
-        let trimmed = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let components = URLComponents(string: trimmed),
-              let scheme = components.scheme?.lowercased(),
-              let host = components.host?.lowercased(), !host.isEmpty else { return false }
-        let isLoopback = host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "[::1]"
-        switch scheme {
-        case "https":
-            return isLoopback || (host.contains(".") && !host.hasSuffix(".") && !host.hasPrefix("."))
-        case "http":
-            return isLoopback
-        default:
-            return false
-        }
-    }
-}
-
-struct LanguageChoice: Identifiable, Hashable {
-    let code: String
-    let name: String
-    var id: String { code }
-
-    static var all: [LanguageChoice] {
-        [
-            .init(code: "auto", name: String(localized: "Auto-detect")),
-            .init(code: "ru", name: String(localized: "Russian")),
-            .init(code: "en", name: String(localized: "English")),
-            .init(code: "uk", name: String(localized: "Ukrainian")),
-            .init(code: "de", name: String(localized: "German")),
-            .init(code: "fr", name: String(localized: "French")),
-            .init(code: "es", name: String(localized: "Spanish")),
-            .init(code: "it", name: String(localized: "Italian")),
-            .init(code: "pt", name: String(localized: "Portuguese")),
-            .init(code: "pl", name: String(localized: "Polish")),
-            .init(code: "tr", name: String(localized: "Turkish")),
-            .init(code: "zh", name: String(localized: "Chinese")),
-            .init(code: "ja", name: String(localized: "Japanese")),
-            .init(code: "ko", name: String(localized: "Korean")),
-            .init(code: "ar", name: String(localized: "Arabic")),
-        ]
-    }
-}
 
 @MainActor
 final class AppState: ObservableObject {
@@ -215,27 +12,9 @@ final class AppState: ObservableObject {
     @Published private(set) var microphoneTestLevel: Float = 0
     @Published private(set) var microphoneTestMessage = ""
     @Published private(set) var microphoneVerdict: MicLevelVerdict = .quiet
-    private var microphoneTracker = MicLevelTracker()
-    private var microphoneTestID: UUID?
-    private var microphoneTestWork: Task<Void, Never>?
-    enum SettingsTab: String, CaseIterable, Hashable, Identifiable, Sendable {
-        case general, microphone, recognition, insertion, apps, dictionary, history, shortcuts
-        var id: String { rawValue }
-
-        static func migrated(stored: String?) -> Self {
-            guard let stored, let tab = Self(rawValue: stored), visible.contains(tab) else { return .general }
-            return tab
-        }
-    }
+    private var microphoneMonitor: MicrophoneMonitorController!
     @Published var settingsTab: SettingsTab = .general {
         didSet { persist(settingsTab.rawValue, "settingsTab") }
-    }
-
-    enum Phase: Equatable {
-        case idle
-        case recording
-        case transcribing
-        case inserting
     }
 
     // MARK: Published state
@@ -252,135 +31,6 @@ final class AppState: ObservableObject {
     var level: Float = 0
     let levels = LevelHistory()
     @Published var interimText: String = ""
-    /// Result shown under the overlay after a dictation ends. One value replaces the
-    /// old message-plus-flag pair, so a success can never carry an error style.
-    /// A refused insertion with the recognized text kept for Paste Here / Copy.
-    struct NeedsAction: Equatable {
-        var reason: InsertionReason
-        var text: String
-        var partial = false
-
-        var title: String { partial ? String(localized: "Partly inserted") : String(localized: "Not inserted") }
-        /// The one-line reason under the title.
-        var detail: String { reason.shortMessage }
-        var warning: String? {
-            partial ? String(localized: "Some text may already be in the field. Check it before pasting to avoid duplicates.") : nil
-        }
-        var opensAccessibilitySettings: Bool { reason == .permissionDenied && !partial }
-
-        init(reason: InsertionReason, text: String, partial: Bool = false) {
-            self.reason = reason; self.text = text; self.partial = partial
-        }
-        init?(_ outcome: InsertionOutcome, text: String) {
-            guard outcome.isFailure, let reason = outcome.reason else { return nil }
-            self.init(reason: reason, text: text, partial: outcome.typingProgress != nil)
-        }
-    }
-
-    struct Problem: Equatable, Sendable {
-        enum Kind: Equatable, Sendable {
-            case noSpeech(microphone: String, quiet: Bool)
-            case microphoneDenied
-            case modelDownloading(progress: Double, model: String)
-            case modelMissing(model: String)
-        }
-
-        var kind: Kind
-
-        /// Setup problems wait for the user (amber); a download in progress is
-        /// informational (accent). Red stays for real failures.
-        var tone: Tone {
-            switch kind {
-            case .noSpeech, .microphoneDenied, .modelMissing: return .attention
-            case .modelDownloading: return .accent
-            }
-        }
-
-        var symbol: String {
-            switch kind {
-            case .noSpeech: return "mic.fill"
-            case .microphoneDenied: return "mic.slash.fill"
-            case .modelDownloading: return "arrow.down.circle.fill"
-            case .modelMissing: return "exclamationmark.triangle.fill"
-            }
-        }
-
-        var isModelDownloading: Bool {
-            if case .modelDownloading = kind { return true }
-            return false
-        }
-
-        var title: String {
-            switch kind {
-            case .noSpeech(_, let quiet):
-                return quiet ? String(localized: "Sound is too quiet") : String(localized: "No speech detected")
-            case .microphoneDenied:
-                return String(localized: "Microphone access is not allowed")
-            case .modelDownloading(_, let model):
-                return String(localized: "Downloading model \(model)")
-            case .modelMissing(let model):
-                return String(localized: "Model \(model) is not downloaded")
-            }
-        }
-
-        var detail: String {
-            switch kind {
-            case .noSpeech(let microphone, _):
-                return String(localized: "Input: \(microphone)")
-            case .microphoneDenied:
-                return String(localized: "Allow access so Frazia can hear you.")
-            case .modelDownloading:
-                return String(localized: "Your recording is saved and will be recognized when the download finishes.")
-            case .modelMissing:
-                return String(localized: "Download the model or switch to a cloud engine.")
-            }
-        }
-    }
-
-    enum HUDResult: Equatable {
-        case none
-        case inserted(words: Int, submitted: Bool = false)
-        case copied(noField: Bool)
-        case notice(String)
-        case failure(String)
-        case needsAction(NeedsAction)
-        case problem(Problem)
-
-        static var copied: Self { .copied(noField: false) }
-
-        var isFailure: Bool {
-            switch self {
-            case .failure, .problem: return true
-            default: return false
-            }
-        }
-        var needsAction: NeedsAction? { if case .needsAction(let value) = self { return value }; return nil }
-        var problem: Problem? { if case .problem(let value) = self { return value }; return nil }
-        /// Results that wait for the user keep Esc registered so it can close them.
-        var dismissibleByEscape: Bool { isFailure || needsAction != nil || problem != nil }
-        var message: String {
-            switch self {
-            case .none: return ""
-            case .inserted(let words, let submitted):
-                return submitted ? String(localized: "Inserted and sent") : String(localized: "Inserted · \(words) words")
-            case .copied(let noField):
-                return noField ? String(localized: "Copied · ⌘V to paste") : String(localized: "Copied")
-            case .notice(let message), .failure(let message): return message
-            case .needsAction(let action): return action.title
-            case .problem(let problem): return problem.title
-            }
-        }
-        /// How long the result stays; nil keeps it until it is dismissed.
-        var displayDuration: TimeInterval? {
-            switch self {
-            case .none, .needsAction, .problem: return nil
-            case .inserted: return 0.9
-            case .copied(let noField): return noField ? 2.0 : 0.9
-            case .notice: return 2.5
-            case .failure: return 6
-            }
-        }
-    }
     @Published var hudResult: HUDResult = .none { didSet { syncCancelHotkey() } }
     var onboardingTrial: OnboardingTrial?
     var hudMessage: String { hudResult.message }
@@ -392,7 +42,7 @@ final class AppState: ObservableObject {
     @Published var provider: STTProvider = .local {
         didSet {
             persist(provider.rawValue, "provider")
-            keyCheckWork?.cancel()
+            keyCheckController.cancel()
             keyCheck = .idle
         }
     }
@@ -457,6 +107,10 @@ final class AppState: ObservableObject {
     }
     /// ⌥⇧V was taken by another Frazia shortcut when the feature arrived.
     @Published private(set) var pasteLastHotkeyNeedsChoice = false
+    func applyMigratedPasteLastHotkey(_ hotkey: Hotkey?) {
+        pasteLastHotkey = hotkey
+        pasteLastHotkeyNeedsChoice = hotkey == nil
+    }
     /// Name and bundle ID of the app that was frontmost when dictation started.
     private var targetApp: TargetApp?
 
@@ -467,56 +121,6 @@ final class AppState: ObservableObject {
     @Published var customWords: String = "" { didSet { persist(customWords, "customWords") } }
     @Published var crossCheckEnabled: Bool = false { didSet { persist(crossCheckEnabled, "crossCheckEnabled") } }
     @Published var secondaryLocalModelID: String = "" { didSet { persist(secondaryLocalModelID, "secondaryLocalModelID") } }
-
-    /// Model IDs currently required by the active local configuration.
-    var activeLocalModelIDs: Set<String> {
-        var ids: Set<String> = []
-        if !localModelID.isEmpty { ids.insert(localModelID) }
-        if textCleanupMode != .off {
-            if !cleanupModelID.isEmpty { ids.insert(cleanupModelID) }
-            if crossCheckEnabled, !secondaryLocalModelID.isEmpty {
-                ids.insert(secondaryLocalModelID)
-            }
-        }
-        return ids
-    }
-
-    func activeLocalPreset(
-        hardware: MacHardware = .current,
-        isDownloaded: ((String) -> Bool)? = nil
-    ) -> LocalRecognitionPreset? {
-        let check: (String) -> Bool = isDownloaded ?? { ModelStore.shared.isDownloaded($0) }
-        return LocalRecognitionPreset.matching(
-            provider: provider,
-            localModelID: localModelID,
-            secondaryLocalModelID: secondaryLocalModelID,
-            cleanupModelID: cleanupModelID,
-            cleanupMode: textCleanupMode,
-            crossCheckEnabled: crossCheckEnabled,
-            vadTrimSilenceEnabled: vadTrimSilenceEnabled,
-            hardware: hardware,
-            isDownloaded: check
-        )
-    }
-
-    func applyLocalPreset(
-        _ preset: LocalRecognitionPreset,
-        hardware: MacHardware = .current,
-        isDownloaded: ((String) -> Bool)? = nil
-    ) {
-        let check: (String) -> Bool = isDownloaded ?? { ModelStore.shared.isDownloaded($0) }
-        let spec = preset.resolve(hardware: hardware, isDownloaded: check)
-        guard spec.isSupported else { return }
-        provider = .local
-        localModelID = spec.primaryModelID
-        if !spec.cleanupModelID.isEmpty {
-            cleanupModelID = spec.cleanupModelID
-        }
-        textCleanupMode = spec.cleanupMode
-        crossCheckEnabled = spec.crossCheckEnabled
-        secondaryLocalModelID = spec.secondaryModelID
-        vadTrimSilenceEnabled = spec.vadTrimSilenceEnabled
-    }
 
     @Published var openAIBaseURL: String = "https://api.openai.com/v1" {
         didSet {
@@ -540,19 +144,19 @@ final class AppState: ObservableObject {
         }
     }
     @Published var keyCheck: KeyCheck = .idle
-    private var keyCheckWork: Task<Void, Never>?
+    private let keyCheckController = KeyCheckController()
 
     // MARK: Internals
 
     private let recorder: any AudioRecording
     private let requestMicrophone: () async -> Bool
     private let systemIntegration: Bool
+    typealias TranscriptionConfig = DictationTranscriptionConfig
     typealias Recognition = @MainActor (AudioRecorder.Recording, TranscriptionConfig) async throws -> String
     private let recognize: Recognition?
     private let processText: @MainActor (String) async throws -> String
     private let modelStore: ModelStore
-    private let localPipelineDependencies: LocalTranscriptionPipeline.Dependencies
-    private let assessSpeech: @MainActor ([Float]) async throws -> SpeechAssessment
+    private let transcriptionCoordinator: DictationTranscriptionCoordinator
     typealias Insertion = @MainActor (String, TextInjector.Method, Bool, InsertionDestination, Bool) async throws -> InsertionOutcome
     private let insertText: Insertion?
     private let insertionClient: InsertionClient?
@@ -642,9 +246,18 @@ final class AppState: ObservableObject {
         self.audioDevices = audioDevices ?? (systemIntegration ? AudioDeviceManager() : AudioDeviceManager(monitor: false, persistSelection: false, inventory: { .init() }))
         self.recognize = recognize
         self.processText = processText
-        self.modelStore = modelStore ?? .shared
-        self.localPipelineDependencies = localPipelineDependencies ?? .live
-        self.assessSpeech = assessSpeech ?? { try await SpeechDetector.shared.assess($0) }
+        let resolvedModelStore = modelStore ?? .shared
+        let resolvedPipelineDeps = localPipelineDependencies ?? .live
+        let resolvedAssessSpeech: @MainActor ([Float]) async throws -> SpeechAssessment = assessSpeech ?? {
+            try await SpeechDetector.shared.assess($0)
+        }
+        self.modelStore = resolvedModelStore
+        self.transcriptionCoordinator = DictationTranscriptionCoordinator(
+            modelStore: resolvedModelStore,
+            localPipelineDependencies: resolvedPipelineDeps,
+            assessSpeech: resolvedAssessSpeech,
+            makeDeepgramStream: makeStream
+        )
         self.insertText = insertText
         self.insertionClient = insertionClient
         self.captureInsertionTarget = captureInsertionTarget ?? (systemIntegration ? { await TextInjector.captureTarget() } : { .manual(.unknownTarget) })
@@ -655,6 +268,19 @@ final class AppState: ObservableObject {
         else { overlayMode = .hidden; hotkeyMode = .toggleOnly }
 
         suppressPersist = false
+        self.microphoneMonitor = MicrophoneMonitorController(
+            recorder: self.recorder,
+            audioDevices: self.audioDevices,
+            requestMicrophone: self.requestMicrophone,
+            onInterruption: { [weak self] reason in self?.audioInterrupted(reason) },
+            onStateChange: { [weak self] next in
+                guard let self else { return }
+                if self.isTestingMicrophone != next.isTesting { self.isTestingMicrophone = next.isTesting }
+                if self.microphoneTestLevel != next.level { self.microphoneTestLevel = next.level }
+                if self.microphoneTestMessage != next.message { self.microphoneTestMessage = next.message }
+                if self.microphoneVerdict != next.verdict { self.microphoneVerdict = next.verdict }
+            }
+        )
         self.audioDevices.onInterruption = { [weak self] reason in self?.audioInterrupted(reason) }
         self.audioDevices.acceptsInitialConfiguration = { [weak self] in self?.recorder.canAcceptInitialConfiguration == true }
 
@@ -709,132 +335,56 @@ final class AppState: ObservableObject {
 
     // MARK: - Key Probe & Microphone
 
-    func scheduleKeyCheck() {
-        keyCheckWork?.cancel()
-        keyCheck = .idle
-        let activeProvider = provider
-        let key = activeProvider == .deepgram ? deepgramKey : openAIKey
-        if key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || activeProvider == .local {
-            keyCheck = .idle
-            return
-        }
-        // Never send the key to a half-typed server address.
-        if activeProvider == .openai, !ProviderProbe.isProbeableBaseURL(openAIBaseURL) {
-            keyCheck = .idle
-            return
-        }
-        keyCheckWork = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(800))
-            guard !Task.isCancelled else { return }
-            await self?.checkKey()
-        }
+    private var currentKeyCheckTarget: KeyCheckController.Target {
+        KeyCheckController.Target(
+            provider: provider,
+            key: provider == .deepgram ? deepgramKey : openAIKey,
+            baseURL: openAIBaseURL,
+            model: provider == .deepgram ? deepgramModel : openAIModel
+        )
     }
 
-    /// The Check button calls this directly; it must not cancel `keyCheckWork`,
-    /// because the debounced check runs inside that very task.
-    func checkKey(session: URLSession = .shared) async {
-        let activeProvider = provider
-        guard activeProvider != .local else {
-            keyCheck = .idle
-            return
-        }
-        let key = activeProvider == .deepgram ? deepgramKey : openAIKey
-        let model = activeProvider == .deepgram ? deepgramModel : openAIModel
-        let baseURL = openAIBaseURL
-        guard !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            keyCheck = .idle
-            return
-        }
-        keyCheck = .checking
-        let result = await ProviderProbe.check(
-            provider: activeProvider,
-            key: key,
-            baseURL: baseURL,
-            model: model,
-            session: session
+    func scheduleKeyCheck() {
+        keyCheckController.schedule(
+            target: currentKeyCheckTarget,
+            currentTarget: { [weak self] in
+                self?.currentKeyCheckTarget ?? KeyCheckController.Target(provider: .local, key: "", baseURL: "", model: "")
+            },
+            onState: { [weak self] state in
+                self?.keyCheck = state
+            }
         )
-        let currentKey = provider == .deepgram ? deepgramKey : openAIKey
-        if !Task.isCancelled, provider == activeProvider, currentKey == key, openAIBaseURL == baseURL {
-            keyCheck = result
-        }
+    }
+
+    func checkKey(session: URLSession = .shared) async {
+        await keyCheckController.check(
+            target: currentKeyCheckTarget,
+            currentTarget: { [weak self] in
+                self?.currentKeyCheckTarget ?? KeyCheckController.Target(provider: .local, key: "", baseURL: "", model: "")
+            },
+            session: session,
+            onState: { [weak self] state in
+                self?.keyCheck = state
+            }
+        )
     }
 
     func startMicrophoneMonitor() {
-        startMicrophoneCapture(duration: nil)
+        microphoneMonitor.startMonitor { [weak self] in
+            guard let self else { return false }
+            return self.phase == .idle && !self.isShuttingDown
+        }
     }
 
     func startMicrophoneTest() {
-        startMicrophoneCapture(duration: 5)
-    }
-
-    private func startMicrophoneCapture(duration: TimeInterval?) {
-        guard phase == .idle, !isTestingMicrophone, !isShuttingDown else { return }
-        let id = UUID()
-        let now = Date()
-        microphoneTestID = id; isTestingMicrophone = true; microphoneTestLevel = 0
-        microphoneTracker = MicLevelTracker(startedAt: now)
-        microphoneVerdict = .quiet
-        microphoneTestMessage = duration == nil ? "" : String(localized: "Speak to check the input level. Audio is discarded after five seconds.")
-        microphoneTestWork = Task { [weak self] in
-            guard let self else { return }
-            do {
-                let granted = await requestMicrophone()
-                try Task.checkCancellation()
-                guard microphoneTestID == id else { return }
-                guard granted else { throw AudioRecorder.RecorderError.startFailed(String(localized: "Microphone access is denied. Enable it in System Settings → Privacy → Microphone.")) }
-                let selectedDevice = try await audioDevices.beginUseAsync()
-                try Task.checkCancellation()
-                guard microphoneTestID == id else { return }
-                recorder.inputDeviceID = selectedDevice.id
-                recorder.onChunk = nil
-                recorder.onLevel = { [weak self] value in
-                    Task { @MainActor [weak self] in
-                        guard let self, self.microphoneTestID == id else { return }
-                        let timestamp = Date()
-                        self.microphoneTestLevel = value
-                        self.microphoneTracker.push(value, at: timestamp)
-                        let next = self.microphoneTracker.verdict(at: timestamp)
-                        if next != self.microphoneVerdict { self.microphoneVerdict = next }
-                    }
-                }
-                recorder.onInterruption = { [weak self] reason in
-                    Task { @MainActor [weak self] in
-                        guard self?.microphoneTestID == id else { return }
-                        self?.audioInterrupted(reason)
-                    }
-                }
-                try await recorder.startAsync()
-                try Task.checkCancellation()
-                guard microphoneTestID == id else { return }
-                if let duration {
-                    try await Task.sleep(nanoseconds: UInt64(duration * 1_000_000_000))
-                    guard microphoneTestID == id else { return }
-                    stopMicrophoneTest()
-                    microphoneTestMessage = String(localized: "Microphone test finished. Audio discarded.")
-                } else {
-                    while !Task.isCancelled, microphoneTestID == id {
-                        try await Task.sleep(nanoseconds: 250_000_000)
-                        guard microphoneTestID == id else { return }
-                        let next = microphoneTracker.verdict(at: Date())
-                        if next != microphoneVerdict { microphoneVerdict = next }
-                    }
-                }
-            } catch is CancellationError { }
-            catch {
-                guard microphoneTestID == id else { return }
-                stopMicrophoneTest(); microphoneTestMessage = error.localizedDescription
-            }
+        microphoneMonitor.startTest(duration: 5) { [weak self] in
+            guard let self else { return false }
+            return self.phase == .idle && !self.isShuttingDown
         }
     }
 
     func stopMicrophoneTest() {
-        guard isTestingMicrophone else { return }
-        microphoneTestID = nil; isTestingMicrophone = false
-        microphoneTestWork?.cancel(); microphoneTestWork = nil
-        recorder.cancel(); recorder.onLevel = nil; recorder.onChunk = nil; recorder.onInterruption = nil
-        audioDevices.endUse(); microphoneTestLevel = 0
-        microphoneVerdict = .quiet
-        microphoneTestMessage = String(localized: "Microphone test stopped. Audio discarded.")
+        microphoneMonitor.stop()
     }
 
     /// Menu and window buttons: a plain start/stop, independent of key gestures.
@@ -1234,32 +784,8 @@ final class AppState: ObservableObject {
         HotkeyManager.shared.setCancelEnabled(phase != .idle || hudResult.dismissibleByEscape)
     }
 
-    nonisolated static func announcement(phase: Phase, result: HUDResult) -> String {
-        if result != .none { return result.message }
-        switch phase {
-        case .recording: return String(localized: "Recording")
-        case .transcribing: return String(localized: "Recognizing")
-        case .inserting, .idle: return ""
-        }
-    }
-
-    struct TranscriptionConfig {
-        var provider: STTProvider
-        var modelID: String
-        let language: String
-        let openAI: OpenAITranscriber.Config
-        let deepgram: DeepgramStream.Config
-    }
-
     private func savedConfig(for config: TranscriptionConfig) -> SavedRecognitionConfig {
-        let model: String
-        let endpoint: String?
-        switch config.provider {
-        case .local: model = config.modelID; endpoint = nil
-        case .openai: model = config.openAI.model; endpoint = config.openAI.baseURL
-        case .deepgram: model = config.deepgram.model; endpoint = config.deepgram.baseURL
-        }
-        return .init(provider: config.provider, model: model, language: config.language, endpoint: endpoint)
+        config.savedConfig
     }
 
     private func checkSession(_ id: UUID) throws {
@@ -1557,7 +1083,12 @@ final class AppState: ObservableObject {
         var config = transcriptionConfig
         if let provider { config.provider = provider }
         if let modelID { config.modelID = modelID }
-        return try await recognizeSpeech(recording, config: config, localConfig: localPipelineConfig(for: config)).result.text
+        return try await transcriptionCoordinator.recognize(
+            recording,
+            config: config,
+            localConfig: localPipelineConfig(for: config),
+            activeDeepgram: deepgram
+        ).result.text
     }
 
     private func localPipelineConfig(for config: TranscriptionConfig) -> LocalPipelineConfig {
@@ -1572,7 +1103,7 @@ final class AppState: ObservableObject {
             secondaryModelID: (config.provider == .local && crossCheckEnabled) ? secondaryLocalModelID : nil,
             useWhisperBeamSearch: LocalTranscriptionPipeline.shouldUseBeamSearch(
                 for: config.modelID,
-                hardware: localPipelineDependencies.hardware
+                hardware: transcriptionCoordinator.localPipelineDependencies.hardware
             )
         )
     }
@@ -1582,56 +1113,14 @@ final class AppState: ObservableObject {
         config: TranscriptionConfig,
         localConfig: LocalPipelineConfig,
         manualRetry: Bool = false
-    ) async throws -> (result: SpeechRecognitionResult, preparedLocalAudio: PreparedLocalAudio?) {
-        var preparedLocalAudio: PreparedLocalAudio?
-        let result = try await SpeechRecognition.perform(
-            samples: recording.samples,
-            provider: config.provider,
-            manualRetry: manualRetry,
-            alreadyStreaming: config.provider == .deepgram && deepgram != nil,
-            assess: assessSpeech,
-            transcribe: {
-                let outcome = try await self.requestTranscription(
-                    recording,
-                    config: config,
-                    localConfig: localConfig
-                )
-                preparedLocalAudio = outcome.preparedLocalAudio
-                return outcome.text
-            }
+    ) async throws -> DictationTranscriptionCoordinator.RecognitionOutcome {
+        try await transcriptionCoordinator.recognize(
+            recording,
+            config: config,
+            localConfig: localConfig,
+            activeDeepgram: deepgram,
+            manualRetry: manualRetry
         )
-        return (result, preparedLocalAudio)
-    }
-
-    private func requestTranscription(
-        _ recording: AudioRecorder.Recording,
-        config: TranscriptionConfig,
-        localConfig: LocalPipelineConfig
-    ) async throws -> (text: String, preparedLocalAudio: PreparedLocalAudio?) {
-        switch config.provider {
-        case .local:
-            let prepared = try await LocalTranscriptionPipeline.prepareSamples(
-                recording.samples,
-                trimSilence: localConfig.trimSilence,
-                dependencies: localPipelineDependencies
-            )
-            let raw = try await LocalTranscriptionPipeline.transcribePrimary(
-                prepared: prepared,
-                config: localConfig,
-                store: modelStore,
-                dependencies: localPipelineDependencies
-            )
-            return (raw, prepared)
-
-        case .openai:
-            return (try await OpenAITranscriber.transcribe(recording, config: config.openAI), nil)
-
-        case .deepgram:
-            if let deepgram {
-                return (try await deepgram.finish(), nil)
-            }
-            return (try await transcribeWithDeepgramStream(recording, config: config.deepgram), nil)
-        }
     }
 
     private func refineRecognizedText(
@@ -1640,39 +1129,12 @@ final class AppState: ObservableObject {
         config: TranscriptionConfig,
         localConfig: LocalPipelineConfig
     ) async throws -> String {
-        let refinement = try await LocalTranscriptionPipeline.refine(
-            primaryText: primaryText,
-            prepared: preparedLocalAudio,
-            allowCrossCheck: config.provider == .local,
-            config: localConfig,
-            store: modelStore,
-            dependencies: localPipelineDependencies
+        try await transcriptionCoordinator.refine(
+            primaryText,
+            preparedLocalAudio: preparedLocalAudio,
+            config: config,
+            localConfig: localConfig
         )
-        return refinement.finalText
-    }
-
-    /// One-shot Deepgram transcription (file input, tests): opens a stream,
-    /// feeds the whole recording and closes it. Live dictation streams chunks
-    /// from the recorder instead and reuses `finish()`.
-    private func transcribeWithDeepgramStream(_ recording: AudioRecorder.Recording, config: DeepgramStream.Config) async throws -> String {
-        let stream = DeepgramStream(config: config)
-        defer { stream.abort() }
-        try stream.connect()
-
-        let samples = recording.samples
-        var index = 0
-        while index < samples.count {
-            let count = min(3200, samples.count - index)
-            var chunk = [Int16](repeating: 0, count: count)
-            for j in 0..<count {
-                let s = max(-1, min(1, samples[index + j]))
-                chunk[j] = Int16(s * 32767)
-            }
-            guard stream.send(chunk.withUnsafeBufferPointer { Data(buffer: $0) }) else { throw ResourceLimitError.streamBacklog }
-            index += count
-            try await Task.sleep(nanoseconds: 20_000_000)
-        }
-        return try await stream.finish()
     }
 
     // MARK: - Auto-stop
@@ -1696,31 +1158,10 @@ final class AppState: ObservableObject {
         }
     }
 
-    // MARK: - HUD helpers
-
-    /// Names the microphone at the start of a recording only when it is not
-    /// the obvious one: Auto skipped a virtual default, the input is virtual
-    /// or external, or it changed since the last dictation.
-    nonisolated static func microphoneNotice(input: AudioInputDevice, previous: AudioInputDevice?, substituted: Bool) -> String? {
-        if substituted { return String(localized: "Mic: \(input.name) (virtual default skipped)") }
-        let changed = previous.map { $0.uid != input.uid } ?? false
-        let external = input.transport != nil && !input.isBuiltIn
-        guard input.isVirtual || external || changed else { return nil }
-        return String(localized: "Mic: \(input.displayName)")
-    }
-
-    /// Added to "no speech" failures so a silent virtual input is easy to spot.
-    nonisolated static func inputHint(_ input: AudioInputDevice?) -> String? {
-        guard let input else { return nil }
-        guard input.isVirtual else { return String(localized: "Input: \(input.name).") }
-        return String(localized: "Input: \(input.name). This looks like a virtual device; choose a microphone in the menu bar → Microphone.")
-    }
+    // MARK: - HUD & Interruption Handling
 
     private func audioInterrupted(_ reason: AudioInterruption) {
-        if isTestingMicrophone {
-            stopMicrophoneTest()
-            microphoneTestMessage = reason.message
-        }
+        microphoneMonitor.handleInterruption(reason)
         guard isAudioCaptureActive, sessionID != nil else { return }
         fail(reason.message + " " + String(localized: "Available audio is in Dictations. Use Recognize Again to recover it."), code: reason.code, interrupted: true)
     }
@@ -1782,29 +1223,6 @@ final class AppState: ObservableObject {
         if systemIntegration {
             (NSApp.delegate as? AppDelegate)?.showSettingsWindow()
         }
-    }
-
-    func downloadMissingModelFromHUD(
-        _ modelID: String,
-        store: ModelStore? = nil,
-        hardware: MacHardware = .current
-    ) {
-        let models = store ?? ModelStore.shared
-        dismissHUD()
-        if let preset = activeLocalPreset(hardware: hardware, isDownloaded: { models.isDownloaded($0) }) {
-            let spec = preset.resolve(hardware: hardware, isDownloaded: { models.isDownloaded($0) })
-            if spec.isSupported, spec.missingModelIDs.contains(modelID) {
-                models.downloadPreset(preset, modelIDs: spec.missingModelIDs) { [weak self] in
-                    self?.applyLocalPreset(preset, hardware: hardware, isDownloaded: { models.isDownloaded($0) })
-                }
-                openSettings(tab: .recognition)
-                return
-            }
-        }
-        if let model = models.model(for: modelID) {
-            models.download(model)
-        }
-        openSettings(tab: .recognition)
     }
 
     private func fail(_ message: String, code: String = "recognition", interrupted: Bool = false, problem: Problem? = nil) {
@@ -1874,18 +1292,9 @@ final class AppState: ObservableObject {
         }
     }
 
-    nonisolated static func wordCount(_ text: String) -> Int { text.split(whereSeparator: { $0.isWhitespace }).count }
-
     /// "Local Whisper · small" for the overlay's slow-recognition hint.
     var activeEngineLabel: String {
-        let config = activeConfig ?? transcriptionConfig
-        let model: String
-        switch config.provider {
-        case .local: model = config.modelID
-        case .openai: model = config.openAI.model
-        case .deepgram: model = config.deepgram.model
-        }
-        return "\(config.provider.shortLabel) · \(model)"
+        (activeConfig ?? transcriptionConfig).engineLabel
     }
 
     /// Reads the caret/field rects once; the overlay never follows the pointer.
@@ -1900,97 +1309,20 @@ final class AppState: ObservableObject {
         HUDPanel.shared.setAnchor(anchor)
     }
 
-    var isHUDVisible: Bool {
-        phase != .idle || hudResult != .none
-    }
-
-    var languageName: String {
-        LanguageChoice.all.first { $0.code == languageCode }?.name ?? languageCode
-    }
-
     // MARK: - Persistence
 
     private func persist(_ value: Any, _ key: String) {
         guard !suppressPersist, systemIntegration else { return }
-        UserDefaults.standard.set(value, forKey: key)
+        AppSettingsPersistence.set(value, key: key)
     }
 
     private func persistHotkey(_ hotkey: Hotkey?, _ key: String) {
         guard !suppressPersist, systemIntegration else { return }
-        if let hotkey {
-            UserDefaults.standard.set(Int(hotkey.keyCode), forKey: key + ".code")
-            UserDefaults.standard.set(Int(hotkey.modifiers), forKey: key + ".mods")
-        } else {
-            UserDefaults.standard.removeObject(forKey: key + ".code")
-            UserDefaults.standard.removeObject(forKey: key + ".mods")
-        }
+        AppSettingsPersistence.setHotkey(hotkey, key: key)
     }
 
     private func load() {
-        let d = UserDefaults.standard
-        settingsTab = SettingsTab.migrated(stored: d.string(forKey: "settingsTab"))
-        if let raw = d.string(forKey: "provider"), let value = STTProvider(rawValue: raw) {
-            provider = value
-        }
-        if let value = d.string(forKey: "language") { languageCode = value }
-        if let raw = d.string(forKey: "insertMethod"), let value = TextInjector.Method(rawValue: raw) {
-            insertMethod = value
-        }
-        if d.object(forKey: "restoreClipboard") != nil { restoreClipboard = d.bool(forKey: "restoreClipboard") }
-        verifyInsertedText = d.bool(forKey: "verifyInsertedText")
-        insertionReliability = InsertionReliability.migrated(stored: d.string(forKey: "insertionReliability"), legacyVerify: verifyInsertedText)
-        playSounds = d.bool(forKey: "playSounds")
-        if d.object(forKey: "submitWithModifier") != nil { submitWithModifier = d.bool(forKey: "submitWithModifier") }
-        autoStopDelay = AutoStopDelay(rawValue: d.double(forKey: "autoStopAfterSilence")) ?? .off
-        if d.object(forKey: "voiceCommands") != nil { voiceCommandsEnabled = d.bool(forKey: "voiceCommands") }
-        overlayMode = OverlayMode.migrated(stored: d.string(forKey: "overlayMode"),
-                                           legacyShowOverlay: d.object(forKey: "showOverlay") == nil ? nil : d.bool(forKey: "showOverlay"))
-        if d.object(forKey: "launchAtLogin") != nil { launchAtLogin = d.bool(forKey: "launchAtLogin") }
-        if let value = d.string(forKey: "localModelID") { localModelID = value }
-        if d.object(forKey: "vadTrimSilenceEnabled") != nil { vadTrimSilenceEnabled = d.bool(forKey: "vadTrimSilenceEnabled") }
-        if let raw = d.string(forKey: "textCleanupMode"), let value = TextCleanupMode(rawValue: raw) {
-            textCleanupMode = value
-        }
-        if let value = d.string(forKey: "cleanupModelID") { cleanupModelID = value }
-        if let value = d.string(forKey: "customWords") { customWords = value }
-        if d.object(forKey: "crossCheckEnabled") != nil { crossCheckEnabled = d.bool(forKey: "crossCheckEnabled") }
-        if let value = d.string(forKey: "secondaryLocalModelID") { secondaryLocalModelID = value }
-        if let value = d.string(forKey: "openAIBaseURL") { openAIBaseURL = value }
-        if let value = d.string(forKey: "openAIModel") { openAIModel = value }
-        if let value = d.string(forKey: "deepgramModel") { deepgramModel = value }
-
-        if d.object(forKey: "toggleHotkey.code") != nil {
-            toggleHotkey = Hotkey(
-                keyCode: UInt32(d.integer(forKey: "toggleHotkey.code")),
-                modifiers: UInt32(d.integer(forKey: "toggleHotkey.mods"))
-            )
-        }
-        if d.object(forKey: "pttHotkey.code") != nil {
-            pushToTalkHotkey = Hotkey(
-                keyCode: UInt32(d.integer(forKey: "pttHotkey.code")),
-                modifiers: UInt32(d.integer(forKey: "pttHotkey.mods"))
-            )
-        }
-        hotkeyMode = HotkeyMode.migrated(stored: d.string(forKey: "hotkeyMode"), hasPushToTalk: pushToTalkHotkey != nil)
-        if d.bool(forKey: "pasteLastHotkey.configured") {
-            pasteLastHotkey = d.object(forKey: "pasteLastHotkey.code") == nil ? nil : Hotkey(
-                keyCode: UInt32(d.integer(forKey: "pasteLastHotkey.code")),
-                modifiers: UInt32(d.integer(forKey: "pasteLastHotkey.mods")))
-        } else {
-            pasteLastHotkey = Hotkey.migratedPasteLast(toggle: toggleHotkey, pushToTalk: pushToTalkHotkey)
-            pasteLastHotkeyNeedsChoice = pasteLastHotkey == nil
-        }
-
-        openAIKey = KeychainStore.get("openai_api_key")
-        deepgramKey = KeychainStore.get("deepgram_api_key")
-
-        // Test hooks: env vars override stored keys (used by --transcribe-test).
-        if let key = ProcessInfo.processInfo.environment["VH_OPENAI_KEY"], !key.isEmpty {
-            openAIKey = key
-        }
-        if let key = ProcessInfo.processInfo.environment["VH_DEEPGRAM_KEY"], !key.isEmpty {
-            deepgramKey = key
-        }
+        AppSettingsPersistence.load(into: self)
     }
 
     private func reregisterHotkeys() {
@@ -2005,22 +1337,12 @@ final class AppState: ObservableObject {
 
     private func applyLoginItem() {
         guard !suppressPersist, systemIntegration else { return }
-        // Only meaningful when running from a real .app bundle.
-        guard Bundle.main.bundleIdentifier != nil else { return }
-        do {
-            if launchAtLogin {
-                try SMAppService.mainApp.register()
-            } else {
-                try SMAppService.mainApp.unregister()
-            }
-        } catch {
-            // Not fatal (e.g. running via `swift run`).
-        }
+        AppSettingsPersistence.applyLoginItem(enabled: launchAtLogin)
     }
+
     private func saveKey(_ value: String, key: String) -> String? {
         guard !suppressPersist, systemIntegration else { return nil }
-        do { try KeychainStore.set(value, forKey: key); return nil }
-        catch { return error.localizedDescription }
+        return AppSettingsPersistence.saveKey(value, key: key)
     }
 
     func waitForStartup() async { await startWork?.value }
