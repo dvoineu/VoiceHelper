@@ -233,6 +233,11 @@ actor LlamaAudioEngine {
         activeProcesses.terminateAllImmediately()
     }
 
+    /// Computes a safe `max_tokens` budget for a single Gemma 4 audio chunk.
+    nonisolated static func recommendedMaxTokens(forSampleCount sampleCount: Int) -> Int {
+        max(256, min(2048, sampleCount / 120))
+    }
+
     /// Extracts the ephemeral TCP port from llama-server's `listening on http://127.0.0.1:<port>` log line.
     nonisolated static func parseListeningPort(from line: String) -> UInt16? {
         let cleaned = stripANSIEscapes(from: line)
@@ -309,7 +314,7 @@ actor LlamaAudioEngine {
         let payload: [String: Any] = [
             "model": modelURL.deletingPathExtension().lastPathComponent,
             "temperature": 0.0,
-            "max_tokens": max(256, min(2048, samples.count / 120)),
+            "max_tokens": Self.recommendedMaxTokens(forSampleCount: samples.count),
             "reasoning_effort": "none",
             "messages": [
                 [

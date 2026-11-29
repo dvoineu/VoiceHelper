@@ -460,6 +460,112 @@ final class LocalMultiModelTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testGemma4ChunkingRunsSinglePassForShortAudioAndSplitsLongAudioSafely() async throws {
+        // 1. Short audio (10s <= 25s): single call, no VAD chunking overhead.
+        let shortSamples = [Float](repeating: 0.1, count: 10 * 16000)
+        var vadCalls = 0
+        var receivedCounts: [Int] = []
+        let shortOut = try await LocalTranscriptionPipeline.transcribeInChunks(
+            samples: shortSamples,
+            maxChunkSeconds: LocalTranscriptionPipeline.vadChunkSeconds,
+            useVADChunking: true,
+            hardMaxChunkSamples: LocalTranscriptionPipeline.gemmaHardMaxChunkSamples,
+            splitWithVAD: { _, _ in
+                vadCalls += 1
+                return []
+            },
+            transcribeChunk: { chunk in
+                receivedCounts.append(chunk.count)
+                return "Короткая фраза."
+            }
+        )
+        XCTAssertEqual(shortOut, "Короткая фраза.")
+        XCTAssertEqual(vadCalls, 0)
+        XCTAssertEqual(receivedCounts, [shortSamples.count])
+
+        // 2. Long audio (200s = 3m20s): VAD splits into pause-aligned chunks, blank chunks are skipped.
+        let longSamples = [Float](repeating: 0.1, count: 200 * 16000)
+        var longCounts: [Int] = []
+        var callIndex = 0
+        let vadChunks = [
+            [Float](repeating: 0.1, count: 20 * 16000),
+            [Float](repeating: 0.1, count: 24 * 16000),
+            [Float](repeating: 0.1, count: 18 * 16000),
+        ]
+        let longOut = try await LocalTranscriptionPipeline.transcribeInChunks(
+            samples: longSamples,
+            maxChunkSeconds: LocalTranscriptionPipeline.vadChunkSeconds,
+            useVADChunking: true,
+            hardMaxChunkSamples: LocalTranscriptionPipeline.gemmaHardMaxChunkSamples,
+            splitWithVAD: { _, _ in vadChunks },
+            transcribeChunk: { chunk in
+                longCounts.append(chunk.count)
+                callIndex += 1
+                if callIndex == 2 { return "[BLANK_AUDIO]" }
+                return "Фрагмент \(callIndex)."
+            }
+        )
+        XCTAssertEqual(longOut, "Фрагмент 1. Фрагмент 3.")
+        XCTAssertEqual(longCounts, vadChunks.map(\.count))
+
+        // 3. Hard ceiling enforcement: even when VAD returns an unsplit 200s buffer or VAD chunking is off,
+        //    every chunk sent to Gemma 4 stays <= gemmaHardMaxChunkSamples (28s).
+        for useVAD in [false, true] {
+            var clampedCounts: [Int] = []
+            let joined = try await LocalTranscriptionPipeline.transcribeInChunks(
+                samples: longSamples,
+                maxChunkSeconds: LocalTranscriptionPipeline.vadChunkSeconds,
+                useVADChunking: useVAD,
+                hardMaxChunkSamples: LocalTranscriptionPipeline.gemmaHardMaxChunkSamples,
+                splitWithVAD: { input, _ in [input] },
+                transcribeChunk: { chunk in
+                    clampedCounts.append(chunk.count)
+                    return "ok"
+                }
+            )
+            XCTAssertEqual(clampedCounts.count, 8) // ceil(200 / 28) == 8
+            XCTAssertTrue(clampedCounts.allSatisfy { $0 <= LocalTranscriptionPipeline.gemmaHardMaxChunkSamples })
+            XCTAssertEqual(clampedCounts.reduce(0, +), longSamples.count)
+            XCTAssertEqual(joined.split(separator: " ").count, 8)
+        }
+
+        // 4. Token budget for max Gemma 4 chunk (28s = ~700 audio tokens) leaves >1000 tokens headroom inside -c 4096.
+        let maxChunkTokens = LlamaAudioEngine.recommendedMaxTokens(forSampleCount: LocalTranscriptionPipeline.gemmaHardMaxChunkSamples)
+        XCTAssertEqual(LlamaAudioEngine.recommendedMaxTokens(forSampleCount: 2 * 16000), 266)
+        XCTAssertEqual(maxChunkTokens, 2048)
+        XCTAssertLessThan(700 + 200 + maxChunkTokens, 4096)
+    }
+
+    @MainActor
+    func testGemma4ChunkingHonorsCancellationBetweenChunks() async {
+        let longSamples = [Float](repeating: 0.1, count: 90 * 16000)
+        var calls = 0
+        let task = Task { @MainActor in
+            try await LocalTranscriptionPipeline.transcribeInChunks(
+                samples: longSamples,
+                maxChunkSeconds: LocalTranscriptionPipeline.vadChunkSeconds,
+                useVADChunking: false,
+                hardMaxChunkSamples: LocalTranscriptionPipeline.gemmaHardMaxChunkSamples,
+                transcribeChunk: { _ in
+                    calls += 1
+                    try await Task.sleep(nanoseconds: 50_000_000)
+                    return "part \(calls)"
+                }
+            )
+        }
+        try? await Task.sleep(nanoseconds: 20_000_000)
+        task.cancel()
+        do {
+            _ = try await task.value
+            XCTFail("Expected CancellationError")
+        } catch is CancellationError {
+            XCTAssertLessThanOrEqual(calls, 1)
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+    }
+
     func testAudioEncodingWriteAndReadAudioFileRoundTrip() async throws {
         let tmp = FileManager.default.temporaryDirectory
             .appendingPathComponent("frazia-audio-\(UUID().uuidString).wav")
