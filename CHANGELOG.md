@@ -4,6 +4,15 @@
 
 ## English
 
+### Frazia 1.2.3 (15)
+
+- **Reliable long dictations with Gemma 4 Audio:** Multi-minute recordings are now automatically split on natural pauses (with a safe 28-second ceiling per chunk) strictly in memory, preventing context overflows or stalls without writing temporary audio files to disk.
+- **Lower peak memory on 8 GB Macs:** Local speech models are now automatically unloaded before on-device text cleanup runs during live dictation, and two-model cross-checking trims silence only once.
+- **Pinned and fully verified model downloads:** All offline speech and text-cleanup models now pull from immutable Hugging Face commits with integrity verification for both weights and tokenizer/config files, plus instant download cancellation.
+- **More resilient local engine lifecycle:** The bundled local audio server now binds an ephemeral loopback port without race conditions, drains logs safely, and exits cleanly with the app.
+
+[Download and full release notes](https://github.com/dvoineu/VoiceHelper-downloads/releases/tag/v1.2.3-build.15).
+
 ### Frazia 1.2.2 (14)
 
 - **Visible model downloads from the overlay:** Starting a missing-model download from the HUD now runs through the active recognition mode (or shows a dedicated progress bar with **Cancel** for standalone downloads), so other modes are never locked without visible progress.
@@ -88,6 +97,15 @@ First public Developer ID signed and Apple notarized DMG/ZIP for Apple Silicon, 
 [Previous release](https://github.com/dvoineu/VoiceHelper-downloads/releases/tag/v1.1-build.3).
 
 ## Русский
+
+### Frazia 1.2.3 (15)
+
+- **Надёжные длинные диктовки на Gemma 4 Audio:** многоминутные записи теперь автоматически делятся по естественным паузам (с безопасным лимитом 28 секунд на фрагмент) строго в памяти без временных файлов на диске.
+- **Меньше пиковое потребление памяти на Mac с 8 GB RAM:** локальные модели распознавания теперь автоматически выгружаются перед локальной правкой текста во время диктовки, а при сверке двумя моделями тишина обрезается только один раз.
+- **Зафиксированные и полностью проверяемые загрузки моделей:** все офлайн-модели распознавания и правки текста теперь скачиваются с неизменяемых ревизий Hugging Face с проверкой целостности весов, конфигурации и токенизатора, а отмена загрузки срабатывает мгновенно.
+- **Более стабильная работа встроенного локального сервера:** аудиосервер теперь автоматически выбирает свободный локальный порт без конфликтов, безопасно читает логи и гарантированно завершается вместе с приложением.
+
+[Скачать и прочитать полное описание](https://github.com/dvoineu/VoiceHelper-downloads/releases/tag/v1.2.3-build.15).
 
 ### Frazia 1.2.2 (14)
 
