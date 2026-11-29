@@ -1,3 +1,4 @@
+import CryptoKit
 import XCTest
 @testable import Frazia
 
@@ -924,6 +925,206 @@ final class LocalMultiModelTests: XCTestCase {
         XCTAssertTrue(html.contains("0.0%"))
     }
     #endif
+
+    @MainActor
+    func testAllCatalogModelsPinImmutableHuggingFaceRevisions() {
+        let store = ModelStore(directory: FileManager.default.temporaryDirectory)
+        XCTAssertFalse(store.allModels.isEmpty)
+
+        func extractResolveRevision(from url: URL) -> String? {
+            let parts = url.pathComponents
+            guard let resolveIndex = parts.firstIndex(of: "resolve"),
+                  resolveIndex + 1 < parts.count else { return nil }
+            return parts[resolveIndex + 1]
+        }
+
+        for model in store.allModels {
+            XCTAssertFalse(model.url.absoluteString.contains("/resolve/main/"), "Unpinned main URL on \(model.id)")
+            switch model.spec {
+            case .singleFile(let url, _, _, let sha256):
+                let rev = extractResolveRevision(from: url)
+                XCTAssertNotNil(rev, "Missing /resolve/<sha>/ on \(model.id)")
+                XCTAssertTrue(rev.map(HuggingFaceRepoClient.isCommitSHA) ?? false, "Non-SHA revision \(rev ?? "") on \(model.id)")
+                XCTAssertEqual(sha256.count, 64, "Missing SHA-256 on \(model.id)")
+
+            case .multiFile(_, let files):
+                XCTAssertFalse(files.isEmpty)
+                for file in files {
+                    XCTAssertFalse(file.url.absoluteString.contains("/resolve/main/"), "Unpinned main URL on \(model.id)/\(file.fileName)")
+                    let rev = extractResolveRevision(from: file.url)
+                    XCTAssertNotNil(rev, "Missing /resolve/<sha>/ on \(model.id)/\(file.fileName)")
+                    XCTAssertTrue(rev.map(HuggingFaceRepoClient.isCommitSHA) ?? false, "Non-SHA revision \(rev ?? "") on \(model.id)/\(file.fileName)")
+                    XCTAssertEqual(file.sha256.count, 64)
+                }
+
+            case .huggingFaceRepo(_, _, let revision, _):
+                XCTAssertTrue(HuggingFaceRepoClient.isCommitSHA(revision), "Non-SHA revision \(revision) on \(model.id)")
+                XCTAssertTrue(model.url.absoluteString.contains("/tree/\(revision)"), "Tree URL missing revision on \(model.id)")
+            }
+        }
+    }
+
+    func testHuggingFaceRepoClientUsesPinnedRevisionAndVerifiesLFSAndNonLFSFiles() async throws {
+        let revision = "89e96d92ba34aca20b3e29fb10cc284097d1219f"
+        let configBytes = Data("{\"model_type\":\"qwen3_asr\"}".utf8)
+        let weightsBytes = Data([0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08])
+        let expectedConfigGitBlob = Self.gitBlobSHA1(configBytes)
+        let expectedWeightsSHA256 = Self.sha256Hex(weightsBytes)
+
+        var requestedAPIURLs: [String] = []
+        let apiPayload = """
+        {
+          "siblings": [
+            { "rfilename": "README.md", "size": 12, "blobId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" },
+            { "rfilename": "config.json", "size": \(configBytes.count), "blobId": "\(expectedConfigGitBlob)" },
+            {
+              "rfilename": "model.safetensors",
+              "size": 134,
+              "blobId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "lfs": { "sha256": "\(expectedWeightsSHA256)", "size": \(weightsBytes.count) }
+            }
+          ]
+        }
+        """
+
+        StubHuggingFaceProtocol.handler = { request in
+            let urlString = request.url?.absoluteString ?? ""
+            requestedAPIURLs.append(urlString)
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (response, Data(apiPayload.utf8))
+        }
+        defer { StubHuggingFaceProtocol.handler = nil }
+
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [StubHuggingFaceProtocol.self]
+
+        let files = try await HuggingFaceRepoClient.listRequiredFiles(
+            repoID: "mlx-community/Qwen3-ASR-0.6B-8bit",
+            revision: revision,
+            configuration: config
+        )
+
+        XCTAssertEqual(
+            requestedAPIURLs,
+            ["https://huggingface.co/api/models/mlx-community/Qwen3-ASR-0.6B-8bit/revision/\(revision)?blobs=true"]
+        )
+        XCTAssertEqual(files.count, 2)
+        let cfg = try XCTUnwrap(files.first(where: { $0.relativePath == "config.json" }))
+        XCTAssertEqual(cfg.url.absoluteString, "https://huggingface.co/mlx-community/Qwen3-ASR-0.6B-8bit/resolve/\(revision)/config.json")
+        XCTAssertEqual(cfg.size, Int64(configBytes.count))
+        XCTAssertNil(cfg.sha256)
+        XCTAssertEqual(cfg.gitBlobSHA1, expectedConfigGitBlob)
+
+        let weights = try XCTUnwrap(files.first(where: { $0.relativePath == "model.safetensors" }))
+        XCTAssertEqual(weights.url.absoluteString, "https://huggingface.co/mlx-community/Qwen3-ASR-0.6B-8bit/resolve/\(revision)/model.safetensors")
+        XCTAssertEqual(weights.size, Int64(weightsBytes.count))
+        XCTAssertEqual(weights.sha256, expectedWeightsSHA256)
+        XCTAssertNil(weights.gitBlobSHA1, "LFS files must verify payload SHA-256, not pointer git blob SHA-1")
+    }
+
+    @MainActor
+    func testHuggingFaceRepoDownloadWritesRevisionMarkerRejectsTamperedNonLFSAndKeepsLegacyCompat() async throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("frazia-hf-pin-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [StubHuggingFaceProtocol.self]
+        let store = ModelStore(directory: tempDir, configuration: config)
+        let model = try XCTUnwrap(store.model(for: "qwen3-asr-0.6b-8bit"))
+        guard case .huggingFaceRepo(_, let repoID, let revision, _) = model.spec else {
+            return XCTFail("Expected huggingFaceRepo spec")
+        }
+
+        let validConfig = Data("{\"model_type\":\"qwen3_asr\",\"ok\":true}".utf8)
+        let tamperedConfig = Data("{\"model_type\":\"qwen3_asr\",\"ok\":evil}".utf8) // exact same byte length!
+        XCTAssertEqual(validConfig.count, tamperedConfig.count)
+        let weightsBytes = Data([0x10, 0x20, 0x30, 0x40, 0x50, 0x60])
+        let validConfigBlob = Self.gitBlobSHA1(validConfig)
+        let weightsSHA256 = Self.sha256Hex(weightsBytes)
+
+        let apiJSON = """
+        {
+          "siblings": [
+            { "rfilename": "config.json", "size": \(validConfig.count), "blobId": "\(validConfigBlob)" },
+            { "rfilename": "model.safetensors", "size": 120, "blobId": "cccccccccccccccccccccccccccccccccccccccc",
+              "lfs": { "sha256": "\(weightsSHA256)", "size": \(weightsBytes.count) } }
+          ]
+        }
+        """
+
+        // 1. Tampered non-LFS file (same byte size, wrong git blob SHA-1) must fail verification.
+        StubHuggingFaceProtocol.handler = { request in
+            let url = request.url!
+            let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            if url.absoluteString.contains("/api/models/") { return (response, Data(apiJSON.utf8)) }
+            if url.lastPathComponent == "config.json" { return (response, tamperedConfig) }
+            if url.lastPathComponent == "model.safetensors" { return (response, weightsBytes) }
+            return (HTTPURLResponse(url: url, statusCode: 404, httpVersion: nil, headerFields: nil)!, Data())
+        }
+        defer { StubHuggingFaceProtocol.handler = nil }
+
+        var tamperedResult: Bool?
+        let tamperedDone = expectation(description: "tampered download finishes")
+        store.onDownloadEnded = { id, completed in
+            guard id == model.id else { return }
+            tamperedResult = completed
+            tamperedDone.fulfill()
+        }
+        store.download(model)
+        await fulfillment(of: [tamperedDone], timeout: 5)
+        XCTAssertEqual(tamperedResult, false)
+        XCTAssertFalse(store.isDownloaded(model.id))
+        XCTAssertNotNil(store.rows.first(where: { $0.id == model.id })?.error)
+
+        // 2. Valid LFS + non-LFS download succeeds and writes `revision=<sha>\n` to `.frazia-complete`.
+        StubHuggingFaceProtocol.handler = { request in
+            let url = request.url!
+            let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            if url.absoluteString.contains("/api/models/") { return (response, Data(apiJSON.utf8)) }
+            if url.lastPathComponent == "config.json" { return (response, validConfig) }
+            if url.lastPathComponent == "model.safetensors" { return (response, weightsBytes) }
+            return (HTTPURLResponse(url: url, statusCode: 404, httpVersion: nil, headerFields: nil)!, Data())
+        }
+
+        var validResult: Bool?
+        let validDone = expectation(description: "valid download finishes")
+        store.onDownloadEnded = { id, completed in
+            guard id == model.id else { return }
+            validResult = completed
+            validDone.fulfill()
+        }
+        store.download(model)
+        await fulfillment(of: [validDone], timeout: 5)
+        XCTAssertEqual(validResult, true)
+        XCTAssertTrue(store.isDownloaded(model.id))
+        XCTAssertEqual(store.installedRevision(for: model.id), revision)
+        let markerPath = store.path(for: model).appendingPathComponent(ModelStore.completionMarkerName)
+        let markerText = try String(contentsOf: markerPath, encoding: .utf8)
+        XCTAssertEqual(markerText, "revision=\(revision)\n")
+        _ = repoID
+
+        // 3. Legacy `"ok\n"` marker stays recognized as downloaded while reporting nil installedRevision.
+        let legacyModel = try XCTUnwrap(store.model(for: "qwen3.5-4b-4bit"))
+        let legacyDir = store.path(for: legacyModel)
+        try FileManager.default.createDirectory(at: legacyDir, withIntermediateDirectories: true)
+        try Data("{}".utf8).write(to: legacyDir.appendingPathComponent("config.json"))
+        try Data("ok\n".utf8).write(to: legacyDir.appendingPathComponent(ModelStore.completionMarkerName))
+        XCTAssertTrue(store.isDownloaded(legacyModel.id))
+        XCTAssertNil(store.installedRevision(for: legacyModel.id))
+    }
+
+    private static func sha256Hex(_ data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static func gitBlobSHA1(_ data: Data) -> String {
+        var hasher = Insecure.SHA1()
+        hasher.update(data: Data("blob \(data.count)\0".utf8))
+        hasher.update(data: data)
+        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+    }
 }
 
 private final class PipelineFixtureRecorder: AudioRecording {
@@ -938,5 +1139,34 @@ private final class HangingDownloadProtocol: URLProtocol {
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {}
+    override func stopLoading() {}
+}
+
+private final class StubHuggingFaceProtocol: URLProtocol {
+    private static let lock = NSLock()
+    private static var _handler: ((URLRequest) throws -> (HTTPURLResponse, Data))?
+    static var handler: ((URLRequest) throws -> (HTTPURLResponse, Data))? {
+        get { lock.withLock { _handler } }
+        set { lock.withLock { _handler = newValue } }
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        guard let handler = Self.handler else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
+            return
+        }
+        do {
+            let (response, data) = try handler(request)
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: data)
+            client?.urlProtocolDidFinishLoading(self)
+        } catch {
+            client?.urlProtocol(self, didFailWithError: error)
+        }
+    }
+
     override func stopLoading() {}
 }

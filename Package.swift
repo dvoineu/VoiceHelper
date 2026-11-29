@@ -66,7 +66,6 @@ let package = Package(
             revision: "096fd9f732cfdbddda102e38eed2f544c0e426fd"
         ),
         .package(url: "https://github.com/huggingface/swift-transformers.git", .upToNextMajor(from: "1.1.6")),
-        .package(url: "https://github.com/huggingface/swift-huggingface.git", .upToNextMajor(from: "0.8.1")),
     ],
     targets: [
         .target(
@@ -89,7 +88,6 @@ let package = Package(
                 .product(name: "MLXAudioCore", package: "mlx-audio-swift"),
                 .product(name: "MLXAudioSTT", package: "mlx-audio-swift"),
                 .product(name: "Tokenizers", package: "swift-transformers"),
-                .product(name: "HuggingFace", package: "swift-huggingface"),
             ],
             path: "Sources/Frazia",
             resources: [
