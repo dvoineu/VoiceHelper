@@ -31,8 +31,8 @@ final class ModelStore: ObservableObject {
             switch spec {
             case .singleFile(let url, _, _, _): return url
             case .multiFile(_, let files): return files[0].url
-            case .huggingFaceRepo(_, let repoID, _):
-                return URL(string: "https://huggingface.co/\(repoID)")!
+            case .huggingFaceRepo(_, let repoID, let revision, _):
+                return URL(string: "https://huggingface.co/\(repoID)/tree/\(revision)")!
             }
         }
 
@@ -70,39 +70,53 @@ final class ModelStore: ObservableObject {
         var id: String { model.id }
     }
 
+    // Pinned Hugging Face commit revisions so upstream updates to `main` never break
+    // SHA-256 checks or introduce incompatible tokenizer/config changes for frozen runtimes.
+    private enum PinnedRevision {
+        static let whisperGGML = "5359861c739e955e79d9a303bcbc70fb988958b1"
+        static let gemma4E2BGGUF = "2a8538c2e2d4687953a86c422c7c623cfd022880"
+        static let gemma4E4BGGUF = "8903cb408c7df39cde2ed15fac397e6d7be92951"
+        static let qwen3ASR17B = "a8379a2e2f9e313c9292cdf1af4055ab56d50d55"
+        static let qwen3ASR06B = "89e96d92ba34aca20b3e29fb10cc284097d1219f"
+        static let qwen35_4B_4bit = "32f3e8ecf65426fc3306969496342d504bfa13f3"
+        static let qwen35_9B_4bit = "8b2b98c00a6b4d291155e4890773ca8f769aee53"
+        static let qwen35_9B_8bit = "16daa4818c54ce5f5436f929d52542eb65bbed9d"
+        static let gemma4E4BText4bit = "475b9088d29754a3379866cf5aeb6b41acd313c2"
+    }
+
     // Pinned Whisper GGML sizes/SHA-256 from Hugging Face ggerganov/whisper.cpp LFS metadata.
     let whisperCatalog: [LocalModel] = [
         .init(id: "tiny", displayName: "Tiny", sizeMB: 75, speed: 5, accuracy: 1, engine: .whisper, role: .speech,
               spec: .singleFile(
-                  url: URL(string: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin")!,
+                  url: URL(string: "https://huggingface.co/ggerganov/whisper.cpp/resolve/\(PinnedRevision.whisperGGML)/ggml-tiny.bin")!,
                   fileName: "ggml-tiny.bin",
                   expectedBytes: 77691713,
                   sha256: "be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21"
               )),
         .init(id: "base", displayName: "Base", sizeMB: 142, speed: 4, accuracy: 2, engine: .whisper, role: .speech,
               spec: .singleFile(
-                  url: URL(string: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin")!,
+                  url: URL(string: "https://huggingface.co/ggerganov/whisper.cpp/resolve/\(PinnedRevision.whisperGGML)/ggml-base.bin")!,
                   fileName: "ggml-base.bin",
                   expectedBytes: 147951465,
                   sha256: "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe"
               )),
         .init(id: "small", displayName: "Small", sizeMB: 466, speed: 3, accuracy: 3, engine: .whisper, role: .speech,
               spec: .singleFile(
-                  url: URL(string: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin")!,
+                  url: URL(string: "https://huggingface.co/ggerganov/whisper.cpp/resolve/\(PinnedRevision.whisperGGML)/ggml-small.bin")!,
                   fileName: "ggml-small.bin",
                   expectedBytes: 487601967,
                   sha256: "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b"
               )),
         .init(id: "medium", displayName: "Medium", sizeMB: 1500, speed: 2, accuracy: 4, engine: .whisper, role: .speech,
               spec: .singleFile(
-                  url: URL(string: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-medium.bin")!,
+                  url: URL(string: "https://huggingface.co/ggerganov/whisper.cpp/resolve/\(PinnedRevision.whisperGGML)/ggml-medium.bin")!,
                   fileName: "ggml-medium.bin",
                   expectedBytes: 1533763059,
                   sha256: "6c14d5adee5f86394037b4e4e8b59f1673b6cee10e3cf0b11bbdbee79c156208"
               )),
         .init(id: "large-v3-turbo", displayName: "Large v3 Turbo", sizeMB: 1620, speed: 2, accuracy: 5, engine: .whisper, role: .speech,
               spec: .singleFile(
-                  url: URL(string: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin")!,
+                  url: URL(string: "https://huggingface.co/ggerganov/whisper.cpp/resolve/\(PinnedRevision.whisperGGML)/ggml-large-v3-turbo.bin")!,
                   fileName: "ggml-large-v3-turbo.bin",
                   expectedBytes: 1624555275,
                   sha256: "1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69"
@@ -114,12 +128,14 @@ final class ModelStore: ObservableObject {
               spec: .huggingFaceRepo(
                   directoryName: "mlx-qwen3-asr-1.7b-8bit",
                   repoID: "mlx-community/Qwen3-ASR-1.7B-8bit",
+                  revision: PinnedRevision.qwen3ASR17B,
                   estimatedBytes: 2_300_000_000
               )),
         .init(id: "qwen3-asr-0.6b-8bit", displayName: "Qwen3-ASR 0.6B", sizeMB: 850, speed: 5, accuracy: 4, engine: .qwen3ASR, role: .speech,
               spec: .huggingFaceRepo(
                   directoryName: "mlx-qwen3-asr-0.6b-8bit",
                   repoID: "mlx-community/Qwen3-ASR-0.6B-8bit",
+                  revision: PinnedRevision.qwen3ASR06B,
                   estimatedBytes: 900_000_000
               )),
     ]
@@ -130,13 +146,13 @@ final class ModelStore: ObservableObject {
               spec: .multiFile(directoryName: "gemma-4-e2b-q4", files: [
                   PinnedModelFile(
                       fileName: "gemma-4-E2B-it-Q4_0.gguf",
-                      url: URL(string: "https://huggingface.co/ggml-org/gemma-4-E2B-it-GGUF/resolve/main/gemma-4-E2B-it-Q4_0.gguf")!,
+                      url: URL(string: "https://huggingface.co/ggml-org/gemma-4-E2B-it-GGUF/resolve/\(PinnedRevision.gemma4E2BGGUF)/gemma-4-E2B-it-Q4_0.gguf")!,
                       expectedBytes: 2_841_481_184,
                       sha256: "8e30dff3ac4c8434c49a7036fa15564bdbb6044e42bf04550bf1a096ad7e6a52"
                   ),
                   PinnedModelFile(
                       fileName: "mmproj-gemma-4-E2B-it-Q8_0.gguf",
-                      url: URL(string: "https://huggingface.co/ggml-org/gemma-4-E2B-it-GGUF/resolve/main/mmproj-gemma-4-E2B-it-Q8_0.gguf")!,
+                      url: URL(string: "https://huggingface.co/ggml-org/gemma-4-E2B-it-GGUF/resolve/\(PinnedRevision.gemma4E2BGGUF)/mmproj-gemma-4-E2B-it-Q8_0.gguf")!,
                       expectedBytes: 557_368_096,
                       sha256: "042cc2561806cd3b5cb5efb25cab76911e3100c43cc09d854904f921924b1429"
                   ),
@@ -145,13 +161,13 @@ final class ModelStore: ObservableObject {
               spec: .multiFile(directoryName: "gemma-4-e4b-q4", files: [
                   PinnedModelFile(
                       fileName: "gemma-4-E4B-it-Q4_0.gguf",
-                      url: URL(string: "https://huggingface.co/ggml-org/gemma-4-E4B-it-GGUF/resolve/main/gemma-4-E4B-it-Q4_0.gguf")!,
+                      url: URL(string: "https://huggingface.co/ggml-org/gemma-4-E4B-it-GGUF/resolve/\(PinnedRevision.gemma4E4BGGUF)/gemma-4-E4B-it-Q4_0.gguf")!,
                       expectedBytes: 4_590_807_392,
                       sha256: "a555b900214b477d8880e7832e0b8925e139b0159640036b09fe472b6f2097f2"
                   ),
                   PinnedModelFile(
                       fileName: "mmproj-gemma-4-E4B-it-Q8_0.gguf",
-                      url: URL(string: "https://huggingface.co/ggml-org/gemma-4-E4B-it-GGUF/resolve/main/mmproj-gemma-4-E4B-it-Q8_0.gguf")!,
+                      url: URL(string: "https://huggingface.co/ggml-org/gemma-4-E4B-it-GGUF/resolve/\(PinnedRevision.gemma4E4BGGUF)/mmproj-gemma-4-E4B-it-Q8_0.gguf")!,
                       expectedBytes: 559_874_848,
                       sha256: "9257f21a0f5358204b4a612cff83fad2e56412f4f607f0049331ce60c0cf9d34"
                   ),
@@ -160,13 +176,13 @@ final class ModelStore: ObservableObject {
               spec: .multiFile(directoryName: "gemma-4-e4b-q8", files: [
                   PinnedModelFile(
                       fileName: "gemma-4-E4B-it-Q8_0.gguf",
-                      url: URL(string: "https://huggingface.co/ggml-org/gemma-4-E4B-it-GGUF/resolve/main/gemma-4-E4B-it-Q8_0.gguf")!,
+                      url: URL(string: "https://huggingface.co/ggml-org/gemma-4-E4B-it-GGUF/resolve/\(PinnedRevision.gemma4E4BGGUF)/gemma-4-E4B-it-Q8_0.gguf")!,
                       expectedBytes: 8_031_237_344,
                       sha256: "49008e7cc7edadf154c8748904a89ee86eb6905d220aac568f6b7b92ca6aa0c6"
                   ),
                   PinnedModelFile(
                       fileName: "mmproj-gemma-4-E4B-it-Q8_0.gguf",
-                      url: URL(string: "https://huggingface.co/ggml-org/gemma-4-E4B-it-GGUF/resolve/main/mmproj-gemma-4-E4B-it-Q8_0.gguf")!,
+                      url: URL(string: "https://huggingface.co/ggml-org/gemma-4-E4B-it-GGUF/resolve/\(PinnedRevision.gemma4E4BGGUF)/mmproj-gemma-4-E4B-it-Q8_0.gguf")!,
                       expectedBytes: 559_874_848,
                       sha256: "9257f21a0f5358204b4a612cff83fad2e56412f4f607f0049331ce60c0cf9d34"
                   ),
@@ -178,24 +194,28 @@ final class ModelStore: ObservableObject {
               spec: .huggingFaceRepo(
                   directoryName: "mlx-qwen3.5-4b-4bit",
                   repoID: "mlx-community/Qwen3.5-4B-MLX-4bit",
+                  revision: PinnedRevision.qwen35_4B_4bit,
                   estimatedBytes: 2_600_000_000
               )),
         .init(id: "qwen3.5-9b-4bit", displayName: "Qwen 3.5 9B (4-bit)", sizeMB: 5600, speed: 4, accuracy: 5, engine: nil, role: .cleanup,
               spec: .huggingFaceRepo(
                   directoryName: "mlx-qwen3.5-9b-4bit",
                   repoID: "mlx-community/Qwen3.5-9B-4bit",
+                  revision: PinnedRevision.qwen35_9B_4bit,
                   estimatedBytes: 5_800_000_000
               )),
         .init(id: "qwen3.5-9b-8bit", displayName: "Qwen 3.5 9B (8-bit)", sizeMB: 10200, speed: 3, accuracy: 5, engine: nil, role: .cleanup,
               spec: .huggingFaceRepo(
                   directoryName: "mlx-qwen3.5-9b-8bit",
                   repoID: "mlx-community/Qwen3.5-9B-8bit",
+                  revision: PinnedRevision.qwen35_9B_8bit,
                   estimatedBytes: 10_600_000_000
               )),
         .init(id: "gemma-4-e4b-text-4bit", displayName: "Gemma 4 E4B (Text)", sizeMB: 4500, speed: 4, accuracy: 5, engine: nil, role: .cleanup,
               spec: .huggingFaceRepo(
                   directoryName: "mlx-gemma-4-e4b-text-4bit",
                   repoID: "mlx-community/gemma-4-e4b-it-4bit",
+                  revision: PinnedRevision.gemma4E4BText4bit,
                   estimatedBytes: 4_700_000_000
               )),
     ]
@@ -437,9 +457,35 @@ final class ModelStore: ObservableObject {
         switch model.spec {
         case .singleFile(_, let fileName, _, _):
             return directory.appendingPathComponent(fileName)
-        case .multiFile(let directoryName, _), .huggingFaceRepo(let directoryName, _, _):
+        case .multiFile(let directoryName, _), .huggingFaceRepo(let directoryName, _, _, _):
             return directory.appendingPathComponent(directoryName, isDirectory: true)
         }
+    }
+
+    static func completionMarkerData(revision: String) -> Data {
+        Data("revision=\(revision)\n".utf8)
+    }
+
+    static func parseCompletionMarkerRevision(_ content: String) -> String? {
+        for rawLine in content.split(whereSeparator: \.isNewline) {
+            let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            if line.hasPrefix("revision=") {
+                let value = String(line.dropFirst("revision=".count)).trimmingCharacters(in: .whitespacesAndNewlines)
+                if !value.isEmpty { return value }
+            }
+        }
+        return nil
+    }
+
+    /// Returns the recorded Hugging Face commit SHA from `.frazia-complete` for a downloaded MLX repo,
+    /// or `nil` for legacy `"ok\n"` markers or non-repo / missing models.
+    func installedRevision(for id: String) -> String? {
+        guard let model = model(for: id),
+              case .huggingFaceRepo = model.spec,
+              isDownloaded(id) else { return nil }
+        let marker = path(for: model).appendingPathComponent(Self.completionMarkerName)
+        guard let content = try? String(contentsOf: marker, encoding: .utf8) else { return nil }
+        return Self.parseCompletionMarkerRevision(content)
     }
 
     func isDownloaded(_ id: String) -> Bool {
@@ -508,8 +554,8 @@ final class ModelStore: ObservableObject {
             startSingleFileDownload(id: id, model: model, url: url, expectedBytes: expectedBytes, sha256: sha256)
         case .multiFile(_, let files):
             startMultiFileDownload(id: id, model: model, files: files)
-        case .huggingFaceRepo(_, let repoID, _):
-            startHuggingFaceRepoDownload(id: id, model: model, repoID: repoID)
+        case .huggingFaceRepo(_, let repoID, let revision, _):
+            startHuggingFaceRepoDownload(id: id, model: model, repoID: repoID, revision: revision)
         }
     }
 
@@ -639,7 +685,7 @@ final class ModelStore: ObservableObject {
         }
     }
 
-    private func startHuggingFaceRepoDownload(id: UUID, model: LocalModel, repoID: String) {
+    private func startHuggingFaceRepoDownload(id: UUID, model: LocalModel, repoID: String, revision: String) {
         let config = configuration
         let destDir = path(for: model)
         let parentDir = directory
@@ -648,7 +694,11 @@ final class ModelStore: ObservableObject {
                 .appendingPathComponent("frazia-hf-\(UUID().uuidString)", isDirectory: true)
             var completed = false
             do {
-                let files = try await HuggingFaceRepoClient.listRequiredFiles(repoID: repoID, configuration: config)
+                let files = try await HuggingFaceRepoClient.listRequiredFiles(
+                    repoID: repoID,
+                    revision: revision,
+                    configuration: config
+                )
                 try Task.checkCancellation()
 
                 let totalBytes = max(Int64(1), files.reduce(0) { $0 + max($1.size, 0) })
@@ -666,6 +716,7 @@ final class ModelStore: ObservableObject {
                         from: file.url,
                         expectedBytes: file.size > 0 ? file.size : nil,
                         sha256: file.sha256,
+                        gitBlobSHA1: file.gitBlobSHA1,
                         configuration: config,
                         id: id,
                         onBytesWritten: { [weak self] written in
@@ -693,7 +744,7 @@ final class ModelStore: ObservableObject {
 
                 try Task.checkCancellation()
                 let marker = stageDir.appendingPathComponent(Self.completionMarkerName)
-                try Data("ok\n".utf8).write(to: marker, options: .atomic)
+                try Self.completionMarkerData(revision: revision).write(to: marker, options: .atomic)
 
                 try FileManager.default.createDirectory(at: parentDir, withIntermediateDirectories: true)
                 if FileManager.default.fileExists(atPath: destDir.path) {
@@ -734,6 +785,7 @@ final class ModelStore: ObservableObject {
         from url: URL,
         expectedBytes: Int64?,
         sha256: String?,
+        gitBlobSHA1: String? = nil,
         configuration: URLSessionConfiguration,
         id: UUID,
         onBytesWritten: @escaping @Sendable (Int64) -> Void
@@ -743,6 +795,7 @@ final class ModelStore: ObservableObject {
                 let observer = DownloadObserver(
                     expectedBytes: expectedBytes,
                     sha256: sha256,
+                    gitBlobSHA1: gitBlobSHA1,
                     onProgress: { _ in },
                     onBytesWritten: onBytesWritten,
                     onFinish: { temporary, session in
@@ -891,6 +944,7 @@ enum HuggingFaceRepoClient {
         let url: URL
         let size: Int64
         let sha256: String?
+        let gitBlobSHA1: String?
     }
 
     private struct APIResponse: Decodable {
@@ -901,9 +955,16 @@ enum HuggingFaceRepoClient {
             }
             let rfilename: String
             let size: Int64?
+            let blobId: String?
             let lfs: LFS?
         }
         let siblings: [Sibling]
+    }
+
+    static func isCommitSHA(_ revision: String) -> Bool {
+        revision.count == 40 && revision.unicodeScalars.allSatisfy { scalar in
+            (scalar >= "0" && scalar <= "9") || (scalar >= "a" && scalar <= "f")
+        }
     }
 
     static func shouldDownload(filename: String) -> Bool {
@@ -917,9 +978,21 @@ enum HuggingFaceRepoClient {
         return false
     }
 
-    static func listRequiredFiles(repoID: String, configuration: URLSessionConfiguration) async throws -> [RepoFile] {
-        guard let apiURL = URL(string: "https://huggingface.co/api/models/\(repoID)?blobs=true") else {
-            throw NSError(domain: "Frazia.HuggingFace", code: 1, userInfo: [NSLocalizedDescriptionKey: "Invalid repository ID: \(repoID)"])
+    static func listRequiredFiles(
+        repoID: String,
+        revision: String,
+        configuration: URLSessionConfiguration
+    ) async throws -> [RepoFile] {
+        guard !revision.isEmpty,
+              !revision.contains("/"),
+              !revision.contains("?"),
+              !revision.contains("#"),
+              let apiURL = URL(string: "https://huggingface.co/api/models/\(repoID)/revision/\(revision)?blobs=true") else {
+            throw NSError(
+                domain: "Frazia.HuggingFace",
+                code: 1,
+                userInfo: [NSLocalizedDescriptionKey: "Invalid repository reference: \(repoID)@\(revision)"]
+            )
         }
         var request = URLRequest(url: apiURL)
         request.timeoutInterval = 30
@@ -944,12 +1017,15 @@ enum HuggingFaceRepoClient {
                 .split(separator: "/")
                 .map { $0.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? String($0) }
                 .joined(separator: "/")
-            guard let url = URL(string: "https://huggingface.co/\(repoID)/resolve/main/\(encoded)") else { continue }
+            guard let url = URL(string: "https://huggingface.co/\(repoID)/resolve/\(revision)/\(encoded)") else { continue }
             result.append(RepoFile(
                 relativePath: sibling.rfilename,
                 url: url,
                 size: sibling.lfs?.size ?? sibling.size ?? 0,
-                sha256: sibling.lfs?.sha256
+                sha256: sibling.lfs?.sha256,
+                // For LFS files, `blobId` hashes the LFS pointer file rather than the payload;
+                // use `sha256` for LFS weights and Git blob SHA-1 (`blobId`) for non-LFS configs/tokenizers.
+                gitBlobSHA1: sibling.lfs == nil ? sibling.blobId : nil
             ))
         }
         guard result.contains(where: { $0.relativePath == "config.json" }),
@@ -967,6 +1043,7 @@ enum HuggingFaceRepoClient {
 private final class DownloadObserver: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
     private let expectedBytes: Int64?
     private let sha256: String?
+    private let gitBlobSHA1: String?
     private let onProgress: @Sendable (Double) -> Void
     private let onBytesWritten: (@Sendable (Int64) -> Void)?
     private let onFinish: @Sendable (URL, URLSession) -> Void
@@ -976,16 +1053,31 @@ private final class DownloadObserver: NSObject, URLSessionDownloadDelegate, @unc
 
     init(expectedBytes: Int64?,
          sha256: String?,
+         gitBlobSHA1: String? = nil,
          onProgress: @escaping @Sendable (Double) -> Void,
          onBytesWritten: (@Sendable (Int64) -> Void)? = nil,
          onFinish: @escaping @Sendable (URL, URLSession) -> Void,
          onError: @escaping @Sendable (Error, URLSession) -> Void) {
         self.expectedBytes = expectedBytes
         self.sha256 = sha256
+        self.gitBlobSHA1 = gitBlobSHA1
         self.onProgress = onProgress
         self.onBytesWritten = onBytesWritten
         self.onFinish = onFinish
         self.onError = onError
+    }
+
+    static func computeGitBlobSHA1(fileURL: URL) throws -> String {
+        let attributes = try FileManager.default.attributesOfItem(atPath: fileURL.path)
+        let size = (attributes[.size] as? NSNumber)?.int64Value ?? 0
+        let handle = try FileHandle(forReadingFrom: fileURL)
+        defer { try? handle.close() }
+        var hash = Insecure.SHA1()
+        hash.update(data: Data("blob \(size)\0".utf8))
+        while let data = try handle.read(upToCount: 1_048_576), !data.isEmpty {
+            hash.update(data: data)
+        }
+        return hash.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
     private func claimCompletion() -> Bool {
@@ -1024,6 +1116,11 @@ private final class DownloadObserver: NSObject, URLSessionDownloadDelegate, @unc
                 while let data = try handle.read(upToCount: 1_048_576), !data.isEmpty { hash.update(data: data) }
                 let actual = hash.finalize().map { String(format: "%02x", $0) }.joined()
                 guard actual == sha256 else {
+                    throw DownloadError(String(localized: "The downloaded model failed verification. Please download it again."))
+                }
+            } else if let gitBlobSHA1, !gitBlobSHA1.isEmpty {
+                let actual = try Self.computeGitBlobSHA1(fileURL: location)
+                guard actual == gitBlobSHA1.lowercased() else {
                     throw DownloadError(String(localized: "The downloaded model failed verification. Please download it again."))
                 }
             }

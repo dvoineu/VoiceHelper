@@ -311,13 +311,13 @@ struct PinnedModelFile: Hashable, Sendable {
 enum ModelDownloadSpec: Hashable, Sendable {
     case singleFile(url: URL, fileName: String, expectedBytes: Int64, sha256: String)
     case multiFile(directoryName: String, files: [PinnedModelFile])
-    case huggingFaceRepo(directoryName: String, repoID: String, estimatedBytes: Int64)
+    case huggingFaceRepo(directoryName: String, repoID: String, revision: String, estimatedBytes: Int64)
 
     var storageName: String {
         switch self {
         case .singleFile(_, let fileName, _, _): return fileName
         case .multiFile(let directoryName, _): return directoryName
-        case .huggingFaceRepo(let directoryName, _, _): return directoryName
+        case .huggingFaceRepo(let directoryName, _, _, _): return directoryName
         }
     }
 
@@ -325,7 +325,7 @@ enum ModelDownloadSpec: Hashable, Sendable {
         switch self {
         case .singleFile(_, _, let expectedBytes, _): return expectedBytes
         case .multiFile(_, let files): return files.reduce(0) { $0 + $1.expectedBytes }
-        case .huggingFaceRepo(_, _, let estimatedBytes): return estimatedBytes
+        case .huggingFaceRepo(_, _, _, let estimatedBytes): return estimatedBytes
         }
     }
 }
