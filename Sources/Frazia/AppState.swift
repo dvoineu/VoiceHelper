@@ -550,6 +550,9 @@ final class AppState: ObservableObject {
     typealias Recognition = @MainActor (AudioRecorder.Recording, TranscriptionConfig) async throws -> String
     private let recognize: Recognition?
     private let processText: @MainActor (String) async throws -> String
+    private let modelStore: ModelStore
+    private let localPipelineDependencies: LocalTranscriptionPipeline.Dependencies
+    private let assessSpeech: @MainActor ([Float]) async throws -> SpeechAssessment
     typealias Insertion = @MainActor (String, TextInjector.Method, Bool, InsertionDestination, Bool) async throws -> InsertionOutcome
     private let insertText: Insertion?
     private let insertionClient: InsertionClient?
@@ -620,6 +623,9 @@ final class AppState: ObservableObject {
          makeStream: @escaping (DeepgramStream.Config) -> DeepgramStream = { DeepgramStream(config: $0) },
          audioDevices: AudioDeviceManager? = nil,
          sessionStore: SessionStore? = nil,
+         modelStore: ModelStore? = nil,
+         localPipelineDependencies: LocalTranscriptionPipeline.Dependencies? = nil,
+         assessSpeech: (@MainActor ([Float]) async throws -> SpeechAssessment)? = nil,
          modifierFlags: (() -> CGEventFlags)? = nil,
          pressReturn: (@MainActor (pid_t) -> Void)? = nil,
          requestAccessibilitySettings: (@MainActor () -> Void)? = nil) {
@@ -636,6 +642,9 @@ final class AppState: ObservableObject {
         self.audioDevices = audioDevices ?? (systemIntegration ? AudioDeviceManager() : AudioDeviceManager(monitor: false, persistSelection: false, inventory: { .init() }))
         self.recognize = recognize
         self.processText = processText
+        self.modelStore = modelStore ?? .shared
+        self.localPipelineDependencies = localPipelineDependencies ?? .live
+        self.assessSpeech = assessSpeech ?? { try await SpeechDetector.shared.assess($0) }
         self.insertText = insertText
         self.insertionClient = insertionClient
         self.captureInsertionTarget = captureInsertionTarget ?? (systemIntegration ? { await TextInjector.captureTarget() } : { .manual(.unknownTarget) })
@@ -1266,6 +1275,8 @@ final class AppState: ObservableObject {
         try checkSession(operation)
         let lease = recoveryLease
         if startAttempt { try await dictations.recognizing(saved, lease: lease); try checkSession(operation) }
+        let localConfig = localPipelineConfig(for: config)
+        var preparedLocalAudio: PreparedLocalAudio?
         let result: SpeechRecognitionResult
         if let recognize {
             // The injected boundary replaces the complete recognition pipeline.
@@ -1273,7 +1284,14 @@ final class AppState: ObservableObject {
             let raw = try await recognize(recording, config)
             result = .init(text: SpeechRecognition.clean(raw, provider: config.provider), requiresReview: false)
         } else {
-            result = try await recognizeSpeech(recording, config: config, manualRetry: !startAttempt)
+            let recognized = try await recognizeSpeech(
+                recording,
+                config: config,
+                localConfig: localConfig,
+                manualRetry: !startAttempt
+            )
+            result = recognized.result
+            preparedLocalAudio = recognized.preparedLocalAudio
         }
         let raw = result.text
         try checkSession(operation)
@@ -1282,8 +1300,12 @@ final class AppState: ObservableObject {
         try checkSession(operation)
         var text = try await processText(raw).trimmingCharacters(in: .whitespacesAndNewlines)
         if recognize == nil {
-            text = try await refineRecognizedText(text, recording: recording, config: config)
-                .trimmingCharacters(in: .whitespacesAndNewlines)
+            text = try await refineRecognizedText(
+                text,
+                preparedLocalAudio: preparedLocalAudio,
+                config: config,
+                localConfig: localConfig
+            ).trimmingCharacters(in: .whitespacesAndNewlines)
         }
         try checkSession(operation)
         var submit = submit
@@ -1535,104 +1557,98 @@ final class AppState: ObservableObject {
         var config = transcriptionConfig
         if let provider { config.provider = provider }
         if let modelID { config.modelID = modelID }
-        return try await recognizeSpeech(recording, config: config).text
+        return try await recognizeSpeech(recording, config: config, localConfig: localPipelineConfig(for: config)).result.text
     }
 
-    private func recognizeSpeech(_ recording: AudioRecorder.Recording, config: TranscriptionConfig,
-                                 manualRetry: Bool = false) async throws -> SpeechRecognitionResult {
-        try await SpeechRecognition.perform(samples: recording.samples, provider: config.provider,
-            manualRetry: manualRetry, alreadyStreaming: config.provider == .deepgram && deepgram != nil,
-            transcribe: { try await self.requestTranscription(recording, config: config) })
+    private func localPipelineConfig(for config: TranscriptionConfig) -> LocalPipelineConfig {
+        LocalPipelineConfig(
+            modelID: config.modelID,
+            language: config.language,
+            customWords: customWords,
+            trimSilence: vadTrimSilenceEnabled,
+            useVADChunking: vadTrimSilenceEnabled,
+            cleanupMode: textCleanupMode,
+            cleanupModelID: textCleanupMode == .off ? nil : cleanupModelID,
+            secondaryModelID: (config.provider == .local && crossCheckEnabled) ? secondaryLocalModelID : nil,
+            useWhisperBeamSearch: LocalTranscriptionPipeline.shouldUseBeamSearch(
+                for: config.modelID,
+                hardware: localPipelineDependencies.hardware
+            )
+        )
     }
 
-    private func requestTranscription(_ recording: AudioRecorder.Recording, config: TranscriptionConfig) async throws -> String {
+    private func recognizeSpeech(
+        _ recording: AudioRecorder.Recording,
+        config: TranscriptionConfig,
+        localConfig: LocalPipelineConfig,
+        manualRetry: Bool = false
+    ) async throws -> (result: SpeechRecognitionResult, preparedLocalAudio: PreparedLocalAudio?) {
+        var preparedLocalAudio: PreparedLocalAudio?
+        let result = try await SpeechRecognition.perform(
+            samples: recording.samples,
+            provider: config.provider,
+            manualRetry: manualRetry,
+            alreadyStreaming: config.provider == .deepgram && deepgram != nil,
+            assess: assessSpeech,
+            transcribe: {
+                let outcome = try await self.requestTranscription(
+                    recording,
+                    config: config,
+                    localConfig: localConfig
+                )
+                preparedLocalAudio = outcome.preparedLocalAudio
+                return outcome.text
+            }
+        )
+        return (result, preparedLocalAudio)
+    }
+
+    private func requestTranscription(
+        _ recording: AudioRecorder.Recording,
+        config: TranscriptionConfig,
+        localConfig: LocalPipelineConfig
+    ) async throws -> (text: String, preparedLocalAudio: PreparedLocalAudio?) {
         switch config.provider {
         case .local:
-            let samples: [Float]
-            if vadTrimSilenceEnabled {
-                samples = await SpeechDetector.shared.trimSilence(samples: recording.samples)
-            } else {
-                samples = recording.samples
-            }
-            try Task.checkCancellation()
-            let willRunCleanup = textCleanupMode != .off && ModelStore.shared.modelPath(for: cleanupModelID) != nil
-            return try await LocalTranscriptionPipeline.transcribeSingleModel(
-                samples: samples,
-                modelID: config.modelID,
-                language: config.language,
-                customWords: customWords,
-                cleanupMode: willRunCleanup ? .off : textCleanupMode,
-                useWhisperBeamSearch: LocalTranscriptionPipeline.shouldUseBeamSearch(for: config.modelID),
-                useVADChunking: vadTrimSilenceEnabled
+            let prepared = try await LocalTranscriptionPipeline.prepareSamples(
+                recording.samples,
+                trimSilence: localConfig.trimSilence,
+                dependencies: localPipelineDependencies
             )
+            let raw = try await LocalTranscriptionPipeline.transcribePrimary(
+                prepared: prepared,
+                config: localConfig,
+                store: modelStore,
+                dependencies: localPipelineDependencies
+            )
+            return (raw, prepared)
 
         case .openai:
-            return try await OpenAITranscriber.transcribe(recording, config: config.openAI)
+            return (try await OpenAITranscriber.transcribe(recording, config: config.openAI), nil)
 
         case .deepgram:
             if let deepgram {
-                return try await deepgram.finish()
+                return (try await deepgram.finish(), nil)
             }
-            return try await transcribeWithDeepgramStream(recording, config: config.deepgram)
+            return (try await transcribeWithDeepgramStream(recording, config: config.deepgram), nil)
         }
     }
 
     private func refineRecognizedText(
         _ primaryText: String,
-        recording: AudioRecorder.Recording,
-        config: TranscriptionConfig
+        preparedLocalAudio: PreparedLocalAudio?,
+        config: TranscriptionConfig,
+        localConfig: LocalPipelineConfig
     ) async throws -> String {
-        guard textCleanupMode != .off,
-              !primaryText.isEmpty,
-              let cleanupDir = ModelStore.shared.modelPath(for: cleanupModelID) else {
-            return primaryText
-        }
-        try Task.checkCancellation()
-
-        if config.provider == .local,
-           crossCheckEnabled,
-           !secondaryLocalModelID.isEmpty,
-           secondaryLocalModelID != config.modelID,
-           ModelStore.shared.isDownloaded(secondaryLocalModelID) {
-            let samples: [Float]
-            if vadTrimSilenceEnabled {
-                samples = await SpeechDetector.shared.trimSilence(samples: recording.samples)
-            } else {
-                samples = recording.samples
-            }
-            try Task.checkCancellation()
-            let secondRaw = try await LocalTranscriptionPipeline.transcribeSingleModel(
-                samples: samples,
-                modelID: secondaryLocalModelID,
-                language: config.language,
-                customWords: customWords,
-                cleanupMode: .off,
-                useWhisperBeamSearch: LocalTranscriptionPipeline.shouldUseBeamSearch(for: secondaryLocalModelID)
-            )
-            let secondaryText = SpeechRecognition.clean(secondRaw, provider: .local)
-            if !secondaryText.isEmpty {
-                let primaryName = ModelStore.shared.model(for: config.modelID)?.displayName ?? config.modelID
-                let secondaryName = ModelStore.shared.model(for: secondaryLocalModelID)?.displayName ?? secondaryLocalModelID
-                return try await MLXTextPostProcessor.shared.arbitrate(
-                    primaryName: primaryName,
-                    primaryText: primaryText,
-                    secondaryName: secondaryName,
-                    secondaryText: secondaryText,
-                    modelDirectory: cleanupDir,
-                    mode: textCleanupMode,
-                    language: config.language,
-                    customWords: customWords
-                )
-            }
-        }
-
-        return try await MLXTextPostProcessor.shared.cleanup(
-            text: primaryText,
-            modelDirectory: cleanupDir,
-            mode: textCleanupMode,
-            language: config.language,
-            customWords: customWords
+        let refinement = try await LocalTranscriptionPipeline.refine(
+            primaryText: primaryText,
+            prepared: preparedLocalAudio,
+            allowCrossCheck: config.provider == .local,
+            config: localConfig,
+            store: modelStore,
+            dependencies: localPipelineDependencies
         )
+        return refinement.finalText
     }
 
     /// One-shot Deepgram transcription (file input, tests): opens a stream,

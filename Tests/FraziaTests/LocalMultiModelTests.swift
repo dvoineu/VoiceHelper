@@ -566,6 +566,284 @@ final class LocalMultiModelTests: XCTestCase {
         }
     }
 
+    @MainActor
+    private func installFakeRepoModel(_ id: String, in store: ModelStore) throws {
+        let model = try XCTUnwrap(store.model(for: id))
+        let dir = store.path(for: model)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try Data("{}".utf8).write(to: dir.appendingPathComponent("config.json"))
+        try Data("ok\n".utf8).write(to: dir.appendingPathComponent(ModelStore.completionMarkerName))
+    }
+
+    @MainActor
+    private func installFakeSingleFileModel(_ id: String, in store: ModelStore) throws {
+        let model = try XCTUnwrap(store.model(for: id))
+        let file = store.path(for: model)
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(repeating: 0xAB, count: 64).write(to: file)
+    }
+
+    @MainActor
+    func testAppStateLocalPipelineEvictsSpeechModelsBeforeCleanupOn8GBMacAndSkipsOn16GB() async throws {
+        let modelRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("frazia-evict-models-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: modelRoot) }
+        let modelStore = ModelStore(directory: modelRoot)
+        try installFakeSingleFileModel("large-v3-turbo", in: modelStore)
+        try installFakeRepoModel("qwen3.5-4b-4bit", in: modelStore)
+        modelStore.refresh()
+
+        let profiles: [(hardware: MacHardware, expectEvict: Bool, expectBeam: Bool)] = [
+            (MacHardware(chipName: "Apple M1", isAppleSilicon: true, memoryGB: 8), true, false),
+            (MacHardware(chipName: "Apple M2 Pro", isAppleSilicon: true, memoryGB: 16), false, true),
+        ]
+
+        for profile in profiles {
+            var events: [String] = []
+            var observedBeam: Bool?
+            var inserted: String?
+            let deps = LocalTranscriptionPipeline.Dependencies(
+                hardware: profile.hardware,
+                trimSilence: { samples in
+                    events.append("trim")
+                    return Array(samples.prefix(8000))
+                },
+                transcribeModel: { _, modelID, _, _, cleanupMode, useBeam, useVADChunking, _ in
+                    events.append("asr:\(modelID)")
+                    XCTAssertEqual(cleanupMode, .off, "Primary ASR stays faithful when a cleanup LLM will run")
+                    XCTAssertTrue(useVADChunking)
+                    observedBeam = useBeam
+                    return "raw hello world"
+                },
+                evictSpeechModels: {
+                    events.append("evict")
+                },
+                cleanup: { text, _, mode, _, _ in
+                    events.append("cleanup")
+                    XCTAssertEqual(text, "raw hello world")
+                    XCTAssertEqual(mode, .polish)
+                    return "Hello, world."
+                }
+            )
+
+            let state = AppState(
+                recorder: PipelineFixtureRecorder(),
+                requestMicrophone: { true },
+                systemIntegration: false,
+                insertText: { text, _, _, _, _ in inserted = text; return .inserted },
+                modelStore: modelStore,
+                localPipelineDependencies: deps,
+                assessSpeech: { _ in .init(decision: .speech, peak: 0.2) }
+            )
+            state.provider = .local
+            state.localModelID = "large-v3-turbo"
+            state.vadTrimSilenceEnabled = true
+            state.textCleanupMode = .polish
+            state.cleanupModelID = "qwen3.5-4b-4bit"
+            state.crossCheckEnabled = false
+
+            state.startDictation()
+            await state.waitForStartup()
+            state.finishDictation()
+            await state.waitForCompletion()
+            state.shutdown()
+
+            XCTAssertEqual(inserted, "Hello, world.")
+            XCTAssertEqual(observedBeam, profile.expectBeam)
+            let expectedEvents = profile.expectEvict
+                ? ["trim", "asr:large-v3-turbo", "evict", "cleanup"]
+                : ["trim", "asr:large-v3-turbo", "cleanup"]
+            XCTAssertEqual(events, expectedEvents)
+        }
+    }
+
+    @MainActor
+    func testAppStateCrossCheckTrimsSilenceOnceAndPropagatesVADChunkingFlag() async throws {
+        let modelRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("frazia-crosscheck-models-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: modelRoot) }
+        let modelStore = ModelStore(directory: modelRoot)
+        try installFakeSingleFileModel("large-v3-turbo", in: modelStore)
+        try installFakeRepoModel("qwen3-asr-1.7b-8bit", in: modelStore)
+        try installFakeRepoModel("qwen3.5-4b-4bit", in: modelStore)
+        modelStore.refresh()
+
+        for vadEnabled in [true, false] {
+            var trimCount = 0
+            var events: [String] = []
+            var recordedChunkFlags: [String: Bool] = [:]
+            var recordedSampleCounts: [String: Int] = [:]
+            var inserted: String?
+            let deps = LocalTranscriptionPipeline.Dependencies(
+                hardware: MacHardware(chipName: "Apple M1", isAppleSilicon: true, memoryGB: 8),
+                trimSilence: { samples in
+                    trimCount += 1
+                    events.append("trim")
+                    return Array(samples.prefix(6400))
+                },
+                transcribeModel: { samples, modelID, _, _, _, _, useVADChunking, _ in
+                    events.append("asr:\(modelID)")
+                    recordedChunkFlags[modelID] = useVADChunking
+                    recordedSampleCounts[modelID] = samples.count
+                    return modelID == "large-v3-turbo" ? "primary text" : "secondary text"
+                },
+                evictSpeechModels: {
+                    events.append("evict")
+                },
+                arbitrate: { _, primary, _, secondary, _, _, _, _ in
+                    events.append("arbitrate")
+                    XCTAssertEqual(primary, "primary text")
+                    XCTAssertEqual(secondary, "secondary text")
+                    return "Arbitrated text."
+                }
+            )
+
+            let state = AppState(
+                recorder: PipelineFixtureRecorder(),
+                requestMicrophone: { true },
+                systemIntegration: false,
+                insertText: { text, _, _, _, _ in inserted = text; return .inserted },
+                modelStore: modelStore,
+                localPipelineDependencies: deps,
+                assessSpeech: { _ in .init(decision: .speech, peak: 0.2) }
+            )
+            state.provider = .local
+            state.localModelID = "large-v3-turbo"
+            state.vadTrimSilenceEnabled = vadEnabled
+            state.textCleanupMode = .polish
+            state.cleanupModelID = "qwen3.5-4b-4bit"
+            state.crossCheckEnabled = true
+            state.secondaryLocalModelID = "qwen3-asr-1.7b-8bit"
+
+            state.startDictation()
+            await state.waitForStartup()
+            state.finishDictation()
+            await state.waitForCompletion()
+            state.shutdown()
+
+            XCTAssertEqual(inserted, "Arbitrated text.")
+            XCTAssertEqual(trimCount, vadEnabled ? 1 : 0, "trimSilence must run at most once even with cross-check")
+            XCTAssertEqual(recordedChunkFlags["large-v3-turbo"], vadEnabled)
+            XCTAssertEqual(recordedChunkFlags["qwen3-asr-1.7b-8bit"], vadEnabled)
+            let expectedCount = vadEnabled ? 6400 : 16000
+            XCTAssertEqual(recordedSampleCounts["large-v3-turbo"], expectedCount)
+            XCTAssertEqual(recordedSampleCounts["qwen3-asr-1.7b-8bit"], expectedCount)
+            let expectedEvents = vadEnabled
+                ? ["trim", "asr:large-v3-turbo", "asr:qwen3-asr-1.7b-8bit", "evict", "arbitrate"]
+                : ["asr:large-v3-turbo", "asr:qwen3-asr-1.7b-8bit", "evict", "arbitrate"]
+            XCTAssertEqual(events, expectedEvents)
+        }
+    }
+
+    @MainActor
+    func testAppStateLocalCleanupFailurePreservesRawTranscriptInDictations() async throws {
+        let modelRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("frazia-cleanup-fail-models-\(UUID().uuidString)", isDirectory: true)
+        let sessionRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("frazia-cleanup-fail-sessions-\(UUID().uuidString)", isDirectory: true)
+        defer {
+            try? FileManager.default.removeItem(at: modelRoot)
+            try? FileManager.default.removeItem(at: sessionRoot)
+        }
+
+        let modelStore = ModelStore(directory: modelRoot)
+        try installFakeSingleFileModel("large-v3-turbo", in: modelStore)
+        try installFakeRepoModel("qwen3.5-4b-4bit", in: modelStore)
+        modelStore.refresh()
+
+        let sessionStore = SessionStore(directory: sessionRoot, retention: .oneDay, keyProvider: FixtureSessionKey())
+        let deps = LocalTranscriptionPipeline.Dependencies(
+            hardware: MacHardware(chipName: "Apple M1", isAppleSilicon: true, memoryGB: 8),
+            trimSilence: { $0 },
+            transcribeModel: { _, _, _, _, _, _, _, _ in "preserved raw local transcript" },
+            evictSpeechModels: {},
+            cleanup: { _, _, _, _, _ in throw URLError(.timedOut) }
+        )
+
+        let state = AppState(
+            recorder: PipelineFixtureRecorder(),
+            requestMicrophone: { true },
+            systemIntegration: false,
+            insertText: { _, _, _, _, _ in
+                XCTFail("Cleanup failed; text must not be inserted")
+                return .attemptedUnverified
+            },
+            sessionStore: sessionStore,
+            modelStore: modelStore,
+            localPipelineDependencies: deps,
+            assessSpeech: { _ in .init(decision: .speech, peak: 0.2) }
+        )
+        state.provider = .local
+        state.localModelID = "large-v3-turbo"
+        state.textCleanupMode = .polish
+        state.cleanupModelID = "qwen3.5-4b-4bit"
+
+        state.startDictation()
+        await state.waitForStartup()
+        state.finishDictation()
+        await state.waitForCompletion()
+        state.shutdown()
+
+        let rows = try await SessionStore(directory: sessionRoot, retention: .oneDay, keyProvider: FixtureSessionKey()).list()
+        XCTAssertEqual(rows.count, 1)
+        XCTAssertEqual(rows.first?.rawText, "preserved raw local transcript")
+        XCTAssertGreaterThan(rows.first?.audioBytes ?? 0, 0)
+    }
+
+    @MainActor
+    func testLocalTranscriptionPipelineRunUsesUnifiedStagesAndEvictsOn8GB() async throws {
+        let modelRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("frazia-pipeline-run-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: modelRoot) }
+        let modelStore = ModelStore(directory: modelRoot)
+        try installFakeSingleFileModel("large-v3-turbo", in: modelStore)
+        try installFakeRepoModel("qwen3-asr-1.7b-8bit", in: modelStore)
+        try installFakeRepoModel("qwen3.5-4b-4bit", in: modelStore)
+        modelStore.refresh()
+
+        var events: [String] = []
+        let deps = LocalTranscriptionPipeline.Dependencies(
+            hardware: MacHardware(chipName: "Apple M1", isAppleSilicon: true, memoryGB: 8),
+            trimSilence: { samples in
+                events.append("trim")
+                return samples
+            },
+            transcribeModel: { _, modelID, _, _, _, _, _, _ in
+                events.append("asr:\(modelID)")
+                return modelID == "large-v3-turbo" ? "first draft" : "second draft"
+            },
+            evictSpeechModels: {
+                events.append("evict")
+            },
+            arbitrate: { _, first, _, second, _, _, _, _ in
+                events.append("arbitrate")
+                return "\(first) + \(second)"
+            }
+        )
+
+        let result = try await LocalTranscriptionPipeline.run(
+            samples: [Float](repeating: 0.1, count: 16000),
+            config: LocalPipelineConfig(
+                modelID: "large-v3-turbo",
+                language: "en",
+                customWords: "",
+                trimSilence: true,
+                useVADChunking: true,
+                cleanupMode: .polish,
+                cleanupModelID: "qwen3.5-4b-4bit",
+                secondaryModelID: "qwen3-asr-1.7b-8bit",
+                useWhisperBeamSearch: false
+            ),
+            store: modelStore,
+            dependencies: deps
+        )
+
+        XCTAssertEqual(result.rawText, "first draft")
+        XCTAssertEqual(result.secondaryText, "second draft")
+        XCTAssertEqual(result.finalText, "first draft + second draft")
+        XCTAssertEqual(events, ["trim", "asr:large-v3-turbo", "asr:qwen3-asr-1.7b-8bit", "evict", "arbitrate"])
+    }
+
     func testAudioEncodingWriteAndReadAudioFileRoundTrip() async throws {
         let tmp = FileManager.default.temporaryDirectory
             .appendingPathComponent("frazia-audio-\(UUID().uuidString).wav")
@@ -646,6 +924,14 @@ final class LocalMultiModelTests: XCTestCase {
         XCTAssertTrue(html.contains("0.0%"))
     }
     #endif
+}
+
+private final class PipelineFixtureRecorder: AudioRecording {
+    var onLevel: ((Float) -> Void)?
+    var onChunk: ((Data) -> Void)?
+    func start() throws { onChunk?(SessionStore.pcm([Float](repeating: 0.1, count: 16000))) }
+    func stop() -> AudioRecorder.Recording { .init(samples: [Float](repeating: 0.1, count: 16000), duration: 1) }
+    func cancel() {}
 }
 
 private final class HangingDownloadProtocol: URLProtocol {
