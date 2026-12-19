@@ -257,8 +257,6 @@ private struct GeneralTab: View {
     @ObservedObject var state: AppState
     @ObservedObject var updates: UpdateController
     @ObservedObject var permissions: PermissionMonitor
-    @State private var interfaceLanguage = InterfaceLanguage.current()
-    @State private var initialLanguage = InterfaceLanguage.current()
     @State private var loginStatus = SMAppService.mainApp.status
 
     var body: some View {
@@ -269,22 +267,6 @@ private struct GeneralTab: View {
                     .onChange(of: state.launchAtLogin) { _ in loginStatus = SMAppService.mainApp.status }
                 loginStatusView
                 Toggle(String(localized: "Play sound when recording starts and stops"), isOn: $state.playSounds)
-                Picker(String(localized: "Interface language"), selection: $interfaceLanguage) {
-                    ForEach(InterfaceLanguage.allCases) { language in
-                        Text(language.title).tag(language)
-                    }
-                }
-                .onChange(of: interfaceLanguage) { next in
-                    InterfaceLanguage.apply(next)
-                }
-                if interfaceLanguage != initialLanguage {
-                    HStack {
-                        SettingCaption(String(localized: "Takes effect after restarting Frazia"))
-                        Spacer()
-                        Button(String(localized: "Restart")) { restartApp() }
-                            .controlSize(.small)
-                    }
-                }
             }
             Section(String(localized: "Analytics")) {
                 SettingCaption(AnalyticsClient.shared.isAvailable
@@ -377,15 +359,6 @@ private struct GeneralTab: View {
             return "\(short) (\(build))"
         }
         return short
-    }
-
-    private func restartApp() {
-        let url = Bundle.main.bundleURL
-        let configuration = NSWorkspace.OpenConfiguration()
-        configuration.createsNewApplicationInstance = true
-        NSWorkspace.shared.openApplication(at: url, configuration: configuration) { _, _ in
-            DispatchQueue.main.async { NSApp.terminate(nil) }
-        }
     }
 }
 

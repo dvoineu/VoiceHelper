@@ -126,7 +126,7 @@ open 'build/Frazia Dev.app'
 
 | Раздел | Что настраивается |
 |---|---|
-| General | доступы (Microphone, Accessibility), автозапуск со статусом `SMAppService`, звуки, язык интерфейса, версия |
+| General | доступы (Microphone, Accessibility), автозапуск со статусом `SMAppService`, звуки, версия |
 | Microphone | выбор микрофона (Auto или физические перед виртуальными), живой 24-сегментный индикатор уровня с вердиктом, остановка после паузы |
 | Recognition | карточки движка (On this Mac / Deepgram / OpenAI / Groq), язык диктовки, модели с бейджем Recommended, проверка API-ключа |
 | Insertion | способ вставки (⌘V / печать / Accessibility), проверка (Fast / Balanced / Strict), восстановление буфера, голосовые команды, положение оверлея со схемой |

@@ -51,21 +51,44 @@ final class SettingsMigrationTests: XCTestCase {
         XCTAssertEqual(AppState.SettingsTab.migrated(stored: nil), .general)
     }
 
-    func testInterfaceLanguageUpdatesAndClearsAppleLanguages() {
+    func testLegacyInterfaceLanguageMigrationClearsOwnOverrideOnly() {
         let suiteName = "vh-lang-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
-        XCTAssertEqual(InterfaceLanguage.current(defaults: defaults), .system)
-        InterfaceLanguage.apply(.ru, defaults: defaults)
-        XCTAssertEqual(defaults.stringArray(forKey: "AppleLanguages"), ["ru"])
-        XCTAssertEqual(InterfaceLanguage.current(defaults: defaults), .ru)
-        InterfaceLanguage.apply(.en, defaults: defaults)
-        XCTAssertEqual(defaults.stringArray(forKey: "AppleLanguages"), ["en"])
-        XCTAssertEqual(InterfaceLanguage.current(defaults: defaults), .en)
-        InterfaceLanguage.apply(.system, defaults: defaults)
-        XCTAssertNil(defaults.string(forKey: "interfaceLanguage"))
-        XCTAssertEqual(InterfaceLanguage.current(defaults: defaults), .system)
+        // Legacy in-app selection wrote both `interfaceLanguage` and a single-element `AppleLanguages`.
+        defaults.set("ru", forKey: "interfaceLanguage")
+        defaults.set(["ru"], forKey: "AppleLanguages")
+        AppSettingsPersistence.migrateLegacyInterfaceLanguage(defaults: defaults)
+        XCTAssertNil(defaults.persistentDomain(forName: suiteName)?["interfaceLanguage"])
+        XCTAssertNil(defaults.persistentDomain(forName: suiteName)?["AppleLanguages"])
+
+        // Same for legacy English selection.
+        defaults.set("en", forKey: "interfaceLanguage")
+        defaults.set(["en"], forKey: "AppleLanguages")
+        AppSettingsPersistence.migrateLegacyInterfaceLanguage(defaults: defaults)
+        XCTAssertNil(defaults.persistentDomain(forName: suiteName)?["interfaceLanguage"])
+        XCTAssertNil(defaults.persistentDomain(forName: suiteName)?["AppleLanguages"])
+
+        // If macOS System Settings later set a different per-app language, clear stale `interfaceLanguage`
+        // without removing the System Settings `AppleLanguages` override.
+        defaults.set("ru", forKey: "interfaceLanguage")
+        defaults.set(["en-US"], forKey: "AppleLanguages")
+        AppSettingsPersistence.migrateLegacyInterfaceLanguage(defaults: defaults)
+        XCTAssertNil(defaults.persistentDomain(forName: suiteName)?["interfaceLanguage"])
+        XCTAssertEqual(defaults.persistentDomain(forName: suiteName)?["AppleLanguages"] as? [String], ["en-US"])
+
+        // Without `interfaceLanguage`, a macOS System Settings per-app override must be preserved untouched.
+        defaults.set(["ru"], forKey: "AppleLanguages")
+        AppSettingsPersistence.migrateLegacyInterfaceLanguage(defaults: defaults)
+        XCTAssertEqual(defaults.persistentDomain(forName: suiteName)?["AppleLanguages"] as? [String], ["ru"])
+
+        // Empty legacy `interfaceLanguage` is removed without touching `AppleLanguages`.
+        defaults.set("", forKey: "interfaceLanguage")
+        defaults.set(["ru"], forKey: "AppleLanguages")
+        AppSettingsPersistence.migrateLegacyInterfaceLanguage(defaults: defaults)
+        XCTAssertNil(defaults.persistentDomain(forName: suiteName)?["interfaceLanguage"])
+        XCTAssertEqual(defaults.persistentDomain(forName: suiteName)?["AppleLanguages"] as? [String], ["ru"])
     }
 
     @MainActor
