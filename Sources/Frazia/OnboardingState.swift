@@ -2,14 +2,44 @@ import AppKit
 import Combine
 
 enum OnboardingStep: Int, CaseIterable, Identifiable {
-    case microphone, accessibility, recognition, tryIt
+    case access = 0
+    case recognition = 1
+    case tryIt = 2
+
     var id: Int { rawValue }
     var title: String {
         switch self {
-        case .microphone: return String(localized: "Microphone")
-        case .accessibility: return String(localized: "Accessibility")
+        case .access: return String(localized: "Access")
         case .recognition: return String(localized: "Recognition")
         case .tryIt: return String(localized: "Try dictation")
+        }
+    }
+
+    var storageName: String {
+        switch self {
+        case .access: return "access"
+        case .recognition: return "recognition"
+        case .tryIt: return "tryIt"
+        }
+    }
+
+    init?(storageName: String) {
+        switch storageName {
+        case "access": self = .access
+        case "recognition": self = .recognition
+        case "tryIt": self = .tryIt
+        default: return nil
+        }
+    }
+
+    /// Migrates pre-unified integer steps:
+    /// 0 (microphone) and 1 (accessibility) -> .access, 2 -> .recognition, 3 -> .tryIt.
+    static func fromLegacyStepNumber(_ value: Int) -> OnboardingStep {
+        switch value {
+        case 0, 1: return .access
+        case 2: return .recognition
+        case 3: return .tryIt
+        default: return .access
         }
     }
 }
@@ -27,19 +57,27 @@ final class OnboardingState: ObservableObject {
     init(defaults: UserDefaults = .standard, onOutcome: @escaping (Outcome) -> Void = { _ in }) {
         self.defaults = defaults
         self.onOutcome = onOutcome
-        step = OnboardingStep(rawValue: defaults.integer(forKey: "onboarding.step")) ?? .microphone
+        if let name = defaults.string(forKey: "onboarding.stepName"),
+           let restored = OnboardingStep(storageName: name) {
+            step = restored
+        } else if defaults.object(forKey: "onboarding.step") != nil {
+            step = OnboardingStep.fromLegacyStepNumber(defaults.integer(forKey: "onboarding.step"))
+        } else {
+            step = .access
+        }
         outcome = defaults.string(forKey: "onboarding.outcome").flatMap(Outcome.init(rawValue:))
     }
 
     func go(to step: OnboardingStep) {
         self.step = step
+        defaults.set(step.storageName, forKey: "onboarding.stepName")
         defaults.set(step.rawValue, forKey: "onboarding.step")
     }
 
     func restart() {
         outcome = nil
         defaults.removeObject(forKey: "onboarding.outcome")
-        go(to: .microphone)
+        go(to: .access)
     }
 
     func skip() { save(.skipped) }
@@ -111,8 +149,7 @@ struct OnboardingReadiness {
 
     func canContinue(from step: OnboardingStep, trialSucceeded: Bool) -> Bool {
         switch step {
-        case .microphone: return microphone
-        case .accessibility: return accessibility
+        case .access: return microphone && accessibility
         case .recognition: return engine
         case .tryIt: return readyForTrial && trialSucceeded
         }
@@ -147,7 +184,7 @@ struct OnboardingSetupErrorTracker {
     mutating func noteSkip(at step: OnboardingStep,
                            accessibilityTrusted: Bool,
                            analytics: AnalyticsClient?) {
-        guard !accessibilityTrusted, step == .accessibility || attemptedAccessibilityAction else { return }
+        guard !accessibilityTrusted, step == .access || attemptedAccessibilityAction else { return }
         report(stage: .accessibility, code: .permissionNotGranted, analytics: analytics)
     }
 

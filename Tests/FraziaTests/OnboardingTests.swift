@@ -18,7 +18,7 @@ final class OnboardingTests: XCTestCase {
         d.set("small", forKey: "localModelID")
         let first = OnboardingState(defaults: d)
         XCTAssertTrue(first.needsPresentation)
-        XCTAssertEqual(first.step, .microphone)
+        XCTAssertEqual(first.step, .access)
         first.go(to: .recognition)
         let restarted = OnboardingState(defaults: d)
         XCTAssertTrue(restarted.needsPresentation)
@@ -35,16 +35,26 @@ final class OnboardingTests: XCTestCase {
     }
 
     @MainActor
+    func testLegacyStepNumbersMigrateToUnifiedAccessStep() {
+        for (legacyRaw, expected) in [(0, OnboardingStep.access), (1, .access), (2, .recognition), (3, .tryIt)] {
+            let d = defaults()
+            d.set(legacyRaw, forKey: "onboarding.step")
+            let restored = OnboardingState(defaults: d)
+            XCTAssertEqual(restored.step, expected, "legacy rawValue \(legacyRaw)")
+        }
+    }
+
+    @MainActor
     func testSkipIsExplicitAndDifferentFromSuccessAndCanBeReopened() {
         let d = defaults()
         let setup = OnboardingState(defaults: d)
-        setup.go(to: .accessibility)
+        setup.go(to: .access)
         setup.skip()
         XCTAssertEqual(OnboardingState(defaults: d).outcome, .skipped)
         XCTAssertFalse(setup.needsPresentation)
         setup.restart()
         XCTAssertTrue(setup.needsPresentation)
-        XCTAssertEqual(setup.step, .microphone)
+        XCTAssertEqual(setup.step, .access)
         XCTAssertNil(OnboardingState(defaults: d).outcome)
     }
 
@@ -55,11 +65,14 @@ final class OnboardingTests: XCTestCase {
         d.set("unknown", forKey: "onboarding.outcome")
         let setup = OnboardingState(defaults: d)
         XCTAssertTrue(setup.needsPresentation)
-        XCTAssertEqual(setup.step, .microphone)
+        XCTAssertEqual(setup.step, .access)
     }
 
     func testReadinessIsRecheckedEvenAfterReachingTheTrial() {
         let ready = OnboardingReadiness(microphone: true, accessibility: true, engine: true, shortcut: true)
+        XCTAssertTrue(ready.canContinue(from: .access, trialSucceeded: false))
+        XCTAssertFalse(OnboardingReadiness(microphone: true, accessibility: false, engine: true, shortcut: true).canContinue(from: .access, trialSucceeded: false))
+        XCTAssertFalse(OnboardingReadiness(microphone: false, accessibility: true, engine: true, shortcut: true).canContinue(from: .access, trialSucceeded: false))
         XCTAssertTrue(ready.canContinue(from: .tryIt, trialSucceeded: true))
         XCTAssertFalse(ready.canContinue(from: .tryIt, trialSucceeded: false))
         for missing in 0..<4 {
@@ -188,7 +201,7 @@ final class OnboardingTests: XCTestCase {
 
         // An unavailable client never records events, including setup errors.
         tracker.noteAccessibilityResetRequested(analytics: unavailable)
-        tracker.noteSkip(at: .accessibility, accessibilityTrusted: false, analytics: unavailable)
+        tracker.noteSkip(at: .access, accessibilityTrusted: false, analytics: unavailable)
         tracker.noteWindowClosed(accessibilityTrusted: false, analytics: unavailable)
         XCTAssertEqual(unavailable.pendingCount, 0)
 
@@ -223,7 +236,7 @@ final class OnboardingTests: XCTestCase {
         var resetAndSkipTracker = OnboardingSetupErrorTracker()
         resetAndSkipTracker.noteAccessibilityResetRequested(analytics: client)
         resetAndSkipTracker.noteAccessibilityResetRequested(analytics: client)
-        resetAndSkipTracker.noteSkip(at: .accessibility, accessibilityTrusted: false, analytics: client)
+        resetAndSkipTracker.noteSkip(at: .access, accessibilityTrusted: false, analytics: client)
         resetAndSkipTracker.noteWindowClosed(accessibilityTrusted: false, analytics: client)
         XCTAssertEqual(
             try queuedSetupErrors(in: d),
