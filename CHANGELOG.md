@@ -4,6 +4,14 @@
 
 ## English
 
+### Frazia 1.2.4 (16)
+
+- **Guided Accessibility setup right in System Settings:** Clicking **Allow…** now animates the permission card directly into the bottom of **System Settings** with a draggable **Frazia** pill you can drop straight onto the list above, plus a **Back (`<`)** button to return to Frazia and an automatic fallback to reset an outdated entry if needed.
+- **Unified Access screen in Onboarding and Settings:** Onboarding is now streamlined from four steps to three (**Access → Recognition → Try dictation**) with Microphone and Accessibility cards side by side and a compact inline microphone check; **Settings → General → Access** and the Settings banner use the same guided permission cards.
+- **Smoother permission handoff:** Frazia keeps both windows visible side by side when System Settings overlaps, honors **Reduce Motion**, and automatically returns focus to Frazia as soon as access is granted.
+
+[Download and full release notes](https://github.com/dvoineu/VoiceHelper-downloads/releases/tag/v1.2.4-build.16).
+
 ### Frazia 1.2.3 (15)
 
 - **Reliable long dictations with Gemma 4 Audio:** Multi-minute recordings are now automatically split on natural pauses (with a safe 28-second ceiling per chunk) strictly in memory, preventing context overflows or stalls without writing temporary audio files to disk.
@@ -97,6 +105,14 @@ First public Developer ID signed and Apple notarized DMG/ZIP for Apple Silicon, 
 [Previous release](https://github.com/dvoineu/VoiceHelper-downloads/releases/tag/v1.1-build.3).
 
 ## Русский
+
+### Frazia 1.2.4 (16)
+
+- **Интерактивная выдача доступа прямо в Системных настройках:** при нажатии **«Разрешить…»** карточка доступа плавно переносится в нижнюю часть **Системных настроек** с перетаскиваемой таблеткой **Frazia**, которую можно сразу перетащить в список выше, а также с кнопкой возврата **`<`** и автоматической подсказкой сброса устаревшей записи при необходимости.
+- **Единый экран «Доступ» в онбординге и Настройках:** онбординг сокращён с четырёх шагов до трёх (**Доступ → Распознавание → Пробная диктовка**) с обеими карточками разрешений на одном экране и компактной проверкой микрофона; тот же перенос работает из **Настройки → Основное → Доступ** и верхнего баннера настроек.
+- **Аккуратный возврат в приложение:** Frazia раздвигает окна рядом, если Системные настройки открылись поверх, учитывает системный режим **Уменьшение движения** и автоматически возвращает фокус в Frazia сразу после выдачи доступа.
+
+[Скачать и прочитать полное описание](https://github.com/dvoineu/VoiceHelper-downloads/releases/tag/v1.2.4-build.16).
 
 ### Frazia 1.2.3 (15)
 
