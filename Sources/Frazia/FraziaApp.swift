@@ -28,6 +28,7 @@ enum FraziaMain {
             return
         }
         #endif
+        AppSettingsPersistence.migrateLegacyInterfaceLanguage()
         #if !DEBUG
         if AppIdentity.allowsProductionAnalytics() {
             AnalyticsClient.classifyAtLaunch()

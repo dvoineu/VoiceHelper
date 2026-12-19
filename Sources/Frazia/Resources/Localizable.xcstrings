@@ -4505,22 +4505,6 @@
         }
       }
     },
-    "Interface language": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Interface language"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Язык интерфейса"
-          }
-        }
-      }
-    },
     "Interrupted": {
       "localizations": {
         "en": {
@@ -6954,22 +6938,6 @@
         }
       }
     },
-    "Restart": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Restart"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Перезапустить"
-          }
-        }
-      }
-    },
     "Restore": {
       "localizations": {
         "en": {
@@ -8221,22 +8189,6 @@
         }
       }
     },
-    "System default": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "System default"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Как в системе"
-          }
-        }
-      }
-    },
     "Tab": {
       "localizations": {
         "en": {
@@ -8249,22 +8201,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tab"
-          }
-        }
-      }
-    },
-    "Takes effect after restarting Frazia": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Takes effect after restarting Frazia"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Применится после перезапуска Frazia"
           }
         }
       }

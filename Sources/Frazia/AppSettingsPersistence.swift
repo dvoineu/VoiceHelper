@@ -41,12 +41,24 @@ enum AppSettingsPersistence {
         }
     }
 
+    /// Clears the deprecated in-app `interfaceLanguage` override and the
+    /// matching `AppleLanguages` value it wrote, while leaving any per-app
+    /// language configured directly in macOS System Settings untouched.
+    static func migrateLegacyInterfaceLanguage(defaults: UserDefaults = .standard) {
+        guard let stored = defaults.string(forKey: "interfaceLanguage") else { return }
+        defaults.removeObject(forKey: "interfaceLanguage")
+        if !stored.isEmpty, defaults.stringArray(forKey: "AppleLanguages") == [stored] {
+            defaults.removeObject(forKey: "AppleLanguages")
+        }
+    }
+
     @MainActor
     static func load(
         into state: AppState,
         defaults: UserDefaults = .standard,
         environment: [String: String] = ProcessInfo.processInfo.environment
     ) {
+        migrateLegacyInterfaceLanguage(defaults: defaults)
         state.settingsTab = AppState.SettingsTab.migrated(stored: defaults.string(forKey: "settingsTab"))
         if let raw = defaults.string(forKey: "provider"), let value = STTProvider(rawValue: raw) {
             state.provider = value
