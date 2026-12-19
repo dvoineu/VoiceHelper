@@ -47,6 +47,7 @@ final class PermissionGuideCoordinator: ObservableObject {
 
     var activeTarget: PermissionGuideTarget? { phase.target }
     var isActive: Bool { phase != .idle }
+    var activePanelFrame: CGRect? { panel?.frame }
 
     func isDetached(sourceID: String) -> Bool {
         guard activeSourceID == sourceID else { return false }
@@ -73,6 +74,7 @@ final class PermissionGuideCoordinator: ObservableObject {
     private let resetAccessibility: () async -> Bool
     private let reduceMotionProvider: () -> Bool
     private let screenProvider: () -> [OverlayScreen]
+    private let bundleURLProvider: () -> URL
 
     private var anchors: [String: WeakAnchor] = [:]
     private var panel: PermissionGuideWindow?
@@ -99,7 +101,8 @@ final class PermissionGuideCoordinator: ObservableObject {
         reduceMotionProvider: @escaping () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion },
         screenProvider: @escaping () -> [OverlayScreen] = {
             NSScreen.screens.map { OverlayScreen(frame: $0.frame, visibleFrame: $0.visibleFrame) }
-        }
+        },
+        bundleURLProvider: @escaping () -> URL = { Bundle.main.bundleURL }
     ) {
         self.tracker = tracker ?? LiveSystemSettingsTracker()
         self.openSettings = openSettings
@@ -107,6 +110,7 @@ final class PermissionGuideCoordinator: ObservableObject {
         self.resetAccessibility = resetAccessibility
         self.reduceMotionProvider = reduceMotionProvider
         self.screenProvider = screenProvider
+        self.bundleURLProvider = bundleURLProvider
     }
 
     // MARK: - Source Anchors
@@ -151,7 +155,7 @@ final class PermissionGuideCoordinator: ObservableObject {
 
         let effectiveDrop = (allowAppDrop ?? target.supportsAppDrop)
             && target.supportsAppDrop
-            && Bundle.main.bundleURL.pathExtension == "app"
+            && bundleURLProvider().pathExtension == "app"
 
         let currentSession = UUID()
         sessionID = currentSession
@@ -362,7 +366,7 @@ final class PermissionGuideCoordinator: ObservableObject {
 
         if reduceMotionProvider() {
             appearance = .dock
-            guideWindow.setFrame(targetRect, display: true)
+            applyPanelFrame(targetRect, to: guideWindow)
             guideWindow.alphaValue = 0
             guideWindow.orderFront(nil)
             phase = .flyingOut(target)
@@ -374,6 +378,7 @@ final class PermissionGuideCoordinator: ObservableObject {
             guard !Task.isCancelled, self.sessionID == sessionID else { return }
         } else {
             appearance = .card
+            applyPanelFrame(startRect, to: guideWindow)
             guideWindow.alphaValue = 1
             guideWindow.orderFront(nil)
             phase = .flyingOut(target)
@@ -420,7 +425,6 @@ final class PermissionGuideCoordinator: ObservableObject {
     private func trackSystemSettingsAndPermission(sessionID: UUID, target: PermissionGuideTarget) async {
         var missingTicks = 0
         var permissionTick = 0
-        var lastAppliedFrame = panel?.frame ?? .zero
         var wasHiddenForOcclusion = false
 
         while !Task.isCancelled && self.sessionID == sessionID {
@@ -448,9 +452,8 @@ final class PermissionGuideCoordinator: ObservableObject {
                         height: desiredDockHeight(for: target),
                         screens: screenProvider()
                     )
-                    if !framesApproximatelyEqual(desired, lastAppliedFrame) {
-                        panel.setFrame(desired, display: true)
-                        lastAppliedFrame = desired
+                    if !framesApproximatelyEqual(desired, panel.frame) {
+                        applyPanelFrame(desired, to: panel)
                     }
                 }
             } else if !tracker.isSystemAuthActive() {
@@ -531,14 +534,26 @@ final class PermissionGuideCoordinator: ObservableObject {
             screens: screenProvider()
         )
         if animated && !reduceMotionProvider() {
-            NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0.20
-                ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-                panel.animator().setFrame(targetFrame, display: true)
+            let start = panel.frame
+            let currentSession = sessionID
+            Task { @MainActor [weak self, weak panel] in
+                guard let self, let panel else { return }
+                await self.animatePanelFrame(
+                    panel,
+                    from: start,
+                    to: targetFrame,
+                    duration: 0.18,
+                    sessionID: currentSession
+                )
             }
         } else {
-            panel.setFrame(targetFrame, display: true)
+            applyPanelFrame(targetFrame, to: panel)
         }
+    }
+
+    private func applyPanelFrame(_ frame: CGRect, to window: PermissionGuideWindow) {
+        window.lockedFrame = frame
+        window.setFrame(frame, display: true)
     }
 
     private func desiredDockHeight(for target: PermissionGuideTarget) -> CGFloat {
@@ -576,18 +591,19 @@ final class PermissionGuideCoordinator: ObservableObject {
                 coordinator: self,
                 target: target,
                 appName: Self.appDisplayName,
-                bundleURL: Bundle.main.bundleURL,
+                bundleURL: bundleURLProvider(),
                 appIcon: NSApplication.shared.applicationIconImage ?? NSImage(named: NSImage.applicationIconName) ?? NSImage()
             )
         )
         host.autoresizingMask = [.width, .height]
         host.frame = CGRect(origin: .zero, size: initialFrame.size)
+        window.lockedFrame = initialFrame
         window.contentView = host
         return window
     }
 
     private func animatePanelFrame(
-        _ panel: NSPanel,
+        _ panel: PermissionGuideWindow,
         from start: CGRect,
         to end: CGRect,
         duration: TimeInterval,
@@ -599,7 +615,7 @@ final class PermissionGuideCoordinator: ObservableObject {
             let elapsed = CACurrentMediaTime() - startTime
             let progress = duration > 0 ? CGFloat(min(1, elapsed / duration)) : 1
             let rect = PermissionGuidePlacement.interpolatedRect(from: start, to: end, progress: progress)
-            panel.setFrame(rect, display: true)
+            applyPanelFrame(rect, to: panel)
             if progress >= 1 { break }
             try? await Task.sleep(nanoseconds: frameIntervalNs)
         }
@@ -627,11 +643,43 @@ final class PermissionGuideCoordinator: ObservableObject {
 // MARK: - Non-Activating Floating Window & First-Mouse Hosting View
 
 private final class PermissionGuideWindow: NSPanel {
+    /// Explicit frame owned by `PermissionGuideCoordinator`. Prevents AppKit or
+    /// `NSHostingView` Auto Layout from ever resizing or shifting the panel.
+    var lockedFrame: CGRect?
+
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
+
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        lockedFrame ?? frameRect
+    }
+
+    override func setFrame(_ frameRect: NSRect, display flag: Bool) {
+        super.setFrame(lockedFrame ?? frameRect, display: flag)
+    }
+
+    override func setFrame(_ frameRect: NSRect, display displayFlag: Bool, animate animateFlag: Bool) {
+        super.setFrame(lockedFrame ?? frameRect, display: displayFlag, animate: animateFlag)
+    }
+
+    override func setContentSize(_ size: NSSize) {
+        super.setContentSize(lockedFrame?.size ?? size)
+    }
 }
 
 private final class PermissionGuideHostingView<Content: View>: NSHostingView<Content> {
+    required init(rootView: Content) {
+        super.init(rootView: rootView)
+        // Coordinator owns `panel.frame` explicitly; never let SwiftUI state
+        // updates (hover/click/nudge) resize the floating panel via Auto Layout.
+        sizingOptions = []
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override var needsPanelToBecomeKey: Bool { false }
 }

@@ -209,7 +209,8 @@ final class PermissionGuideTests: XCTestCase {
             checkGranted: { _ in granted },
             resetAccessibility: { true },
             reduceMotionProvider: { true },
-            screenProvider: { [self.primary] }
+            screenProvider: { [self.primary] },
+            bundleURLProvider: { URL(fileURLWithPath: "/Applications/Frazia.app") }
         )
 
         // Create a real off-screen anchor window so source geometry resolves deterministically.
@@ -239,6 +240,25 @@ final class PermissionGuideTests: XCTestCase {
         XCTAssertEqual(openedPanes, [.accessibility])
         XCTAssertTrue(coordinator.isDetached(sourceID: "onboarding.accessibility"))
         XCTAssertTrue(coordinator.isAnotherCardActive(excluding: "onboarding.microphone"))
+
+        // Regression: clicking or interacting with the pill must never let NSHostingView
+        // Auto Layout resize or shift the floating panel away from the dock frame.
+        let expectedDock = PermissionGuidePlacement.dockFrame(
+            for: tracker.snapshot!.frame,
+            height: PermissionGuidePlacement.dockHeightDrag,
+            screens: [primary]
+        )
+        coordinator.handlePillTappedWithoutDrag()
+        coordinator.handleDragBegan()
+        try? await Task.sleep(nanoseconds: 80_000_000)
+        if let liveFrame = coordinator.activePanelFrame {
+            XCTAssertEqual(liveFrame.height, expectedDock.height, accuracy: 1.0)
+            XCTAssertEqual(liveFrame.minY, expectedDock.minY, accuracy: 1.0)
+            XCTAssertEqual(liveFrame.width, expectedDock.width, accuracy: 1.0)
+        } else {
+            XCTFail("Expected active panel frame while attached")
+        }
+        coordinator.handleDragEnded([])
 
         coordinator.returnToSource()
         await waitUntil(timeoutSeconds: 2.0) { coordinator.phase == .idle }
