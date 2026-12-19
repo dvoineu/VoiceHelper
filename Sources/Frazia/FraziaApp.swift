@@ -456,6 +456,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             window.setContentSize(NSSize(width: 720, height: 540))
             window.contentMinSize = NSSize(width: 720, height: 540)
             window.isReleasedWhenClosed = false
+            window.delegate = self
             window.center()
             settingsWindow = window
         }
@@ -487,7 +488,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     }
 
     func windowWillClose(_ notification: Notification) {
-        guard let window = notification.object as? NSWindow, window === onboardingWindow else { return }
+        guard let window = notification.object as? NSWindow else { return }
+        if window === settingsWindow {
+            PermissionGuideCoordinator.shared.cancel(ifSourcePrefix: "settings.")
+            return
+        }
+        guard window === onboardingWindow else { return }
+        PermissionGuideCoordinator.shared.cancel(ifSourcePrefix: "onboarding.")
         if state.onboardingTrial?.hasRecording == true, state.phase != .idle { state.cancelDictation() }
         state.stopMicrophoneTest()
         state.onboardingTrial = nil

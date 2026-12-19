@@ -1,10 +1,12 @@
 import AppKit
+import AVFoundation
 import SwiftUI
 
 struct OnboardingView: View {
     @ObservedObject var state: AppState
     @ObservedObject var onboarding: OnboardingState
     @ObservedObject private var models = ModelStore.shared
+    @ObservedObject private var permissionGuide = PermissionGuideCoordinator.shared
     @StateObject private var trial = OnboardingTrial()
     @State private var microphone = Permissions.microphoneAuthorized
     @State private var accessibility = Permissions.accessibilityTrusted
@@ -77,9 +79,9 @@ struct OnboardingView: View {
                     .help(String(localized: "Dictation may need more setup. You can return from Settings → General."))
                     .disabled(state.phase != .idle)
                 Spacer()
-                if onboarding.step != .microphone {
+                if onboarding.step != .access {
                     Button(String(localized: "Back")) {
-                        move(to: OnboardingStep(rawValue: onboarding.step.rawValue - 1) ?? .microphone)
+                        move(to: OnboardingStep(rawValue: onboarding.step.rawValue - 1) ?? .access)
                     }
                     .disabled(state.phase != .idle)
                 }
@@ -100,12 +102,16 @@ struct OnboardingView: View {
         .task {
             var ticks = 0
             while !Task.isCancelled {
-                refreshPermissions(includeEnvironment: ticks % 5 == 0)
+                refreshPermissions(includeEnvironment: ticks % 10 == 0)
                 ticks += 1
-                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                try? await Task.sleep(nanoseconds: 500_000_000)
             }
         }
+        .onChange(of: permissionGuide.phase) { _ in
+            refreshPermissions()
+        }
         .onDisappear {
+            permissionGuide.cancel(ifSourcePrefix: "onboarding.")
             let trusted = accessibility || Permissions.accessibilityTrusted
             setupErrors.noteWindowClosed(accessibilityTrusted: trusted, analytics: activeAnalytics)
             state.stopMicrophoneTest()
@@ -115,77 +121,92 @@ struct OnboardingView: View {
 
     @ViewBuilder private var content: some View {
         switch onboarding.step {
-        case .microphone:
-            VStack(alignment: .leading, spacing: 12) {
-                Text(String(localized: "Frazia types what you say")).font(.title2.bold())
-                SettingCaption(String(localized: "First, allow microphone access and check that your voice reaches the green zone."))
-                if microphone {
-                    StatusBadge(String(localized: "Allowed"), tone: .success)
-                    Form { MicrophoneSection(state: state, devices: state.audioDevices) }
-                        .formStyle(.grouped)
-                } else {
-                    Button(String(localized: "Allow Microphone…")) {
-                        Task {
-                            _ = await Permissions.requestMicrophone()
-                            refreshPermissions()
-                            if !microphone {
-                                reportSetupError(stage: .microphone, code: .permissionNotGranted)
-                                Permissions.openSystemSettings(.microphone)
-                            }
-                        }
-                    }
-                    SettingCaption(String(localized: "If access is denied or restricted, allow Frazia in System Settings → Privacy & Security → Microphone."))
-                    Spacer()
-                }
-                if !state.microphoneTestMessage.isEmpty {
-                    SettingCaption(state.microphoneTestMessage)
-                }
-                SettingCaption(String(localized: "You can close this window and resume later. Skip setup leaves dictation unconfigured."))
-            }.padding(24)
-        case .accessibility:
+        case .access:
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    Image(systemName: "accessibility").font(.system(size: 40)).foregroundStyle(Tone.accent.color)
-                    Text(String(localized: "Insert text where you are typing")).font(.title2.bold())
-                    Text(String(localized: "Allow Accessibility access so Frazia can insert dictation into the focused text field."))
-                    SettingCaption(String(localized: "Enable Frazia in System Settings → Privacy & Security → Accessibility. This window checks access automatically."))
+                VStack(spacing: 20) {
+                    VStack(spacing: 8) {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .fill(Tone.accent.color.opacity(0.14))
+                            Image(systemName: "gearshape.2.fill")
+                                .font(.system(size: 24, weight: .semibold))
+                                .foregroundStyle(Tone.accent.color)
+                        }
+                        .frame(width: 52, height: 52)
+                        .accessibilityHidden(true)
+
+                        Text(String(localized: "Allow access for Frazia"))
+                            .font(.title2.bold())
+                        Text(String(localized: "Allow both so Frazia can hear your voice and insert text into any app."))
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                    }
+                    .padding(.top, 4)
+
+                    VStack(spacing: 12) {
+                        PermissionGuideCard(
+                            target: .microphone,
+                            sourceID: "onboarding.microphone",
+                            granted: microphone,
+                            coordinator: permissionGuide,
+                            onAllow: requestMicrophoneAccess
+                        )
+                        PermissionGuideCard(
+                            target: .accessibility,
+                            sourceID: "onboarding.accessibility",
+                            granted: accessibility,
+                            coordinator: permissionGuide,
+                            onAllow: requestAccessibilityAccess
+                        )
+                    }
+
                     AccessibilityEnvironmentNotices(
                         installLocation: installLocation,
                         signatureKind: signatureKind,
                         duplicateURLs: duplicateURLs,
                         isDevelopmentBuild: isDevelopmentBuild
                     )
-                    if accessibility {
-                        StatusBadge(String(localized: "Allowed"), tone: .success)
-                    } else {
-                        HStack(spacing: 10) {
-                            Button(String(localized: "Open Accessibility Settings…")) {
-                                setupErrors.noteAccessibilitySettingsOpened()
-                                Permissions.promptForAccessibility()
-                                Permissions.openSystemSettings(.accessibility)
-                            }
-                            .buttonStyle(.borderedProminent)
-                            Button(String(localized: "Reset & Request Again…")) {
-                                setupErrors.noteAccessibilityResetRequested(analytics: activeAnalytics)
-                                isResettingAccessibility = true
-                                Task {
-                                    let outcome = await Permissions.resetAndPromptForAccessibilityAsync()
-                                    resetOutcome = outcome
-                                    isResettingAccessibility = false
-                                    refreshPermissions(includeEnvironment: true)
-                                }
-                            }
-                            .disabled(isResettingAccessibility)
-                        }
-                        SettingCaption(String(localized: "Already switched on in System Settings after an update? Reset the outdated entry and turn Frazia on again."))
-                        if let resetOutcome {
-                            AccessibilityResetOutcomeNotice(outcome: resetOutcome)
-                        }
+
+                    if microphone {
+                        OnboardingMicrophoneCheckCard(state: state, devices: state.audioDevices)
                     }
-                    Spacer(minLength: 0)
+
+                    if !accessibility {
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack(alignment: .center, spacing: 10) {
+                                SettingCaption(String(localized: "Already switched on in System Settings after an update? Reset the outdated entry and turn Frazia on again."))
+                                Spacer(minLength: 8)
+                                Button(String(localized: "Reset & Request Again…")) {
+                                    setupErrors.noteAccessibilityResetRequested(analytics: activeAnalytics)
+                                    isResettingAccessibility = true
+                                    Task {
+                                        let ok = await Permissions.resetAccessibilityForGuidedSetupAsync()
+                                        resetOutcome = ok ? .resetAndPrompted : .resetFailed
+                                        isResettingAccessibility = false
+                                        refreshPermissions(includeEnvironment: true)
+                                        if ok {
+                                            startAccessibilityGuide()
+                                        }
+                                    }
+                                }
+                                .controlSize(.small)
+                                .disabled(isResettingAccessibility || permissionGuide.isActive)
+                            }
+                            if let resetOutcome {
+                                AccessibilityResetOutcomeNotice(outcome: resetOutcome)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+
+                    SettingCaption(String(localized: "You can close this window and resume later. Skip setup leaves dictation unconfigured."))
+                        .frame(maxWidth: .infinity, alignment: .center)
                 }
-                .padding(28)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: 540)
+                .padding(.horizontal, 28)
+                .padding(.vertical, 24)
+                .frame(maxWidth: .infinity)
             }
             .onChange(of: accessibility) { granted in
                 if granted { resetOutcome = nil }
@@ -248,7 +269,56 @@ struct OnboardingView: View {
         return readiness.canContinue(from: step, trialSucceeded: trial.succeeded) ? Tone.success.color : Tone.attention.color
     }
 
+    private func requestMicrophoneAccess() {
+        let status = AVCaptureDevice.authorizationStatus(for: .audio)
+        if status == .notDetermined {
+            Task {
+                _ = await Permissions.requestMicrophone()
+                refreshPermissions()
+                if !microphone {
+                    reportSetupError(stage: .microphone, code: .permissionNotGranted)
+                    permissionGuide.start(
+                        target: .microphone,
+                        sourceID: "onboarding.microphone",
+                        allowAppDrop: false,
+                        onGranted: { refreshPermissions() }
+                    )
+                }
+            }
+        } else if !microphone {
+            reportSetupError(stage: .microphone, code: .permissionNotGranted)
+            permissionGuide.start(
+                target: .microphone,
+                sourceID: "onboarding.microphone",
+                allowAppDrop: false,
+                onGranted: { refreshPermissions() }
+            )
+        }
+    }
+
+    private func requestAccessibilityAccess() {
+        setupErrors.noteAccessibilitySettingsOpened()
+        startAccessibilityGuide()
+    }
+
+    private func startAccessibilityGuide() {
+        let allowDrop = !installLocation.needsMoveToApplications(isDevelopmentBuild: isDevelopmentBuild)
+        permissionGuide.start(
+            target: .accessibility,
+            sourceID: "onboarding.accessibility",
+            allowAppDrop: allowDrop,
+            onResetRequested: {
+                setupErrors.noteAccessibilityResetRequested(analytics: activeAnalytics)
+            },
+            onGranted: {
+                resetOutcome = nil
+                refreshPermissions(includeEnvironment: true)
+            }
+        )
+    }
+
     private func move(to step: OnboardingStep) {
+        permissionGuide.cancel(ifSourcePrefix: "onboarding.")
         state.stopMicrophoneTest()
         onboarding.go(to: step)
     }
@@ -296,10 +366,10 @@ private struct OnboardingTryView: View {
                 }
                 if !readiness.microphone {
                     InlineNotice(tone: .attention, text: String(localized: "Microphone access is needed."),
-                                 action: (String(localized: "Microphone"), { repair(.microphone) }))
+                                 action: (String(localized: "Access"), { repair(.access) }))
                 } else if !readiness.accessibility {
                     InlineNotice(tone: .attention, text: String(localized: "Accessibility access is needed."),
-                                 action: (String(localized: "Accessibility"), { repair(.accessibility) }))
+                                 action: (String(localized: "Access"), { repair(.access) }))
                 } else if !readiness.engine {
                     InlineNotice(tone: .attention, text: String(localized: "Choose a downloaded model or check your API key before trying dictation."),
                                  action: (String(localized: "Recognition"), { repair(.recognition) }))
@@ -351,4 +421,92 @@ private struct OnboardingTrialEditor: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: NSScrollView, context: Context) {}
+}
+
+private struct OnboardingMicrophoneCheckCard: View {
+    @ObservedObject var state: AppState
+    @ObservedObject var devices: AudioDeviceManager
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                Text(String(localized: "Check Microphone"))
+                    .font(.callout.weight(.semibold))
+                Spacer(minLength: 8)
+                Picker(String(localized: "Microphone"), selection: $devices.selectedUID) {
+                    Text(AppDelegate.autoMicrophoneTitle(devices)).tag("")
+                    ForEach(devices.snapshot.orderedForPicker) { input in
+                        Text(input.displayName).tag(input.uid)
+                    }
+                    if !devices.selectedUID.isEmpty,
+                       !devices.snapshot.inputs.contains(where: { $0.uid == devices.selectedUID }) {
+                        Text(String(localized: "Unavailable microphone")).tag(devices.selectedUID)
+                    }
+                }
+                .labelsHidden()
+                .frame(maxWidth: 240)
+                .disabled(state.phase != .idle)
+            }
+
+            HStack(spacing: 10) {
+                LevelMeter(level: state.microphoneTestLevel)
+                StatusBadge(state.microphoneVerdict.title, tone: state.microphoneVerdict.tone)
+            }
+
+            if let input = devices.currentInput {
+                if devices.autoSubstituted {
+                    SettingCaption(String(localized: "The system input is a virtual device, so Auto uses this microphone instead."))
+                } else if input.isVirtual {
+                    InlineNotice(
+                        tone: .attention,
+                        text: String(localized: "Virtual devices often record silence. Choose a physical microphone if recognition comes back empty.")
+                    )
+                }
+            } else {
+                InlineNotice(
+                    tone: .attention,
+                    text: String(localized: "The selected microphone is unavailable. Choose an available microphone.")
+                )
+            }
+
+            if let error = devices.error {
+                InlineNotice(tone: .failure, text: error)
+            }
+
+            SettingCaption(String(localized: "Speak in your normal voice: the bar should reach the green zone. Audio is not saved."))
+
+            if !state.microphoneTestMessage.isEmpty {
+                SettingCaption(state.microphoneTestMessage)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(Color(nsColor: .controlBackgroundColor))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+        )
+        .onAppear {
+            if state.phase == .idle { state.startMicrophoneMonitor() }
+        }
+        .onDisappear {
+            state.stopMicrophoneTest()
+        }
+        .onChange(of: state.phase) { phase in
+            if phase == .idle {
+                state.startMicrophoneMonitor()
+            } else {
+                state.stopMicrophoneTest()
+            }
+        }
+        .onChange(of: devices.selectedUID) { _ in
+            if state.phase == .idle {
+                state.stopMicrophoneTest()
+                state.startMicrophoneMonitor()
+            }
+        }
+    }
 }

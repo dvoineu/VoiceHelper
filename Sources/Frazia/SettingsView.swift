@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import Combine
 import ServiceManagement
 import SwiftUI
@@ -156,20 +157,45 @@ private final class PermissionMonitor: ObservableObject {
 private struct PermissionBanner: View {
     @ObservedObject var state: AppState
     @ObservedObject var permissions: PermissionMonitor
+    @ObservedObject private var permissionGuide = PermissionGuideCoordinator.shared
     private var micGranted: Bool { permissions.micGranted }
     private var axGranted: Bool { permissions.axGranted }
+    private let sourceID = "settings.banner"
 
     var body: some View {
         Group {
             if !micGranted || !axGranted {
-                HStack(spacing: 10) {
-                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Tone.attention.color)
-                    Text(message).font(.callout).fixedSize(horizontal: false, vertical: true)
-                    Spacer()
-                    Button(buttonTitle) { allow() }
+                Group {
+                    if permissionGuide.isDetached(sourceID: sourceID) {
+                        HStack {
+                            Spacer(minLength: 0)
+                            Text(String(localized: "Complete in System Settings"))
+                                .font(.caption.weight(.semibold))
+                                .tracking(0.8)
+                                .textCase(.uppercase)
+                                .foregroundStyle(.secondary)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(10)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .strokeBorder(Color.secondary.opacity(0.35), style: StrokeStyle(lineWidth: 1.2, dash: [6, 5]))
+                                .padding(4)
+                        )
+                    } else {
+                        HStack(spacing: 10) {
+                            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Tone.attention.color)
+                            Text(message).font(.callout).fixedSize(horizontal: false, vertical: true)
+                            Spacer()
+                            Button(buttonTitle) { allow() }
+                                .disabled(permissionGuide.isAnotherCardActive(excluding: sourceID))
+                        }
+                        .padding(10)
+                        .background(Tone.attention.fill)
+                    }
                 }
-                .padding(10)
-                .background(Tone.attention.fill)
+                .background(PermissionCardAnchor(id: sourceID, coordinator: permissionGuide))
+                .onChange(of: permissionGuide.phase) { _ in refresh() }
             }
         }
     }
@@ -192,14 +218,35 @@ private struct PermissionBanner: View {
         if !micGranted && !axGranted {
             state.settingsTab = .general
         } else if !micGranted {
-            Task {
-                _ = await Permissions.requestMicrophone()
-                refresh()
-                if !Permissions.microphoneAuthorized { Permissions.openSystemSettings(.microphone) }
+            if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
+                Task {
+                    _ = await Permissions.requestMicrophone()
+                    refresh()
+                    if !Permissions.microphoneAuthorized {
+                        permissionGuide.start(
+                            target: .microphone,
+                            sourceID: sourceID,
+                            allowAppDrop: false,
+                            onGranted: { refresh() }
+                        )
+                    }
+                }
+            } else {
+                permissionGuide.start(
+                    target: .microphone,
+                    sourceID: sourceID,
+                    allowAppDrop: false,
+                    onGranted: { refresh() }
+                )
             }
         } else {
-            Permissions.promptForAccessibility()
-            Permissions.openSystemSettings(.accessibility)
+            let allowDrop = !permissions.installLocation.needsMoveToApplications(isDevelopmentBuild: permissions.isDevelopmentBuild)
+            permissionGuide.start(
+                target: .accessibility,
+                sourceID: sourceID,
+                allowAppDrop: allowDrop,
+                onGranted: { refresh() }
+            )
         }
     }
 }
@@ -344,6 +391,7 @@ private struct GeneralTab: View {
 
 private struct PermissionStatusSection: View {
     @ObservedObject var permissions: PermissionMonitor
+    @ObservedObject private var permissionGuide = PermissionGuideCoordinator.shared
     @State private var resetOutcome: Permissions.AccessibilityResetOutcome?
     @State private var isResettingAccessibility = false
     private var micGranted: Bool { permissions.micGranted }
@@ -351,17 +399,26 @@ private struct PermissionStatusSection: View {
 
     var body: some View {
         Section(String(localized: "Access")) {
-            row(title: String(localized: "Microphone"), subtitle: String(localized: "To record your speech"), granted: micGranted) {
-                Task {
-                    _ = await Permissions.requestMicrophone()
-                    permissions.refresh()
-                    if !Permissions.microphoneAuthorized { Permissions.openSystemSettings(.microphone) }
-                }
+            VStack(spacing: 10) {
+                PermissionGuideCard(
+                    target: .microphone,
+                    sourceID: "settings.microphone",
+                    granted: micGranted,
+                    compact: true,
+                    coordinator: permissionGuide,
+                    onAllow: requestMicrophoneAccess
+                )
+                PermissionGuideCard(
+                    target: .accessibility,
+                    sourceID: "settings.accessibility",
+                    granted: axGranted,
+                    compact: true,
+                    coordinator: permissionGuide,
+                    onAllow: requestAccessibilityAccess
+                )
             }
-            row(title: String(localized: "Accessibility"), subtitle: String(localized: "To insert text where the cursor is"), granted: axGranted) {
-                Permissions.promptForAccessibility()
-                Permissions.openSystemSettings(.accessibility)
-            }
+            .listRowInsets(EdgeInsets(top: 8, leading: 10, bottom: 8, trailing: 10))
+
             if !axGranted {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(alignment: .center, spacing: 8) {
@@ -370,14 +427,17 @@ private struct PermissionStatusSection: View {
                         Button(String(localized: "Reset & Request Again…")) {
                             isResettingAccessibility = true
                             Task {
-                                let outcome = await Permissions.resetAndPromptForAccessibilityAsync()
-                                resetOutcome = outcome
+                                let ok = await Permissions.resetAccessibilityForGuidedSetupAsync()
+                                resetOutcome = ok ? .resetAndPrompted : .resetFailed
                                 isResettingAccessibility = false
                                 permissions.refresh(includeEnvironment: true)
+                                if ok {
+                                    requestAccessibilityAccess()
+                                }
                             }
                         }
                         .controlSize(.small)
-                        .disabled(isResettingAccessibility)
+                        .disabled(isResettingAccessibility || permissionGuide.isActive)
                     }
                     if let resetOutcome {
                         AccessibilityResetOutcomeNotice(outcome: resetOutcome)
@@ -394,25 +454,49 @@ private struct PermissionStatusSection: View {
         .onChange(of: axGranted) { granted in
             if granted { resetOutcome = nil }
         }
+        .onChange(of: permissionGuide.phase) { _ in
+            permissions.refresh(includeEnvironment: true)
+        }
+        .onDisappear {
+            permissionGuide.cancel(ifSourcePrefix: "settings.")
+        }
     }
 
-    private func row(title: String, subtitle: String, granted: Bool, action: @escaping () -> Void) -> some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                SettingCaption(subtitle)
+    private func requestMicrophoneAccess() {
+        if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
+            Task {
+                _ = await Permissions.requestMicrophone()
+                permissions.refresh()
+                if !Permissions.microphoneAuthorized {
+                    permissionGuide.start(
+                        target: .microphone,
+                        sourceID: "settings.microphone",
+                        allowAppDrop: false,
+                        onGranted: { permissions.refresh() }
+                    )
+                }
             }
-            Spacer()
-            if granted {
-                StatusBadge(String(localized: "Allowed"), tone: .success)
-            } else {
-                Button(String(localized: "Allow…"), action: action)
-                    .buttonStyle(.borderedProminent)
-            }
+        } else {
+            permissionGuide.start(
+                target: .microphone,
+                sourceID: "settings.microphone",
+                allowAppDrop: false,
+                onGranted: { permissions.refresh() }
+            )
         }
-        .listRowBackground(granted ? nil : Tone.attention.fill)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(Text("\(title), \(granted ? String(localized: "Allowed") : String(localized: "Not allowed"))"))
+    }
+
+    private func requestAccessibilityAccess() {
+        let allowDrop = !permissions.installLocation.needsMoveToApplications(isDevelopmentBuild: permissions.isDevelopmentBuild)
+        permissionGuide.start(
+            target: .accessibility,
+            sourceID: "settings.accessibility",
+            allowAppDrop: allowDrop,
+            onGranted: {
+                resetOutcome = nil
+                permissions.refresh(includeEnvironment: true)
+            }
+        )
     }
 }
 

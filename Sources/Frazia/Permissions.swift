@@ -254,6 +254,23 @@ enum Permissions {
         return resetOK ? .resetAndPrompted : .resetFailed
     }
 
+    /// Clears a stale or disabled Accessibility entry without showing the legacy
+    /// modal prompt, then reopens the Accessibility pane for the guided drag flow.
+    @MainActor
+    static func resetAccessibilityForGuidedSetupAsync(
+        bundleID: String? = Bundle.main.bundleIdentifier
+    ) async -> Bool {
+        guard isValidResetBundleID(bundleID), let bundleID else {
+            openSystemSettings(.accessibility)
+            return false
+        }
+        let resetOK = await Task.detached(priority: .userInitiated) {
+            runTCCAccessibilityReset(bundleID: bundleID)
+        }.value
+        openSystemSettings(.accessibility)
+        return resetOK
+    }
+
     private static func runTCCAccessibilityReset(bundleID: String) -> Bool {
         guard isValidResetBundleID(bundleID) else { return false }
         let process = Process()

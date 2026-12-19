@@ -561,6 +561,22 @@
         }
       }
     },
+    "Access granted": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Access granted"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Доступ разрешён"
+          }
+        }
+      }
+    },
     "Accessibility": {
       "localizations": {
         "en": {
@@ -769,6 +785,22 @@
         }
       }
     },
+    "Allow access for Frazia": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow access for Frazia"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Разрешите доступ для Frazia"
+          }
+        }
+      }
+    },
     "Allow access so Frazia can hear you.": {
       "localizations": {
         "en": {
@@ -781,6 +813,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Разрешите доступ, чтобы Frazia слышал вас."
+          }
+        }
+      }
+    },
+    "Allow both so Frazia can hear your voice and insert text into any app.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow both so Frazia can hear your voice and insert text into any app."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Разрешите оба доступа, чтобы Frazia слышал голос и вставлял текст в любое приложение."
           }
         }
       }
@@ -829,6 +877,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Уже назначено для «%@»."
+          }
+        }
+      }
+    },
+    "Already in the list? Turn %@ on above, or clear the outdated entry.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Already in the list? Turn %@ on above, or clear the outdated entry."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Уже в списке? Включите %@ выше или сбросьте устаревшую запись."
           }
         }
       }
@@ -2026,6 +2090,22 @@
         }
       }
     },
+    "Complete in System Settings": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Complete in System Settings"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Завершите в Системных настройках"
+          }
+        }
+      }
+    },
     "Connect website visit…": {
       "localizations": {
         "en": {
@@ -3069,6 +3149,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Скачиваю модель %@"
+          }
+        }
+      }
+    },
+    "Drag %@ into the list above": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drag %@ into the list above"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Перетащите %@ в список выше"
           }
         }
       }
@@ -4597,6 +4693,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "Последняя"
+          }
+        }
+      }
+    },
+    "Let Frazia hear your voice when you dictate.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Let Frazia hear your voice when you dictate."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Чтобы Frazia слышал вас во время диктовки."
+          }
+        }
+      }
+    },
+    "Let Frazia insert text where you are typing.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Let Frazia insert text where you are typing."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Чтобы Frazia вставлял текст туда, где стоит курсор."
           }
         }
       }
@@ -6810,6 +6938,22 @@
         }
       }
     },
+    "Reset Entry": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset Entry"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сбросить запись"
+          }
+        }
+      }
+    },
     "Restart": {
       "localizations": {
         "en": {
@@ -6886,6 +7030,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Return"
+          }
+        }
+      }
+    },
+    "Return to Frazia": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Return to Frazia"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вернуться в Frazia"
           }
         }
       }
@@ -9194,6 +9354,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Турецкий"
+          }
+        }
+      }
+    },
+    "Turn %@ on in the list above": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn %@ on in the list above"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Включите %@ в списке выше"
           }
         }
       }
