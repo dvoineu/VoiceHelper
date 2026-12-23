@@ -22,6 +22,7 @@
   <img src="https://img.shields.io/badge/Apple_Silicon-M1%E2%80%93M5-111827" alt="Apple Silicon M1–M5">
   <img src="https://img.shields.io/badge/Privacy-100%25_Offline_%C2%B7_RAM_Only-16A34A" alt="100% 离线 · 仅驻留内存">
   <a href="https://github.com/dvoineu/homebrew-tap"><img src="https://img.shields.io/badge/Homebrew-dvoineu%2Ftap%2Ffrazia-F59E0B?logo=homebrew&logoColor=white" alt="Homebrew Cask"></a>
+  <a href="../LICENSE"><img src="https://img.shields.io/badge/License-MIT-64748B" alt="MIT 许可证"></a>
 </p>
 
 <p>
@@ -162,4 +163,4 @@ Frazia 会自动识别你的 Mac 芯片与内存，并在 **Settings → Recogni
 想从源码构建、了解 Swift / MLX / Whisper 架构、运行测试或参与贡献？
 
 - **[开发者指南 (EN)](DEVELOPMENT.md)** — `./build.sh` 构建说明、项目结构、测试、诊断参数与技术限制
-- **[贡献流程](../AGENTS.md)** · **[更新日志](../CHANGELOG.md)** · **[Issues](https://github.com/dvoineu/VoiceHelper/issues)**
+- **[贡献流程](../AGENTS.md)** · **[更新日志](../CHANGELOG.md)** · **[Issues](https://github.com/dvoineu/VoiceHelper/issues)** · **[MIT 许可证](../LICENSE)**

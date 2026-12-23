@@ -22,6 +22,7 @@
   <img src="https://img.shields.io/badge/Apple_Silicon-M1%E2%80%93M5-111827" alt="Apple Silicon M1–M5">
   <img src="https://img.shields.io/badge/Privacy-100%25_Offline_%C2%B7_RAM_Only-16A34A" alt="100% Офлайн · только в RAM">
   <a href="https://github.com/dvoineu/homebrew-tap"><img src="https://img.shields.io/badge/Homebrew-dvoineu%2Ftap%2Ffrazia-F59E0B?logo=homebrew&logoColor=white" alt="Homebrew Cask"></a>
+  <a href="../LICENSE"><img src="https://img.shields.io/badge/License-MIT-64748B" alt="Лицензия MIT"></a>
 </p>
 
 <p>
@@ -178,4 +179,4 @@ Frazia сама оценивает чип и память вашего Mac и п
 
 - **[Гайд разработчика (EN)](DEVELOPMENT.md)** — сборка `./build.sh`, структура проекта, тесты, диагностические флаги и технические лимиты
 - **[Процесс разработки](../AGENTS.md)** — Issues, ветки и Pull Requests
-- **[История версий](../CHANGELOG.md#русский)** · **[Issues](https://github.com/dvoineu/VoiceHelper/issues)** · **[Релизы](https://github.com/dvoineu/VoiceHelper-downloads/releases)**
+- **[История версий](../CHANGELOG.md#русский)** · **[Issues](https://github.com/dvoineu/VoiceHelper/issues)** · **[Релизы](https://github.com/dvoineu/VoiceHelper-downloads/releases)** · **[Лицензия MIT](../LICENSE)**
