@@ -1,37 +1,37 @@
-name: Ошибка
-description: Сообщить о сбое или неверном поведении Frazia.
+name: Bug Report
+description: Report a crash, incorrect behavior, or regression in Frazia (English or Russian welcome).
 labels: [bug]
 body:
   - type: textarea
     id: problem
     attributes:
-      label: Что происходит
-      description: Опишите наблюдаемую ошибку и её влияние.
+      label: What happened?
+      description: Describe the bug and its impact clearly.
     validations:
       required: true
   - type: textarea
     id: steps
     attributes:
-      label: Как воспроизвести
-      description: Укажите последовательность действий и частоту ошибки.
+      label: Steps to reproduce
+      description: List the exact steps and how often it happens.
     validations:
       required: true
   - type: textarea
     id: expected
     attributes:
-      label: Ожидаемый результат
-      description: Как должно работать приложение и как проверить исправление.
+      label: Expected behavior
+      description: What should have happened instead?
     validations:
       required: true
   - type: textarea
     id: environment
     attributes:
-      label: Окружение
-      description: Версия Frazia и macOS, процессор, движок распознавания, модель, микрофон и приложение для вставки текста.
+      label: Environment
+      description: Frazia version, macOS version, Mac chip (e.g. M1/M3/M4), RAM, recognition mode/engine, microphone, and target app.
     validations:
       required: true
   - type: textarea
     id: evidence
     attributes:
-      label: Дополнительные материалы
-      description: Приложите обезличенные логи или снимки экрана. Удалите ключи API, записи речи и личный текст.
+      label: Logs or screenshots (optional)
+      description: Attach redacted logs (from ~/Library/Logs/Frazia.log) or screenshots. Remove API keys, voice recordings, and private text before uploading.

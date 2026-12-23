@@ -1,38 +1,36 @@
-name: Доработка или рефакторинг
-description: Предложить функцию, изменение кода, документации или процесса.
+name: Feature Request or Improvement
+description: Propose a new feature, UX improvement, refactor, or documentation update (English or Russian welcome).
 labels: [enhancement]
 body:
   - type: dropdown
     id: kind
     attributes:
-      label: Тип изменения
+      label: Type of change
       options:
-        - Новая функция
-        - Улучшение существующей функции
-        - Рефакторинг
-        - Сборка и инфраструктура
-        - Документация
+        - New feature
+        - Improvement to an existing feature
+        - Refactor
+        - Build & infrastructure
+        - Documentation
     validations:
       required: true
   - type: textarea
     id: problem
     attributes:
-      label: Проблема и польза
-      description: Какую задачу нужно решить и кому это поможет.
+      label: Problem & motivation
+      description: What problem does this solve, and who benefits?
     validations:
       required: true
   - type: textarea
     id: scope
     attributes:
-      label: Предлагаемое изменение
-      description: Опишите результат, границы задачи и связанные Issues.
+      label: Proposed solution
+      description: Describe the expected behavior, scope boundaries, and any related Issues.
     validations:
       required: true
   - type: textarea
     id: acceptance
     attributes:
-      label: Критерии готовности
-      description: Перечислите проверяемые условия завершения и способ проверки.
+      label: Acceptance criteria (optional)
+      description: Verifiable conditions for considering this work complete.
       placeholder: "- [ ] ..."
-    validations:
-      required: true
