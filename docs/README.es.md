@@ -163,4 +163,4 @@ Funciona localmente con **Whisper**, limpieza en dispositivo **MLX** y **Gemma 4
 ¿Quieres compilar desde el código fuente, explorar la arquitectura Swift/MLX/Whisper o contribuir?
 
 - **[Guía de desarrollo (EN)](DEVELOPMENT.md)** — `./build.sh`, estructura del proyecto, pruebas, flags de diagnóstico y límites técnicos
-- **[Guía de contribución](../AGENTS.md)** · **[Changelog](../CHANGELOG.md)** · **[Issues](https://github.com/dvoineu/VoiceHelper/issues)** · **[Licencia MIT](../LICENSE)**
+- **[Contribuir](../CONTRIBUTING.md)** · **[Seguridad](../SECURITY.md)** · **[Discussions](https://github.com/dvoineu/VoiceHelper/discussions)** · **[Changelog](../CHANGELOG.md)** · **[Licencia MIT](../LICENSE)**

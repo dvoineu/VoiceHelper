@@ -178,5 +178,5 @@ Prefer cloud recognition? Optionally connect **Deepgram** (real-time streaming) 
 Want to build from source, inspect the Swift/MLX/Whisper architecture, run the test suite, or contribute?
 
 - **[Development Guide](docs/DEVELOPMENT.md)** — building `./build.sh`, project layout, tests, diagnostic flags & technical limits
-- **[Contributing Workflow](AGENTS.md)** — Issues, branches, and Pull Requests
-- **[Changelog](CHANGELOG.md)** · **[Issues](https://github.com/dvoineu/VoiceHelper/issues)** · **[Releases](https://github.com/dvoineu/VoiceHelper-downloads/releases)** · **[MIT License](LICENSE)**
+- **[Contributing Guide](CONTRIBUTING.md)** · **[Security Policy](SECURITY.md)** · **[Discussions](https://github.com/dvoineu/VoiceHelper/discussions)**
+- **[Changelog](CHANGELOG.md)** · **[Issues](https://github.com/dvoineu/VoiceHelper/issues)** · **[Releases](https://github.com/dvoineu/VoiceHelper/releases)** · **[MIT License](LICENSE)**
