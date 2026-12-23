@@ -1,403 +1,308 @@
+<div align="center">
+
+<img src="site/assets/icon-192.png" alt="Frazia app icon" width="96" height="96">
+
 # Frazia
 
-Голосовой ввод для macOS в том месте, где стоит курсор — аналог [Superwhisper](https://superwhisper.com).
-Приложение **Frazia** с иконкой и названием в строке меню: нажали хоткей → говорите → текст вставляется в активное поле (терминал,
-редактор, браузер, мессенджер — куда бы ни был направлен фокус).
+### Free, offline-first voice typing for macOS — text appears right at your cursor.
 
-## Скачать приложение
+Press `⌥ Option + Space` in any Mac app, speak naturally, and clean text is inserted at the caret without stealing focus.
 
-[Сайт Frazia](https://dvoineu.github.io/Frazia/) ·
-[DMG / ZIP и история версий](https://github.com/dvoineu/VoiceHelper-downloads/releases)
+<p>
+  <strong>English</strong> ·
+  <a href="docs/README.ru.md">Русский</a> ·
+  <a href="docs/README.de.md">Deutsch</a> ·
+  <a href="docs/README.es.md">Español</a> ·
+  <a href="docs/README.zh-CN.md">简体中文</a>
+</p>
 
-Сборка Frazia 1.1 (6): Apple Silicon (arm64), macOS 13+. Приложение подписано
-Developer ID и прошло нотарификацию Apple. Сайт и установочные файлы размещены
-в отдельном публичном репозитории; исходники приложения остаются приватными.
-Процесс обновления сайта и ссылок описан в [docs/github-pages.md](docs/github-pages.md).
-Изменения версий: [CHANGELOG.md](CHANGELOG.md).
+<p>
+  <a href="https://github.com/dvoineu/VoiceHelper-downloads/releases/latest"><img src="https://img.shields.io/github/v/release/dvoineu/VoiceHelper-downloads?label=Release&color=2563EB" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/macOS-15%2B_Sequoia-0071E3?logo=apple&logoColor=white" alt="macOS 15+ Sequoia">
+  <img src="https://img.shields.io/badge/Apple_Silicon-M1%E2%80%93M5-111827" alt="Apple Silicon M1–M5">
+  <img src="https://img.shields.io/badge/Privacy-100%25_Offline_%C2%B7_RAM_Only-16A34A" alt="100% Offline, RAM Only">
+  <a href="https://github.com/dvoineu/homebrew-tap"><img src="https://img.shields.io/badge/Homebrew-dvoineu%2Ftap%2Ffrazia-F59E0B?logo=homebrew&logoColor=white" alt="Homebrew Cask"></a>
+</p>
 
-Установка через [Homebrew](https://brew.sh/) на Mac с Apple Silicon:
+<p>
+  <a href="https://github.com/dvoineu/VoiceHelper-downloads/releases/latest"><strong>Download DMG</strong></a> ·
+  <a href="https://dvoineu.github.io/Frazia/"><strong>Official Website</strong></a> ·
+  <a href="#video-walkthrough"><strong>Video Guide (3 min)</strong></a> ·
+  <a href="CHANGELOG.md"><strong>Changelog</strong></a> ·
+  <a href="https://github.com/dvoineu/VoiceHelper/issues"><strong>Issues</strong></a>
+</p>
+
+<br>
+
+<img src="docs/screenshots/demo-dictation.gif" alt="Frazia live dictation demo — press Option+Space, speak with the floating waveform HUD, insert and send text at the cursor" width="840">
+
+</div>
+
+---
+
+## Why Frazia?
+
+Typing is ~45 words per minute. Speaking is ~160. **Frazia** is a native Swift/SwiftUI macOS menu-bar utility that lets you dictate straight into **Messages, Mail, Slack, Telegram, Chrome, Notes, Xcode, VS Code, Terminal** — anywhere you can place a text cursor.
+
+- **Free & open source** — no subscription, no account, and no API key needed for local recognition.
+- **100% offline by default** — runs Whisper (`whisper.cpp`), Qwen3-ASR & Qwen 3.5 (`MLX Swift`), and Gemma 4 Audio (`llama.cpp`) directly on your Apple Silicon GPU and Neural Engine.
+- **Zero audio retention by default** — speech lives in RAM only during recognition and is discarded immediately afterward.
+- **Never steals focus** — a compact floating HUD appears right beside your cursor while your active window stays in front.
+- **Safe insertion** — if you switch windows mid-sentence or focus a password input, Frazia holds insertion so text never lands in the wrong place.
+- **Signed & notarized** — Developer ID signed, Apple notarized, with built-in Sparkle 2 updates verified by both Ed25519 and Apple Designated Requirement.
+
+---
+
+## Video Walkthrough
+
+Click below to watch the **3-minute narrated 1080p walkthrough** (with chapters and subtitles) covering installation, macOS permissions, model choice, `⌥ Space` modes, voice commands, and History:
+
+<div align="center">
+
+[![Watch Frazia 3-minute walkthrough in English](docs/screenshots/video-guide-en.png)](https://dvoineu.github.io/Frazia/#video)
+
+**Direct 1080p MP4:** [English walkthrough (3:12)](https://dvoineu.github.io/Frazia/media/frazia-guide-en-dav-v4.mp4) · [Русская видеоинструкция (3:21)](https://dvoineu.github.io/Frazia/media/frazia-guide-ru-dav-v4.mp4) · [Interactive web simulator](https://dvoineu.github.io/Frazia/)
+
+</div>
+
+---
+
+## How It Works
+
+1. **Install Frazia** via Homebrew or the notarized DMG and launch it from **Applications** — a minimal waveform icon appears in the menu bar.
+2. **Complete the 3-step guided setup** (**Access → Recognition → Try dictation**):
+   - Grant **Microphone** and **Accessibility** access. Clicking **Allow…** animates a guided card straight into **System Settings** with a draggable **Frazia** pill you can drop onto the Accessibility list.
+   - Choose your offline recognition mode (automatically matched to your Mac's chip and memory) or connect an optional cloud API.
+   - Test `⌥ Space` inside the built-in trial field.
+3. **Dictate anywhere**:
+   - **Tap `⌥ Space`** to start, speak, and tap again to stop and insert — or **hold `⌥ Space`** like a walkie-talkie and release to insert.
+   - Hold **`⇧ Shift`** as you stop to insert and press **Return** automatically.
+
+---
+
+## Screenshots & Features
+
+<table>
+  <tr>
+    <td width="50%">
+      <img src="docs/screenshots/dictation-hud.png" alt="Floating dictation HUD right beside the active cursor">
+      <p align="center"><strong>Cursor-level floating HUD</strong> — shows live audio waveform, timer, and status without stealing window focus.</p>
+    </td>
+    <td width="50%">
+      <img src="docs/screenshots/voice-commands.png" alt="Spoken formatting commands in English and Russian">
+      <p align="center"><strong>Spoken formatting commands</strong> — say <code>"new line"</code>, <code>"new paragraph"</code>, or <code>"send it"</code> hands-free in EN &amp; RU.</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <img src="docs/screenshots/shortcuts-settings.png" alt="Frazia Shortcuts settings window">
+      <p align="center"><strong>Flexible shortcuts</strong> — Tap or hold, Tap to toggle, or separate Push-to-talk keys with live conflict checks.</p>
+    </td>
+    <td width="50%">
+      <img src="docs/screenshots/history-window.png" alt="Searchable History window with Paste and Copy actions">
+      <p align="center"><strong>Searchable History &amp; recovery</strong> — filter by <code>All</code>, <code>Not inserted</code>, or <code>Errors</code>; paste, copy, or re-recognize anytime.</p>
+    </td>
+  </tr>
+</table>
+
+<div align="center">
+
+<img src="docs/screenshots/demo-voice-commands.gif" alt="Voice commands demo — saying new line and new paragraph formats notes live" width="760">
+
+*Hands-free formatting with spoken commands (`"new line"`, `"new paragraph"`, `"send it"`).*
+
+</div>
+
+---
+
+## Shortcuts & Voice Commands
+
+<div align="center">
+  <img src="docs/screenshots/cheat-sheet.png" alt="Frazia keyboard shortcuts cheat sheet" width="760">
+</div>
+
+| Shortcut | Action |
+| --- | --- |
+| Tap `⌥ Space` | Start recording; tap again to stop and insert at the cursor |
+| Hold `⌥ Space` | Record while held (> 0.3 s); release to insert immediately (**Tap or hold** mode) |
+| `⇧ Shift` + stop | Insert text and press **Return** to send right away |
+| `⌥ ⇧ V` | **Paste Last Dictation** wherever the cursor is now |
+| `Esc` | Cancel active recording, recognition, or remaining typing |
+
+| Spoken command (EN) | Spoken command (RU) | Effect |
+| --- | --- | --- |
+| `"new line"` | `«новая строка»` | Inserts a line break (`↵`) |
+| `"new paragraph"` | `«новый абзац»` | Inserts a blank line between paragraphs (`¶`) |
+| `"send it"` *(at the end)* | `«отправь»` / `«отправить»` | Inserts text and presses **Return** |
+
+> Spoken commands trigger only when spoken as a standalone phrase between pauses/punctuation — saying *"add a new line to the table"* stays ordinary text.
+
+---
+
+## Recognition Modes & Engines
+
+Frazia automatically inspects your Mac's chip and unified memory and recommends the ideal offline mode in **Settings → Recognition** (and directly from the menu bar):
+
+### Hardware-Aware Offline Modes (100% On-Device)
+
+| Mode | Best for | Min RAM | On-device pipeline |
+| --- | --- | --- | --- |
+| **Ultra-fast** | Instant replies & short notes | 8 GB | Whisper (`Small` / `Large v3 Turbo`) via `whisper.cpp` Metal |
+| **Standard** | Everyday dictation with plenty of free RAM | 8 GB | Whisper `Large v3 Turbo` (+ `Qwen 3.5 4B` MLX polish on 16 GB+ Macs) |
+| **High accuracy** | Emails, docs, mixed RU/EN & technical terms | 8 GB | Whisper `Large v3 Turbo` + on-device MLX text cleanup (`Qwen 3.5` / `Gemma 4`) |
+| **Maximum accuracy** | Complex speech, names, numbers & bilingual text | 16 GB+ | Two-model cross-check: Whisper `Large v3 Turbo` + `Gemma 4 E2B Audio` (`llama.cpp`) → `Gemma 4 E4B` MLX |
+
+- **On-device text cleanup styles:** **Off**, **Fix errors and punctuation**, or **Remove fillers and polish** (removes hesitation words and spoken self-corrections).
+- **Custom words & 14 languages + Auto-detect:** sharpen names, product terms, and acronyms in **Settings → Recognition → Custom words**.
+- **Pause-aligned long dictation:** built-in **Silero VAD 6.2.0** splits multi-minute recordings cleanly on natural pauses strictly in memory (up to 10 minutes per dictation) and gives quiet speech a fair recognition pass.
+- **Verified downloads & one-click cleanup:** every model pulls from pinned Hugging Face commits with size & SHA-256 verification, automatic 5-minute idle unloading, and **Remove Unused** to reclaim disk space without touching your active mode.
+
+### Optional Cloud Engines (Bring Your Own Key)
+
+| Engine | Mode | Notes |
+| --- | --- | --- |
+| **Deepgram** | Real-time WebSocket streaming | Text streams while you speak; API key stored in macOS Keychain |
+| **OpenAI / Groq / Custom** | Any `/audio/transcriptions` endpoint | Transcribes when you stop; one-click key verification |
+
+---
+
+## Installation
+
+### Requirements
+
+- **macOS 15 Sequoia or later** on **Apple Silicon (M1–M5)**
+  *(Users on macOS 13–14 can install the legacy notarized build [`v1.1-build.11`](https://github.com/dvoineu/VoiceHelper-downloads/releases/tag/v1.1-build.11).)*
+
+### Option 1: Homebrew Cask (Recommended)
 
 ```bash
-brew install --cask dvoineu/tap/frazia
+brew tap dvoineu/tap && brew install --cask frazia
 ```
 
-Обновление: `brew upgrade --cask frazia`; удаление: `brew uninstall --cask frazia`.
-После установки откройте Frazia из папки «Программы» или через Spotlight.
-
-Чтобы впервые перейти с VoiceHelper на Frazia, завершите VoiceHelper, переместите старое приложение `VoiceHelper.app` из «Программ» в Корзину и установите `Frazia.app` в `/Applications`. При последующих обновлениях самой Frazia закрывайте приложение и заменяйте `Frazia.app` в «Программах» поверх старой копии («Заменить» или `brew upgrade --cask frazia`): так сохраняются Универсальный доступ (Accessibility), настройки, API-ключи и скачанные модели в Библиотеке. Если после смены тестовой/старой сборки macOS показывает переключатель Frazia включённым, но вставка недоступна, используйте кнопку **Reset & Request Again… / Сбросить и запросить заново…** в **Settings → General**.
-
-## Разработка
-
-[Репозиторий](https://github.com/dvoineu/VoiceHelper) ·
-[Issues](https://github.com/dvoineu/VoiceHelper/issues) ·
-[Project](https://github.com/users/dvoineu/projects/20)
-
-Ошибки, доработки, рефакторинги и вопросы оформляются в GitHub Issues.
-Порядок работы для разработчиков и локальных агентов описан в [AGENTS.md](AGENTS.md):
-Issue → ветка → pull request → проверка → merge в `main`.
-
-## Возможности
-
-- **Первый запуск**: мастер разрешений, распознавания и пробной диктовки.
-  Незавершённую настройку можно продолжить; пропущенную — открыть из меню заново.
-- **Глобальные хоткеи** (работают в любом приложении, фокус не перехватывается):
-  - `⌥Space` — одна клавиша диктовки: короткое нажатие включает и выключает запись, удержание
-    дольше 0,3 с — запись до отпускания (режим **Tap or hold**; есть **Toggle only** и отдельная
-    клавиша **Push to talk**);
-  - `⌥⇧V` — вставить последнюю диктовку туда, где сейчас курсор (**Paste Last Dictation**);
-  - удерживайте `⇧` в момент остановки — текст вставится и будет нажат Return (отправка сообщения);
-  - `Esc` или **Cancel Dictation** в меню — отменить запись, распознавание или оставшийся ввод текста.
-    Уже отправленную вставку `⌘V` и уже введённые символы отмена не удаляет.
-- **Оверлей диктовки** появляется у текстового курсора (или у поля ввода, или внизу экрана),
-  не крадёт фокус и не следует за мышью. Показывает запись (волна, таймер, подсказки),
-  распознавание и результат: «Inserted · N words», «Inserted and sent», «Copied».
-  Если вставить не удалось, остаётся карточка с причиной и кнопками **Paste**/**Copy**.
-  Положение — **Near cursor**, **Bottom of screen** или **Hidden** (Settings → Insertion).
-- **Голосовые команды** (Settings → Insertion → **Voice commands**, включены по умолчанию):
-  «новая строка» / “new line” — перенос строки, «новый абзац» / “new paragraph” — пустая строка,
-  «отправь» / «отправить» / “send it” в самом конце — вставить и нажать Return. Команда срабатывает
-  только отдельной фразой между знаками препинания, а не внутри предложения. В истории сохраняются
-  и распознанный, и итоговый текст.
-- **Остановка после паузы** (Settings → Microphone → **Stop after a pause**: Off / 1,5 / 2 / 3 с):
-  запись, начатая коротким нажатием, останавливается сама, когда вы замолчали. До первой речи и при
-  удержании клавиши не срабатывает; за 0,7 с до остановки в оверлее сжимается кольцо.
-- **Три движка распознавания** (карточки в Settings → Recognition или переключение прямо из меню):
-  - **On this Mac (Whisper)** — локальные модели whisper.cpp (ggml), инференс на Metal
-    (Apple Silicon) или CPU, работает без интернета, рекомендуемая модель подсвечивается по языку;
-  - **Deepgram (Streaming)** — потоковая передача аудио по WebSocket: текст появляется
-    уже во время речи;
-  - **OpenAI / Groq (Cloud API)** — любой эндпоинт `/audio/transcriptions`
-    (OpenAI, Groq, произвольный URL) с проверкой ключа в один клик.
-- **Вставка текста**: Paste (⌘V), Accessibility или «печать» Unicode. Проверяются исходное приложение,
-  поле и позиция курсора; при отказе полный текст остаётся в History для копирования.
-- **Язык**: автоопределение или 14 языков (русский, английский и др.).
-- **Строка меню Frazia**: при проблеме настройки (нет прав, не скачана локальная модель, конфликт клавиш)
-  первой строкой показывается действие исправления и иконка получает предупреждающий значок; далее —
-  старт/стоп с подсказкой клавиши, последняя диктовка (до 2 строк по границам слов, Paste/Copy),
-  выбор движка, модели, языка и микрофона, History и Settings.
-- **Проверка моделей**: скачанные файлы проверяются по размеру и SHA-256; ошибки загрузки отображаются в настройках.
-- Ключи API хранятся в macOS Keychain, опция «запускать при входе в систему».
-- **History**: поиск (регистр и ё/е не важны), чипы фильтров (`All`, `Not inserted`, `Errors`),
-  группировка по дням (`Today`, `Yesterday`, дата), карточка причины отказа над текстом, вставка и копирование,
-  восстановление после ошибки/перезапуска, повторное распознавание, удаление. Без сохранения на диск
-  в памяти держатся последние 50 диктовок. Сохранение на диск настраивается в нижней строке History.
-- **Буфер обмена** восстанавливается автоматически после вставки; приложения, где вставка трижды
-  подтвердилась, получают короткую задержку. Если буфер ещё не возвращён, над списком History появляется баннер **Restore**.
-
-## Сборка и запуск
-
-Нужны: macOS 13+, Xcode (Command Line Tools) и `cmake` (`brew install cmake`).
+To update or uninstall later:
 
 ```bash
-./build.sh          # соберёт изолированный build/Frazia Dev.app (dev.voicehelper.VoiceHelper.dev)
+brew upgrade --cask frazia
+brew uninstall --cask frazia
+```
+
+### Option 2: Direct Download (DMG / ZIP)
+
+1. Download the latest signed and Apple-notarized **DMG** or **ZIP** from [**Releases**](https://github.com/dvoineu/VoiceHelper-downloads/releases/latest) (SHA-256 checksums included).
+2. Drag **Frazia.app** into **`/Applications`** and launch it from Applications (not from the mounted DMG).
+
+### Built-In Updates
+
+Choose **Check for Updates…** from the Frazia menu bar icon or configure **Settings → General → Updates** (`Stable` or `Beta` channels). Updates use Sparkle 2 with strict **Ed25519 + Apple Developer ID Designated Requirement** verification and keep your Accessibility permission, shortcuts, downloaded models, History, and Keychain API keys intact.
+
+> **Upgrading from the old VoiceHelper app?** Quit `VoiceHelper`, move `VoiceHelper.app` to Trash, and install `Frazia.app` in `/Applications`. Your existing settings, models, and Keychain keys are preserved.
+
+---
+
+## Privacy, Safety & Reliability
+
+- **Audio stays in RAM by default:** **Save dictations** defaults to **Off — memory only**. Audio is erased as soon as recognition completes. Optional **24-hour** or **7-day** History encrypts files on disk with **AES-GCM** using a key stored only in your macOS Keychain (`0700`/`0600`, excluded from backups).
+- **Focus & password guard:** Frazia tracks the originating app, Accessibility element, window, and caret. If focus changes or enters a secure/password field, insertion stops safely and holds the text in History for **Copy** or `⌥ ⇧ V`.
+- **Smart clipboard restoration:** preserves all pasteboard formats and restores your previous clipboard automatically after verified paste without overwriting anything you copied manually.
+- **Bluetooth-safe CoreAudio `AUHAL` capture:** direct input-only audio capture avoids macOS Aggregate Device creation, `coreaudiod` CPU spikes, and freezes when using AirPods or virtual audio drivers (Teams, Zoom, BlackHole). **Auto** microphone selection automatically prefers physical mics over virtual drivers.
+- **Stop after a pause:** optional automatic stop (`Off` / `1.5` / `2` / `3 s`) when dictating in tap mode.
+- **Transparent usage analytics:** official notarized builds send minimal, explicit product-health events (`site_visited`, `download_clicked`, `app_first_observed`, `setup_outcome`, `dictation_finished`, and bounded error categories) to PostHog EU Cloud with IP anonymization enabled. **Speech, recognized text, clipboard contents, target app names, URLs, and credentials are never collected.** Development builds (`./build.sh`) never send analytics. See [docs/analytics-contract.md](docs/analytics-contract.md) for the exact specification.
+
+---
+
+## Build from Source & Architecture
+
+### Prerequisites
+
+- macOS 15+ (Apple Silicon)
+- Xcode with Swift 6.2 toolchain
+- CMake (`brew install cmake`)
+
+### Build & Run Isolated Dev App
+
+```bash
+git clone https://github.com/dvoineu/VoiceHelper.git
+cd VoiceHelper
+./build.sh
 open 'build/Frazia Dev.app'
 ```
 
-Локальная сборка по умолчанию использует отдельный идентификатор `dev.voicehelper.VoiceHelper.dev`, имя `Frazia Dev`, собственный раздел Keychain и каталог `~/Library/Application Support/VoiceHelper-Dev/Dictations/` (скачанные модели в `VoiceHelper/Models/` общие), а также не отправляет события в PostHog и не перезаписывает `/Applications/Frazia.app` или его запись Accessibility. Для локальной проверки production-пакета с тем же Developer ID сертификатом используйте `VOICEHELPER_SIGNING_MODE=local-release ./build.sh` (`build/Frazia.app`).
+`./build.sh` builds pinned revisions of `Vendor/whisper.cpp` and `Vendor/llama.cpp` with embedded Metal shaders, compiles the Swift/MLX target, and packages an isolated **`build/Frazia Dev.app`** (`dev.voicehelper.VoiceHelper.dev`) with its own Keychain namespace and storage directory — it **never** overwrites `/Applications/Frazia.app`, never resets production Accessibility permissions, and disables PostHog analytics.
 
-Подписанный Developer ID выпуск с нотарификацией и проверкой ZIP/DMG создаётся
-отдельно: [процесс публичного выпуска](docs/direct-release.md). Development-сборка
-не заменяет проверенный дистрибутив.
+### Run Tests & Diagnostics
 
-При первом запуске сборки из исходников открывается мастер из четырёх шагов:
-
-1. Разрешите **Microphone** и проверьте выбранный микрофон по индикатору уровня.
-2. Разрешите **Accessibility** для вставки в активное поле. Мастер проверяет доступ автоматически.
-3. Выберите распознавание и язык: локальную модель с рекомендацией по Mac/языку
-   или облачный сервис с проверкой API-ключа. Размер модели, свободное место,
-   передача аудио и текущий режим хранения показаны до пробной диктовки.
-4. Проверьте или измените хоткей и продиктуйте фразу в поле мастера. **Done / Готово**
-   становится доступно только после подтверждённой вставки в это поле.
-
-Можно начать пробу, пока выбранная модель скачивается: распознавание дождётся загрузки.
-Закрытие окна сохраняет текущий шаг для следующего запуска; **Skip setup / Пропустить настройку**
-отключает автоматический показ, но не считается успешной пробой. Вернуться можно через
-**Set Up Frazia…** в меню или **General → Set Up Frazia Again…** в настройках.
-Для проверки доступны аргументы запуска `--onboarding` (начать заново) и `--settings`.
-
-При обновлении мастер также появится, если его ещё не завершали и не пропускали:
-старый флаг `hasShownSettings` больше не обозначает готовность. Выбранные движок,
-модель, ключи, хоткеи и режим хранения сохраняются. Проба читает только своё поле
-и не включает проверку текста других приложений; Return после пробы не отправляется.
-
-## Настройки
-
-Окно настроек использует боковую панель (`720×540` минимум) с разделами:
-
-| Раздел | Что настраивается |
-|---|---|
-| General | доступы (Microphone, Accessibility), автозапуск со статусом `SMAppService`, звуки, версия |
-| Microphone | выбор микрофона (Auto или физические перед виртуальными), живой 24-сегментный индикатор уровня с вердиктом, остановка после паузы |
-| Recognition | карточки движка (On this Mac / Deepgram / OpenAI / Groq), язык диктовки, модели с бейджем Recommended, проверка API-ключа |
-| Insertion | способ вставки (⌘V / печать / Accessibility), проверка (Fast / Balanced / Strict), восстановление буфера, голосовые команды, положение оверлея со схемой |
-| History | поиск и фильтры (`All`, `Not inserted`, `Errors`), группировка по дням, причина отказа над текстом, повтор распознавания, сроки хранения |
-| Shortcuts | клавиши диктовки с `KeyCap`, режим работы с поясняющими карточками, Paste last dictation, проверка конфликтов на месте |
-
-Локальные модели лежат в `~/Library/Application Support/VoiceHelper/Models/`
-(можно скопировать туда готовый `ggml-*.bin` вручную). Логи работы — в `~/Library/Logs/Frazia.log`:
-каждая строка начинается с локального времени и PID процесса (`2026-10-30 16:52:56.123 [Frazia 4242] …`),
-при 5 МБ файл переносится в `Frazia.1.log` (хранится одна предыдущая копия). `swift test` в этот файл
-не пишет; переменная `VH_LOG_FILE` задаёт другой файл (пустое значение — только stderr).
-
-### Микрофон и прерывание записи
-
-В **Recognition → Microphone** можно выбрать **Auto** или конкретный вход. **Auto** берёт системный
-вход, но если это виртуальное устройство (BlackHole, Teams, Zoom, aggregate) — последний
-использованный физический микрофон, затем встроенный, затем любой физический. Явный выбор, даже
-виртуального устройства, соблюдается всегда. Выбор хранится по стабильному UID; системный default
-Frazia не меняет. Если выбранный вход исчез, выберите доступный микрофон явно. Когда вход
-внешний, виртуальный или сменился, оверлей первую секунду записи показывает его название; ошибка
-«речь не найдена» называет вход и подсказывает, если он похож на виртуальный.
-**Current input** показывает используемый вход. **Test Microphone** включает уровень максимум на
-пять секунд; **Stop Test**, смена вкладки, новая диктовка или выход прекращают тест. Звук теста
-остаётся в RAM, удаляется и не попадает в Dictations или сервис распознавания.
-
-Отключение/смена входа, изменение рабочего формата, отсутствие аудиобуферов три секунды и сон
-останавливают запись. Доступная часть остаётся в **Dictations** со статусом **Dictation interrupted**,
-причиной и длительностью по записанным кадрам; **Recognize Again…** восстанавливает текст по явному
-действию. При выключенном сохранении звук доступен только до выхода. Новый микрофон, wake или
-переподключение не возобновляют диктовку: запустите следующую самостоятельно; права проверяются
-повторно, engine и converter создаются заново. Начальная настройка Bluetooth-частоты допускается
-только до первого принятого кадра при том же устройстве и исправном формате engine.
-
-Аппаратная поддержка подтверждается ограниченной [матрицей Issue #10](docs/validation/2026-10-28-issue-10.md),
-а не наличием устройства в списке. USB/физическое отключение Bluetooth и настоящий sleep/wake
-в этой сессии не проверены; расширенная проверка остаётся в Issue #18.
-
-## Как это устроено
-
+```bash
+swift test                                     # Swift unit & integration tests
+python3 Tests/packaging_test.py                # Bundle staging & signing checks
+python3 Tests/site_test.py                     # Website & Sparkle appcast verification
+node Tests/site_analytics_test.mjs             # Website analytics contract tests
 ```
+
+Useful launch flags on `build/Frazia Dev.app/Contents/MacOS/Frazia`:
+- `--onboarding` — reopen the guided setup wizard
+- `--settings` — open Settings directly
+- `--record-test` — 350 ms RAM-only microphone hardware smoke test
+- `--transcribe-test Vendor/whisper.cpp/samples/jfk.wav local --model tiny` — offline transcription check
+
+### Project Layout
+
+```text
 Sources/Frazia/
-├── FraziaApp.swift     меню-бар + окно настроек (SwiftUI)
-├── AppState.swift           оркестрация: хоткей → запись → распознавание → вставка
-├── HotkeyManager.swift      глобальные хоткеи (Carbon RegisterEventHotKey)
-├── AudioRecorder.swift      AVAudioEngine → 16 kHz mono float32 (+PCM-чанки для стриминга)
-├── WhisperLocalTranscriber  локальный whisper.cpp (C API, Metal)
-├── OpenAITranscriber        POST /audio/transcriptions (multipart WAV)
-├── DeepgramStream           WebSocket /v1/listen (live interim + финал)
-├── TextInjector             вставка в курсор: pasteboard+⌘V или CGEvent-клавиши
-├── HUDPanel.swift           плавающее окно записи рядом с курсором
-├── ModelStore.swift         каталог и загрузка ggml-моделей
-└── SettingsView.swift       вкладки настроек
-Vendor/whisper.cpp/          движок (MIT), собирается статическими библиотеками
+├── FraziaApp.swift                    Menu bar status item, windows & launch coordinator
+├── AppState.swift                     Dictation lifecycle: hotkey → capture → ASR → insert
+├── HotkeyManager.swift                Global hotkeys (Carbon RegisterEventHotKey)
+├── AudioCaptureEngine.swift           Direct input-only CoreAudio AUHAL capture
+├── AudioDeviceManager.swift           Smart Auto mic selection & interruption handling
+├── SpeechDetector.swift               Built-in Silero VAD 6.2.0 (CPU, offline)
+├── LocalTranscriptionPipeline.swift   4 hardware-aware modes, VAD chunking & memory eviction
+├── WhisperLocalTranscriber.swift      Local whisper.cpp C API (Metal / CPU)
+├── MLXAudioASREngine.swift            Native Apple Silicon Qwen3-ASR via MLX Swift
+├── LlamaAudioEngine.swift             Bundled llama.cpp server for Gemma 4 Audio
+├── MLXTextPostProcessor.swift         On-device MLX text cleanup & cross-checking
+├── DeepgramStream.swift               Live WebSocket streaming (/v1/listen)
+├── OpenAITranscriber.swift            Streaming multipart WAV client (/audio/transcriptions)
+├── TextInjector.swift                 Paste (⌘V), Accessibility, & paced Unicode typing
+├── InsertionTarget.swift              Focus/window/caret verification & Electron recovery
+├── HUDPanel.swift                     Non-activating floating overlay near cursor
+├── OnboardingView.swift               3-step onboarding & animated Accessibility guide
+├── SettingsView.swift                 Native macOS sidebar Settings & History UI
+├── ModelCatalog.swift / ModelStore    Pinned Hugging Face downloads with SHA-256 verification
+├── SessionStore.swift                 RAM-only default + optional AES-GCM encrypted History
+└── UpdateController.swift             Sparkle 2 updater with Ed25519 + Developer ID checks
+site/                                  Official bilingual website & video guides (GitHub Pages)
+docs/                                  Release notes, analytics contract & validation reports
 ```
 
-Сборка C-части: `build.sh` собирает whisper.cpp через cmake (Metal с встроенными
-шейдерами), SwiftPM линкует готовые `.a` — см. `Package.swift`.
-Ревизия whisper.cpp закреплена в `whisper-revision.txt`; при несовпадении существующего
-checkout сборка завершается до замены приложения. Скрипт не сбрасывает локальные изменения vendor.
+---
 
-## Отмена и пределы ожидания
+<details>
+<summary><strong>Troubleshooting</strong></summary>
 
-Отмена немедленно освобождает текущую сессию; её поздние ответы не вставляют текст
-и не меняют следующую диктовку. Локальная нативная работа останавливается на поддерживаемой
-границе вычисления, сохраняя контекст до выхода worker. Нельзя прервать уже запущенный GPU kernel.
+- **Accessibility stops working after replacing an unsigned dev build:** macOS ties Accessibility permissions to the app's code signature. Official Developer ID updates preserve permissions automatically; if switching from a dev build, click **Reset & Request Again…** in **Settings → General → Access**.
+- **`⌥ Space` doesn't trigger:** check for conflicts with another dictation/launcher app (such as Superwhisper) and reassign the shortcut in **Settings → Shortcuts**.
+- **Text wasn't inserted into a Chromium/Electron window:** Frazia automatically recovers focus when a window has a single editable text field; if multiple fields exist, click directly into the target field first or press `⌥ ⇧ V` to paste the saved result.
+- **"Model not downloaded yet":** open **Settings → Recognition** and download the mode marked **Recommended for your Mac**.
+- **Logs:** written to `~/Library/Logs/Frazia.log` (rotates at 5 MB, one backup `Frazia.1.log`).
 
-| Этап | Предел |
-|---|---|
-| HTTP: подключение до первых отправленных байтов/ответа | 15 с |
-| HTTP: отсутствие прогресса загрузки/ответа | 30 с |
-| HTTP: весь запрос | 120 с |
-| Deepgram: подключение / отсутствие сетевого прогресса | 15 с / 30 с |
-| Deepgram: вся потоковая сессия / финализация после Stop | 30 мин / 5 с |
-| Local Whisper: очередь, загрузка модели и распознавание | 180 с |
-| Выход приложения: отмена и безопасное завершение native worker | 3 с |
+</details>
 
-При сетевом сбое автоматических платных повторов нет. Откройте **Dictations…** в меню,
-выберите диктовку и **Recognize Again…**. Повтор использует исходные provider/model/language/endpoint
-и текущий API-ключ, обновляет ту же запись и показывает результат для копирования.
-При выходе приложение отвечает AppKit через modal run loop; если cleanup не завершился
-в течение трёх секунд, процесс завершается через `_exit`, без раннего освобождения C-контекста
-и выполнения C++/Metal-деструкторов поверх работающего worker.
+<details>
+<summary><strong>Technical Limits, Cancellation & Recovery Details</strong></summary>
 
-Проверки отмены и измерения для Issue #7: [отчёт](docs/validation/2026-10-27-issue-7.md).
+- **Maximum recording length:** 10 minutes per dictation (9,600,000 mono Float32 samples). When reached, capture stops cleanly and keeps recorded audio in **History** for manual **Recognize Again…**.
+- **Timeouts:** HTTP connect `15 s`, stalled progress `30 s`, total HTTP request `120 s`; Deepgram connect `15 s`, stall `30 s`, session `30 min`, post-stop finalization `5 s`; local model queue + inference `180 s`; clean native worker shutdown on quit `3 s`.
+- **No silent paid retries:** on network failure, Frazia never retries paid cloud endpoints automatically — use **History → Recognize Again…** to retry explicitly.
+- **Storage quotas (when History saving is enabled):** 256 MiB total, 64 MiB audio per dictation, 200 sessions. Existing recordings are never silently evicted.
+- **Validation reports:** see [`docs/validation/`](docs/validation/) for test matrices covering cancellation, crash recovery, insertion safety, audio hardware, resource budgets, quiet speech, and Sparkle updates.
 
-## Сохранение и восстановление диктовок
+</details>
 
-По умолчанию **Save dictations → Off — memory only**: аудио не записывается на диск,
-результаты доступны в памяти до выхода. После успешного распознавания аудио в этом режиме
-удаляется из памяти хранилища; текст можно скопировать. Запись хранится в памяти аудиодвижка до Stop/Cancel.
+---
 
-При явном включении можно хранить аудио и текст 24 часа либо текст 7 дней и аудио 24 часа.
-Файлы в `~/Library/Application Support/VoiceHelper/Dictations/` зашифрованы AES-GCM;
-ключ хранится только в Keychain этого Mac. Каталоги/файлы имеют права 0700/0600 и исключены
-из резервного копирования. API-ключи и сырые ответы сервера не сохраняются в сессии.
-После потери ключа файлы сохраняются, но открыть их без исходного ключа невозможно.
+## Contributing & Links
 
-Во время записи журнал подтверждается примерно раз в секунду. После аварии доступна
-последняя целая часть с пометкой неполной записи. При Stop сохраняется полный хвост,
-перед обработкой/вставкой — исходный и готовый текст. При запуске нет автоматических
-распознаваний или вставок. Esc во время записи удаляет черновик; во время распознавания
-сохраняет доступное аудио, во время ввода — уже готовый текст.
-
-Лимиты: 256 MiB файлов, 64 MiB аудио на диктовку и 200 сессий. Старые неистёкшие записи
-не вытесняются молча. При отказе записи результат помечается **Memory only**: скопируйте его
-до выхода. Сроки проверяются при запуске, обращении к данным и каждую минуту работы.
-Удаление/сокращение хранения требует подтверждения; переключение в Off удаляет имеющиеся
-аудио и текст, включая результаты в памяти. Потерянный ключ не заменяется автоматически.
-
-Повтор в облаке отдельно подтверждает отправку и возможную стоимость. Если исходный URL
-содержал credentials/query/fragment, безопасный повтор недоступен: создайте новую диктовку
-с URL без секретов. В Off хранилище не открывает архивные файлы и ключ шифрования при запуске.
-
-Проверки восстановления, ограничения и DoD: [отчёт Issue #8](docs/validation/2026-10-28-issue-8.md).
-
-## Адресат и результат вставки
-
-Frazia запоминает приложение, AX-поле, окно, доступный идентификатор документа и выделение
-при начале диктовки. При смене адресата/курсора, отсутствии Accessibility, secure input или
-невозможности надёжно определить редактируемое поле автоматическая вставка прекращается.
-Приложение не возвращает фокус в старое окно. Результат доступен в **Dictations → Copy Text**.
-
-Если приложение не сообщает текстовое поле через AX-фокус (типично для Chromium/Electron,
-например ZCode), цель восстанавливается автоматически: берётся узел AX-дерева с собственным
-фокусом, а при его отсутствии — единственное редактируемое текстовое поле окна, с установкой
-каретки в конец текста (клик по полю и AX-установка позиции). Поле в фокусе принимается даже
-когда приложение не сообщает редактируемость (так устроен Terminal.app), а для редакторов
-семейства VS Code (например, Qoder), держащих accessibility-дерево выключенным, перед поиском
-поля оно включается через AXManualAccessibility. Восстановление не применяется, когда фокус
-находится в редактируемом элементе без текстовой роли или подходящих полей несколько: вставка
-прекращается с прежним сообщением. Повторные проверки во время вставки цель не восстанавливают —
-смена поля или фокуса останавливает ввод, как и раньше.
-
-**Paste at cursor (⌘V)** остаётся исходным методом. **Insert using Accessibility** использует
-конкретный AX-элемент; после сомнительного ответа AX приложение не отправляет вторую вставку.
-**Type as keystrokes** проверяет адресата между Unicode-блоками и останавливается при изменении поля.
-Ввод выполняется небольшими порциями с асинхронными паузами: меню и отмена остаются
-доступны. При отмене, смене адресата или ошибке после отправки части текста в
-Dictations сохраняются **Typing stopped**, причина остановки и полный результат.
-Отправленные клавиатурные события не доказывают доставку символов. Проверьте
-исходное поле перед **Copy Text**: копирование полного результата может создать
-дубликат уже введённого префикса. Автоматического повтора или продолжения нет.
-Если цель не восстановлена (несколько полей, редактор без текстовой роли), возможен
-только ручной путь. При частичном вводе сначала
-проверьте назначение, чтобы не продублировать текст последующим копированием.
-
-Статус **Text inserted** появляется только после проверки текста. Опция **Verify inserted text**
-выключена по умолчанию и разрешает чтение только ожидаемого вставленного диапазона, до 64 KiB.
-Весь документ и исходное выделение не читаются. Без этой проверки отправка AX/CGEvent даёт
-**Insertion not confirmed**, а отказ до отправки — **Copy text manually**. Эти исходы сохраняются
-в диктовке, включая предупреждение после отмены/аварии посреди ввода.
-
-Clipboard сохраняется со всеми элементами и форматами; новая копия пользователя не перезаписывается
-при восстановлении. Автоматическое восстановление выполняется после проверки вставленного текста.
-Для неподтверждённого Paste сначала проверьте поле и используйте **Restore Previous Clipboard**
-в Dictations или меню. До этого ещё один автоматический Paste блокируется; смена clipboard
-пользователем снимает ожидание. Таймера «вернуть старый clipboard через 750 ms» больше нет.
-При выходе неподтверждённый clipboard не изменяется: это защищает задержанную обработку Cmd+V.
-Предыдущий clipboard хранится в RAM, поэтому при необходимости восстановите его до выхода.
-
-Проверки, матрица приложений и согласованные ограничения: [отчёт Issue #9](docs/validation/2026-10-28-issue-9.md).
-
-## Отличия от Superwhisper
-
-Реализовано ядро диктовки: хоткеи, push-to-talk, окно записи, локальные модели,
-облачные API (включая Deepgram), вставка в курсор, словарь языков, Keychain.
-Пока не реализовано (и не требуется для прототипа): «Super Mode» с контекстом
-экрана, режимы с промптами и постобработкой LLM, перевод, словарь замен,
-встречи и транскрипция файлов.
-
-## Troubleshooting
-
-- **После пересборки macOS снова спрашивает разрешения** — приложение подписывается
-  ad-hoc, подпись меняется при каждой сборке. Для постоянного использования
-  подпишите своим сертификатом Developer ID.
-- **`⌥Space` не срабатывает, если запущен Superwhisper** — у него такой же хоткей
-  по умолчанию. Закройте Superwhisper или назначьте другой хоткей в
-  Settings → Shortcuts.
-- **Текст не вставляется** — проверьте Accessibility (Settings → General или шаг 2 мастера).
-  В Chromium/Electron-приложениях (ZCode, Chrome)
-  цель восстанавливается для единственного текстового поля окна; если полей
-  несколько, сначала кликните по нужному.
-- **«Whisper model is not downloaded yet»** — скачайте модель в Settings → Recognition.
-
-## Проверки и безопасная пересборка
-
-```bash
-swift test                         # регрессионные тесты Swift
-python3 Tests/packaging_test.py     # подпись без сертификата и безопасная замена .app
-python3 Tests/site_test.py          # проверка SEO-структуры, микроразметки и ассетов сайта (site/)
-```
-
-Локальный предпросмотр 3D-сайта приложения (`site/`, Three.js + интерактивный симулятор у курсора):
-
-```bash
-python3 -m http.server -d site 8080
-```
-
-На новых версиях Swift можно явно выбрать исходный сборщик SwiftPM:
-`swift test --build-system native`.
-
-Сборка сначала создаёт и проверяет новый пакет во временной папке. Предыдущая
-версия сохраняется в `build/backups/`; при ошибке компиляции или подписи она остаётся
-на месте. Исходник иконки — `Scripts/generate-icon.swift`, готовые файлы —
-`Resources/AppIcon.icns` и `Resources/AppIcon.png`.
-
-Локальную транскрипцию и освобождение Metal можно проверить на комплектном WAV:
-
-```bash
-build/Frazia.app/Contents/MacOS/Frazia --transcribe-test Vendor/whisper.cpp/samples/jfk.wav local --model tiny
-```
-
-Нужна уже скачанная модель Tiny. Диагностический выбор модели и движка не меняет
-настройки приложения. Облачные сервисы в этом примере не используются.
-
-Короткая аппаратная проверка микрофона (350 мс, звук остаётся в памяти и удаляется):
-
-```bash
-build/Frazia.app/Contents/MacOS/Frazia --record-test
-```
-
-Проверка использует уже выданное разрешение микрофона и не запрашивает новое.
-
-### Resource limits
-
-Одна диктовка ограничена **10 минутами** (9 600 000 отсчётов mono Float32,
-38,4 MB исходного PCM). При достижении лимита запись останавливается с ошибкой,
-принятая часть доступна в Dictations → Recognize Again; автоматического распознавания
-или вставки неполной записи нет. Для продолжения начните новую диктовку.
-Ограничение относится и к записи локально, и к облачным провайдерам. Более старые
-сохранённые диктовки остаются доступны для ручного повтора в пределах квот хранения.
-
-Очередь Deepgram допускает не более 512 KiB аудио и 128 чанков, включая данные,
-уже переданные транспорту, но ещё не подтверждённые. Лимит одного чанка — 64 KiB,
-возраст самого старого неподтверждённого чанка — 5 секунд. Медленная/зависшая
-отправка завершает диктовку с доступным аудио для восстановления, без потери
-принятой части и ложного успешного результата.
-
-HTTP multipart WAV генерируется потоком: transfer buffer 64 KiB и порции PCM
-до 32 KiB. Полная WAV/multipart-копия не создаётся, аудио не попадает во временные
-файлы даже при Save dictations → Off. Ответ ограничен 1 MiB. Повтор body после
-redirect создаёт новый поток; переход на другой origin запрещён.
-
-Локальная модель повторно используется между близкими диктовками, освобождается
-после 5 минут простоя и при warning/critical memory pressure, затем загружается
-по следующему запросу. Освобождение и загрузка выполняются на той же serial queue,
-что и inference: активный native вызов завершается раньше освобождения context.
-Engine допускает максимум две незавершённые работы; при занятости доступно ручное
-повторное распознавание. Эти ограничения не заменяют квоты и сроки хранения.
-
-Перед запуском микрофона резервируется место в существующем 64 MiB бюджете
-аудио для восстановления в RAM — до 19,2 MB на новую диктовку. Это применяется
-и при включённом сохранении: диск может отказать во время записи. Если память
-занята предыдущими диктовками, новая запись не начинается; приложение предложит
-удалить ненужные диктовки. Существующее аудио не вытесняется автоматически.
-
-### Quiet speech and recognition review
-
-Речь больше не отбрасывается по единственному абсолютному порогу громкости.
-Встроенный Silero VAD 6.2.0 проверяет речь на CPU без сети; слабый сигнал может
-быть распознан. Короткая или неопределённая запись получает шанс распознавания.
-Если речь не подтверждена, текст остаётся в Dictations со статусом **Review text**
-и не вставляется автоматически. Исходное аудио сохраняется для Recognize Again.
-
-Пустой результат/служебный `[BLANK_AUDIO]` локального Whisper и пустой результат
-очистки текста не удаляют исходное аудио и не считаются успехом. `[TODO]`, другие
-обычные скобки и literal текст облачного провайдера сохраняются. В Off доступное
-для восстановления аудио хранится только в RAM до выхода, в пределах существующей
-квоты. После принятия непустого обычного результата Off освобождает аудио.
-
-Recognize Again — явный повтор: даже отрицательная VAD оценка не блокирует ASR
-навсегда; неподтверждённый результат требует просмотра/копирования. Проверка
-микрофона доступна из сообщения ошибки. Порогами/задержками и ограничениями
-корпуса управляет [отчёт Issue #12](docs/validation/2026-10-28-issue-12.md).
+- **Development workflow:** Issues → Issue branch → Pull Request → Verification → Merge into `main` (see [AGENTS.md](AGENTS.md)).
+- **Website & interactive demo:** [dvoineu.github.io/Frazia](https://dvoineu.github.io/Frazia/)
+- **Signed releases & checksums:** [dvoineu/VoiceHelper-downloads](https://github.com/dvoineu/VoiceHelper-downloads/releases)
+- **Homebrew tap:** [dvoineu/homebrew-tap](https://github.com/dvoineu/homebrew-tap)
+- **Release history:** [CHANGELOG.md](CHANGELOG.md)
