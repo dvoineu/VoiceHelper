@@ -22,6 +22,7 @@ Pulsa `⌥ Option + Space` en cualquier app, habla con naturalidad y el texto li
   <img src="https://img.shields.io/badge/Apple_Silicon-M1%E2%80%93M5-111827" alt="Apple Silicon M1–M5">
   <img src="https://img.shields.io/badge/Privacy-100%25_Offline_%C2%B7_RAM_Only-16A34A" alt="100% Offline · solo RAM">
   <a href="https://github.com/dvoineu/homebrew-tap"><img src="https://img.shields.io/badge/Homebrew-dvoineu%2Ftap%2Ffrazia-F59E0B?logo=homebrew&logoColor=white" alt="Homebrew Cask"></a>
+  <a href="../LICENSE"><img src="https://img.shields.io/badge/License-MIT-64748B" alt="Licencia MIT"></a>
 </p>
 
 <p>
@@ -162,4 +163,4 @@ Funciona localmente con **Whisper**, limpieza en dispositivo **MLX** y **Gemma 4
 ¿Quieres compilar desde el código fuente, explorar la arquitectura Swift/MLX/Whisper o contribuir?
 
 - **[Guía de desarrollo (EN)](DEVELOPMENT.md)** — `./build.sh`, estructura del proyecto, pruebas, flags de diagnóstico y límites técnicos
-- **[Guía de contribución](../AGENTS.md)** · **[Changelog](../CHANGELOG.md)** · **[Issues](https://github.com/dvoineu/VoiceHelper/issues)**
+- **[Guía de contribución](../AGENTS.md)** · **[Changelog](../CHANGELOG.md)** · **[Issues](https://github.com/dvoineu/VoiceHelper/issues)** · **[Licencia MIT](../LICENSE)**

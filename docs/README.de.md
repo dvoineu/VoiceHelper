@@ -22,6 +22,7 @@ Drücke `⌥ Option + Space` in jeder App, sprich natürlich, und sauberer Text 
   <img src="https://img.shields.io/badge/Apple_Silicon-M1%E2%80%93M5-111827" alt="Apple Silicon M1–M5">
   <img src="https://img.shields.io/badge/Privacy-100%25_Offline_%C2%B7_RAM_Only-16A34A" alt="100% Offline · nur RAM">
   <a href="https://github.com/dvoineu/homebrew-tap"><img src="https://img.shields.io/badge/Homebrew-dvoineu%2Ftap%2Ffrazia-F59E0B?logo=homebrew&logoColor=white" alt="Homebrew Cask"></a>
+  <a href="../LICENSE"><img src="https://img.shields.io/badge/License-MIT-64748B" alt="MIT-Lizenz"></a>
 </p>
 
 <p>
@@ -162,4 +163,4 @@ Lokal angetrieben von **Whisper**, **MLX**-Textbereinigung und **Gemma 4 Audio**
 Quellcode bauen, Architektur ansehen, Tests ausführen oder mitwirken:
 
 - **[Development Guide (EN)](DEVELOPMENT.md)** — `./build.sh`, Projektstruktur, Tests, Diagnose-Flags & technische Limits
-- **[Mitwirken](../AGENTS.md)** · **[Changelog](../CHANGELOG.md)** · **[Issues](https://github.com/dvoineu/VoiceHelper/issues)**
+- **[Mitwirken](../AGENTS.md)** · **[Changelog](../CHANGELOG.md)** · **[Issues](https://github.com/dvoineu/VoiceHelper/issues)** · **[MIT-Lizenz](../LICENSE)**

@@ -22,6 +22,7 @@ Press `⌥ Option + Space` in any app, speak naturally, and clean text is insert
   <img src="https://img.shields.io/badge/Apple_Silicon-M1%E2%80%93M5-111827" alt="Apple Silicon M1–M5">
   <img src="https://img.shields.io/badge/Privacy-100%25_Offline_%C2%B7_RAM_Only-16A34A" alt="100% Offline, RAM Only">
   <a href="https://github.com/dvoineu/homebrew-tap"><img src="https://img.shields.io/badge/Homebrew-dvoineu%2Ftap%2Ffrazia-F59E0B?logo=homebrew&logoColor=white" alt="Homebrew Cask"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-64748B" alt="MIT License"></a>
 </p>
 
 <p>
@@ -178,4 +179,4 @@ Want to build from source, inspect the Swift/MLX/Whisper architecture, run the t
 
 - **[Development Guide](docs/DEVELOPMENT.md)** — building `./build.sh`, project layout, tests, diagnostic flags & technical limits
 - **[Contributing Workflow](AGENTS.md)** — Issues, branches, and Pull Requests
-- **[Changelog](CHANGELOG.md)** · **[Issues](https://github.com/dvoineu/VoiceHelper/issues)** · **[Releases](https://github.com/dvoineu/VoiceHelper-downloads/releases)**
+- **[Changelog](CHANGELOG.md)** · **[Issues](https://github.com/dvoineu/VoiceHelper/issues)** · **[Releases](https://github.com/dvoineu/VoiceHelper-downloads/releases)** · **[MIT License](LICENSE)**
