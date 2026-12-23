@@ -163,4 +163,4 @@ Frazia 会自动识别你的 Mac 芯片与内存，并在 **Settings → Recogni
 想从源码构建、了解 Swift / MLX / Whisper 架构、运行测试或参与贡献？
 
 - **[开发者指南 (EN)](DEVELOPMENT.md)** — `./build.sh` 构建说明、项目结构、测试、诊断参数与技术限制
-- **[贡献流程](../AGENTS.md)** · **[更新日志](../CHANGELOG.md)** · **[Issues](https://github.com/dvoineu/VoiceHelper/issues)** · **[MIT 许可证](../LICENSE)**
+- **[参与贡献](../CONTRIBUTING.md)** · **[安全政策](../SECURITY.md)** · **[讨论区](https://github.com/dvoineu/VoiceHelper/discussions)** · **[更新日志](../CHANGELOG.md)** · **[MIT 许可证](../LICENSE)**

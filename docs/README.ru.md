@@ -178,5 +178,5 @@ Frazia сама оценивает чип и память вашего Mac и п
 Хотите собрать приложение из исходников, изучить архитектуру Swift / MLX / Whisper, запустить тесты или поучаствовать в разработке?
 
 - **[Гайд разработчика (EN)](DEVELOPMENT.md)** — сборка `./build.sh`, структура проекта, тесты, диагностические флаги и технические лимиты
-- **[Процесс разработки](../AGENTS.md)** — Issues, ветки и Pull Requests
-- **[История версий](../CHANGELOG.md#русский)** · **[Issues](https://github.com/dvoineu/VoiceHelper/issues)** · **[Релизы](https://github.com/dvoineu/VoiceHelper-downloads/releases)** · **[Лицензия MIT](../LICENSE)**
+- **[Как помочь проекту](../CONTRIBUTING.md)** · **[Безопасность](../SECURITY.md)** · **[Обсуждения](https://github.com/dvoineu/VoiceHelper/discussions)**
+- **[История версий](../CHANGELOG.md#русский)** · **[Issues](https://github.com/dvoineu/VoiceHelper/issues)** · **[Релизы](https://github.com/dvoineu/VoiceHelper/releases)** · **[Лицензия MIT](../LICENSE)**

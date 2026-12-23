@@ -163,4 +163,4 @@ Lokal angetrieben von **Whisper**, **MLX**-Textbereinigung und **Gemma 4 Audio**
 Quellcode bauen, Architektur ansehen, Tests ausführen oder mitwirken:
 
 - **[Development Guide (EN)](DEVELOPMENT.md)** — `./build.sh`, Projektstruktur, Tests, Diagnose-Flags & technische Limits
-- **[Mitwirken](../AGENTS.md)** · **[Changelog](../CHANGELOG.md)** · **[Issues](https://github.com/dvoineu/VoiceHelper/issues)** · **[MIT-Lizenz](../LICENSE)**
+- **[Mitwirken](../CONTRIBUTING.md)** · **[Sicherheit](../SECURITY.md)** · **[Discussions](https://github.com/dvoineu/VoiceHelper/discussions)** · **[Changelog](../CHANGELOG.md)** · **[MIT-Lizenz](../LICENSE)**
