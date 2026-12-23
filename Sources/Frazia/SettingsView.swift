@@ -269,8 +269,12 @@ private struct GeneralTab: View {
                 Toggle(String(localized: "Play sound when recording starts and stops"), isOn: $state.playSounds)
             }
             Section(String(localized: "Menu Bar")) {
+                Toggle(String(localized: "Use classic menu"), isOn: $state.useClassicMenu)
+                SettingCaption(String(localized: "Show the system drop-down menu on left click instead of the Control Panel. Right-click always opens the classic menu."))
                 Toggle(String(localized: "Menu bar icon gestures"), isOn: $state.menuBarGesturesEnabled)
                 SettingCaption(String(localized: "Option-click toggles dictation; scrolling over the icon switches dictation language."))
+                Toggle(String(localized: "Hide dictation text in menu panel"), isOn: $state.hideDictationTextInPanel)
+                SettingCaption(String(localized: "Shows only app names and times in the menu panel until you open Dictations."))
             }
             Section(String(localized: "Analytics")) {
                 SettingCaption(AnalyticsClient.shared.isAvailable

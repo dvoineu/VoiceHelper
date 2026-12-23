@@ -97,7 +97,9 @@ final class AppState: ObservableObject {
     private let modifierFlags: () -> CGEventFlags
     private let pressReturn: @MainActor (pid_t) -> Void
     @Published var launchAtLogin = false { didSet { persist(launchAtLogin, "launchAtLogin"); applyLoginItem() } }
+    @Published var useClassicMenu = false { didSet { persist(useClassicMenu, "useClassicMenu") } }
     @Published var menuBarGesturesEnabled = true { didSet { persist(menuBarGesturesEnabled, "menuBarGesturesEnabled") } }
+    @Published var hideDictationTextInPanel = false { didSet { persist(hideDictationTextInPanel, "hideDictationTextInPanel") } }
 
     @Published var toggleHotkey: Hotkey? = Hotkey.toggleDefault {
         didSet { persistHotkey(toggleHotkey, "toggleHotkey"); reregisterHotkeys() }
@@ -1048,6 +1050,11 @@ final class AppState: ObservableObject {
 
     func copyLastDictation() {
         guard let text = dictations.latest?.bestText else { transient(String(localized: "No dictation to copy")); return }
+        copy(text)
+    }
+
+    func copy(_ record: SavedDictation) {
+        guard let text = record.bestText else { transient(String(localized: "No dictation to copy")); return }
         copy(text)
     }
 

@@ -94,6 +94,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private var languageScroller = StatusBarLanguageScroller()
     private let statusBarToast = StatusBarToastPanel()
     private var scrollEventMonitor: Any?
+    private var menuPanelController: MenuPanelController?
     private lazy var menuMicCoordinator = MenuMicrophoneMonitorCoordinator(
         canMonitor: { [weak self] in
             guard let self else { return false }
@@ -194,12 +195,62 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         openPrimaryStatusSurface()
     }
 
-    /// Primary click action on the status bar icon. Overridden by Control Panel in Stage 3.
+    func makeMenuPanelController() -> MenuPanelController {
+        if let existing = menuPanelController { return existing }
+        let controller = MenuPanelController(
+            state: state,
+            updates: updates,
+            actions: .init(
+                setupProblem: { [weak self] in self?.setupProblem },
+                isMicrophoneDenied: { [weak self] in self?.setupEnvironment.microphoneDenied() ?? false },
+                onToggleDictation: { [weak self] in self?.state.toggleDictation() },
+                onCancelDictation: { [weak self] in self?.state.cancelDictation() },
+                onFixProblem: { [weak self] tab in
+                    self?.state.settingsTab = tab
+                    self?.showSettingsWindow()
+                },
+                onSelectPreset: { [weak self] preset in self?.state.applyLocalPreset(preset) },
+                onOpenRecognitionSettings: { [weak self] in
+                    self?.state.settingsTab = .recognition
+                    self?.showSettingsWindow()
+                },
+                onPasteRecord: { [weak self] record in self?.state.paste(record) },
+                onCopyRecord: { [weak self] record in self?.state.copy(record) },
+                onOpenDictations: { [weak self] in
+                    self?.state.settingsTab = .history
+                    self?.showSettingsWindow()
+                },
+                onOpenSettings: { [weak self] in self?.showSettingsWindow() },
+                onOpenCommandPalette: { [weak self] in self?.toggleCommandPalette() },
+                onCheckForUpdates: { [weak self] in self?.updates.checkForUpdates() },
+                onOpenOnboarding: { [weak self] in
+                    guard let self else { return }
+                    self.showOnboardingWindow(restart: !self.onboarding.needsPresentation)
+                },
+                onOpenClassicMenu: { [weak self] in self?.popUpClassicStatusMenu() },
+                onQuit: { NSApp.terminate(nil) }
+            )
+        )
+        menuPanelController = controller
+        return controller
+    }
+
+    func toggleCommandPalette() {
+        // Wired to CommandPaletteController in Stage 4.
+        showSettingsWindow()
+    }
+
+    /// Primary click action on the status bar icon: toggles Control Panel unless classic menu is enabled.
     func openPrimaryStatusSurface() {
-        popUpClassicStatusMenu()
+        if state.useClassicMenu {
+            popUpClassicStatusMenu()
+        } else {
+            makeMenuPanelController().toggle(relativeTo: statusItem?.button)
+        }
     }
 
     func popUpClassicStatusMenu() {
+        menuPanelController?.close()
         guard let item = statusItem, let menu = statusMenu else { return }
         item.menu = menu
         item.button?.performClick(nil)
@@ -792,6 +843,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             scrollEventMonitor = nil
         }
         statusBarToast.hide()
+        menuPanelController?.close()
         menuMicCoordinator.menuDidClose()
         shutdownCoordinator.acknowledgeTermination()
         log("application: will terminate")

@@ -689,6 +689,22 @@
         }
       }
     },
+    "Action needed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Action needed"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нужно внимание"
+          }
+        }
+      }
+    },
     "Add combined cross-check pass (first two models → %@)": {
       "localizations": {
         "en": {
@@ -2070,6 +2086,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Command"
+          }
+        }
+      }
+    },
+    "Command Palette…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Command Palette…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Палитра команд…"
           }
         }
       }
@@ -4004,6 +4036,22 @@
         }
       }
     },
+    "Hide dictation text in menu panel": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hide dictation text in menu panel"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Скрывать текст диктовок в панели"
+          }
+        }
+      }
+    },
     "High accuracy": {
       "extractionState": "manual",
       "localizations": {
@@ -4725,6 +4773,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Хранить диктовки"
+          }
+        }
+      }
+    },
+    "Kept in memory until you quit Frazia": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kept in memory until you quit Frazia"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Хранится только в памяти до выхода из Frazia"
           }
         }
       }
@@ -5484,6 +5548,22 @@
         }
       }
     },
+    "More…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "More…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ещё…"
+          }
+        }
+      }
+    },
     "Move Frazia to Applications to enable automatic updates": {
       "localizations": {
         "en": {
@@ -5981,6 +6061,22 @@
         }
       }
     },
+    "Open": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Открыть"
+          }
+        }
+      }
+    },
     "Open Accessibility Settings": {
       "localizations": {
         "en": {
@@ -6025,6 +6121,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Открыть аудио…"
+          }
+        }
+      }
+    },
+    "Open Classic Menu": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Classic Menu"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Классическое меню"
           }
         }
       }
@@ -6718,6 +6830,54 @@
           "stringUnit": {
             "state": "translated",
             "value": "Исходник: %@"
+          }
+        }
+      }
+    },
+    "Ready · %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ready · %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Готово · %@"
+          }
+        }
+      }
+    },
+    "Ready · works offline": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ready · works offline"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Готово · работает офлайн"
+          }
+        }
+      }
+    },
+    "Recent dictations": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recent dictations"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Недавние диктовки"
           }
         }
       }
@@ -7547,6 +7707,22 @@
         }
       }
     },
+    "Saved encrypted on this Mac for 24 hours": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved encrypted on this Mac for 24 hours"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сохраняется с шифрованием на этом Mac на 24 часа"
+          }
+        }
+      }
+    },
     "Saved on disk: %@ · Encrypted, audio deleted after 24 hours": {
       "localizations": {
         "en": {
@@ -7975,6 +8151,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "Показать в Finder"
+          }
+        }
+      }
+    },
+    "Show the system drop-down menu on left click instead of the Control Panel. Right-click always opens the classic menu.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show the system drop-down menu on left click instead of the Control Panel. Right-click always opens the classic menu."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Показывать системное меню по левому клику вместо панели «Пульт». Правый клик всегда открывает классическое меню."
+          }
+        }
+      }
+    },
+    "Shows only app names and times in the menu panel until you open Dictations.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shows only app names and times in the menu panel until you open Dictations."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Показывать в панели только приложение и время, пока вы не откроете «Диктовки»."
           }
         }
       }
@@ -8750,6 +8958,22 @@
         }
       }
     },
+    "Text hidden — open Dictations to view": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Text hidden — open Dictations to view"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Текст скрыт — откройте «Диктовки»"
+          }
+        }
+      }
+    },
     "Text inserted": {
       "localizations": {
         "en": {
@@ -8794,6 +9018,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Текст доступен в «Истории»"
+          }
+        }
+      }
+    },
+    "Text saved 7 days, audio 24 hours (encrypted)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Text saved 7 days, audio 24 hours (encrypted)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Текст хранится 7 дней, аудио 24 часа (с шифрованием)"
           }
         }
       }
@@ -10064,6 +10304,22 @@
         }
       }
     },
+    "Use classic menu": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use classic menu"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Использовать классическое меню"
+          }
+        }
+      }
+    },
     "Verification": {
       "localizations": {
         "en": {
@@ -10510,6 +10766,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "вставка текста"
+          }
+        }
+      }
+    },
+    "or press %@ in any app": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "or press %@ in any app"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "или нажмите %@ в любом приложении"
           }
         }
       }

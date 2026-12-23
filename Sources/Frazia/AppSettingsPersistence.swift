@@ -85,7 +85,9 @@ enum AppSettingsPersistence {
             legacyShowOverlay: defaults.object(forKey: "showOverlay") == nil ? nil : defaults.bool(forKey: "showOverlay")
         )
         if defaults.object(forKey: "launchAtLogin") != nil { state.launchAtLogin = defaults.bool(forKey: "launchAtLogin") }
+        if defaults.object(forKey: "useClassicMenu") != nil { state.useClassicMenu = defaults.bool(forKey: "useClassicMenu") }
         if defaults.object(forKey: "menuBarGesturesEnabled") != nil { state.menuBarGesturesEnabled = defaults.bool(forKey: "menuBarGesturesEnabled") }
+        if defaults.object(forKey: "hideDictationTextInPanel") != nil { state.hideDictationTextInPanel = defaults.bool(forKey: "hideDictationTextInPanel") }
         if let value = defaults.string(forKey: "localModelID") { state.localModelID = value }
         if defaults.object(forKey: "vadTrimSilenceEnabled") != nil { state.vadTrimSilenceEnabled = defaults.bool(forKey: "vadTrimSilenceEnabled") }
         if let raw = defaults.string(forKey: "textCleanupMode"), let value = TextCleanupMode(rawValue: raw) {
