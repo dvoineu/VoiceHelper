@@ -268,6 +268,10 @@ private struct GeneralTab: View {
                 loginStatusView
                 Toggle(String(localized: "Play sound when recording starts and stops"), isOn: $state.playSounds)
             }
+            Section(String(localized: "Menu Bar")) {
+                Toggle(String(localized: "Menu bar icon gestures"), isOn: $state.menuBarGesturesEnabled)
+                SettingCaption(String(localized: "Option-click toggles dictation; scrolling over the icon switches dictation language."))
+            }
             Section(String(localized: "Analytics")) {
                 SettingCaption(AnalyticsClient.shared.isAvailable
                     ? String(localized: "Frazia automatically sends limited usage statistics to PostHog. Audio and dictation text are not included.")

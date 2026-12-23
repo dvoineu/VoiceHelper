@@ -4229,6 +4229,22 @@
         }
       }
     },
+    "Hover to check level": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hover to check level"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Наведите, чтобы проверить сигнал"
+          }
+        }
+      }
+    },
     "How it works": {
       "localizations": {
         "en": {
@@ -5035,6 +5051,38 @@
         }
       }
     },
+    "Menu Bar": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Menu Bar"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Строка меню"
+          }
+        }
+      }
+    },
+    "Menu bar icon gestures": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Menu bar icon gestures"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Жесты по иконке в строке меню"
+          }
+        }
+      }
+    },
     "Method": {
       "localizations": {
         "en": {
@@ -5544,6 +5592,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Не указан API-ключ для %@. Добавьте его в Настройках → Распознавание."
+          }
+        }
+      }
+    },
+    "No access": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No access"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нет доступа"
           }
         }
       }
@@ -6121,6 +6185,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Option"
+          }
+        }
+      }
+    },
+    "Option-click toggles dictation; scrolling over the icon switches dictation language.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Option-click toggles dictation; scrolling over the icon switches dictation language."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "⌥-клик запускает или останавливает диктовку; прокрутка над иконкой переключает язык."
           }
         }
       }
@@ -7895,6 +7975,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Показать в Finder"
+          }
+        }
+      }
+    },
+    "Signal detected": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signal detected"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сигнал есть"
           }
         }
       }

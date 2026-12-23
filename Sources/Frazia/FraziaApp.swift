@@ -86,6 +86,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         super.init()
     }
     private var statusItem: NSStatusItem?
+    private var statusMenu: NSMenu?
+    private weak var activeMicrophoneMenuItem: NSMenuItem?
+    private weak var activeMicrophoneSubmenu: NSMenu?
+    private var statusIconTimer: Timer?
+    private var statusIconStep = 0
+    private var languageScroller = StatusBarLanguageScroller()
+    private let statusBarToast = StatusBarToastPanel()
+    private var scrollEventMonitor: Any?
+    private lazy var menuMicCoordinator = MenuMicrophoneMonitorCoordinator(
+        canMonitor: { [weak self] in
+            guard let self else { return false }
+            return self.state.phase == .idle
+                && !self.setupEnvironment.microphoneDenied()
+                && (self.state !== AppState.shared || Permissions.microphoneAuthorized)
+        },
+        startMonitor: { [weak self] in self?.state.startMicrophoneMonitor() },
+        stopMonitor: { [weak self] in self?.state.stopMicrophoneTest() }
+    )
+
+    var isStatusIconTimerRunning: Bool { statusIconTimer != nil }
 
     func beginAnalyticsLink() {
         guard let state = analyticsHandoff.begin(analyticsAvailable: AnalyticsClient.shared.isEnabled),
@@ -110,8 +130,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         item.isVisible = true
         let menu = NSMenu(title: "Frazia")
         menu.delegate = self
-        item.menu = menu
+        statusMenu = menu
         statusItem = item
+        if let button = item.button {
+            button.target = self
+            button.action = #selector(statusItemClicked(_:))
+            button.sendAction(on: [.leftMouseDown, .rightMouseDown])
+        }
+        installScrollGestureMonitor()
         updateStatusItem()
         statusObservation = state.objectWillChange
             .receive(on: DispatchQueue.main)
@@ -119,6 +145,83 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         updatesObservation = updates.objectWillChange
             .receive(on: DispatchQueue.main)
             .sink { [weak self] in self?.updateStatusItem() }
+    }
+
+    private func installScrollGestureMonitor() {
+        guard scrollEventMonitor == nil else { return }
+        scrollEventMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+            guard let self else { return event }
+            return self.handleStatusItemScroll(event) ? nil : event
+        }
+    }
+
+    private func handleStatusItemScroll(_ event: NSEvent) -> Bool {
+        guard state.menuBarGesturesEnabled,
+              state.phase == .idle,
+              let buttonWindow = statusItem?.button?.window,
+              event.window === buttonWindow else {
+            return false
+        }
+        let isMomentum = !event.momentumPhase.isEmpty
+        let phaseEnded = event.phase == .ended || event.phase == .cancelled
+        guard let nextCode = languageScroller.handleScroll(
+            deltaY: event.scrollingDeltaY,
+            hasPreciseDeltas: event.hasPreciseScrollingDeltas,
+            isMomentum: isMomentum,
+            phaseEnded: phaseEnded,
+            currentCode: state.languageCode,
+            recentCodes: state.recentLanguageCodes
+        ) else {
+            return true
+        }
+        state.languageCode = nextCode
+        statusBarToast.show(text: state.languageName, below: statusItem?.button)
+        return true
+    }
+
+    @objc private func statusItemClicked(_ sender: Any?) {
+        let event = NSApp.currentEvent
+        let isRightClick = event?.type == .rightMouseDown || event?.modifierFlags.contains(.control) == true
+        if isRightClick {
+            popUpClassicStatusMenu()
+            return
+        }
+        let isOptionClick = event?.modifierFlags.contains(.option) == true
+        if isOptionClick, state.menuBarGesturesEnabled, (state.phase == .idle || state.phase == .recording) {
+            state.toggleDictation()
+            return
+        }
+        openPrimaryStatusSurface()
+    }
+
+    /// Primary click action on the status bar icon. Overridden by Control Panel in Stage 3.
+    func openPrimaryStatusSurface() {
+        popUpClassicStatusMenu()
+    }
+
+    func popUpClassicStatusMenu() {
+        guard let item = statusItem, let menu = statusMenu else { return }
+        item.menu = menu
+        item.button?.performClick(nil)
+        item.menu = nil
+    }
+
+    func statusBarVisualState(now: Date = Date()) -> StatusBarVisualState {
+        switch state.phase {
+        case .idle:
+            if setupProblem != nil {
+                return .attention(hasSetupProblem: true)
+            }
+            if updates.availableUpdateVersion != nil {
+                return .attention(hasSetupProblem: false)
+            }
+            return .idle
+        case .recording:
+            let elapsed = max(0, Int(now.timeIntervalSince(state.recordingStartedAt)))
+            return .recording(level: state.level, elapsedSeconds: elapsed)
+        case .transcribing, .inserting:
+            return .busy(step: statusIconStep)
+        }
     }
 
     func statusItemAppearance() -> (symbol: String, label: String) {
@@ -143,20 +246,67 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         }
     }
 
-    /// Icon only: the label made Frazia (and its neighbours) disappear
-    /// behind the notch. State is in the symbol, tooltip and accessibility label.
-    private func updateStatusItem() {
+    /// Icon stays compact in idle so Frazia never disappears behind the notch.
+    /// Live animation timers run only while recording or recognizing and stop immediately in idle.
+    func updateStatusItem(reduceMotion: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion) {
+        let visual = statusBarVisualState()
+        syncStatusIconTimer(for: visual, reduceMotion: reduceMotion)
         guard let button = statusItem?.button else { return }
         let appearance = statusItemAppearance()
-        button.image = NSImage(systemSymbolName: appearance.symbol, accessibilityDescription: appearance.label)
-        button.image?.isTemplate = true
-        button.imagePosition = .imageOnly
-        button.title = ""
+        let rendered = StatusBarIconRenderer.makeImage(
+            for: visual,
+            accessibilityLabel: appearance.label,
+            reduceMotion: reduceMotion,
+            phaseStep: statusIconStep
+        )
+        button.image = rendered.image
+        button.title = rendered.title
+        button.imagePosition = rendered.title.isEmpty ? .imageOnly : .imageLeading
+        if !rendered.title.isEmpty {
+            button.font = NSFont.monospacedDigitSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .medium)
+        }
         button.toolTip = appearance.label
         button.setAccessibilityLabel(appearance.label)
     }
 
+    private func syncStatusIconTimer(for visual: StatusBarVisualState, reduceMotion: Bool) {
+        let interval: TimeInterval? = {
+            switch visual {
+            case .recording:
+                // Even with Reduce Motion, update elapsed timer once per second during recording.
+                return reduceMotion ? 1.0 : visual.animationInterval
+            case .busy:
+                return reduceMotion ? nil : visual.animationInterval
+            case .idle, .attention:
+                return nil
+            }
+        }()
+        guard let interval else {
+            statusIconTimer?.invalidate()
+            statusIconTimer = nil
+            statusIconStep = 0
+            return
+        }
+        if let existing = statusIconTimer, abs(existing.timeInterval - interval) < 0.01 {
+            return
+        }
+        statusIconTimer?.invalidate()
+        statusIconTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.statusIconStep &+= 1
+                self.updateStatusItem()
+            }
+        }
+    }
+
     func menuWillOpen(_ menu: NSMenu) {
+        if menu === activeMicrophoneSubmenu {
+            menuMicCoordinator.setSubmenuOpen(true)
+            return
+        }
+        activeMicrophoneMenuItem = nil
+        activeMicrophoneSubmenu = nil
         menu.autoenablesItems = false
         menu.removeAllItems()
         if let problem = setupProblem {
@@ -230,9 +380,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         language.isEnabled = state.phase == .idle
 
         let devices = state.audioDevices
-        let microphone = menu.addItem(withTitle: String(localized: "Microphone: \(devices.currentInput?.name ?? String(localized: "Unavailable"))"), action: nil, keyEquivalent: "")
-        microphone.submenu = microphoneMenu()
+        let micTitle = String(localized: "Microphone: \(devices.currentInput?.name ?? String(localized: "Unavailable"))")
+        let microphone = menu.addItem(withTitle: micTitle, action: nil, keyEquivalent: "")
+        let micSubmenu = microphoneMenu()
+        micSubmenu.delegate = self
+        microphone.submenu = micSubmenu
         microphone.isEnabled = state.phase == .idle
+        microphone.view = MicrophoneMenuRowView(
+            title: micTitle,
+            isAccessDenied: setupEnvironment.microphoneDenied(),
+            isEnabled: state.phase == .idle,
+            state: state
+        )
+        activeMicrophoneMenuItem = microphone
+        activeMicrophoneSubmenu = micSubmenu
         menu.addItem(.separator())
 
         menu.addItem(withTitle: String(localized: "All Dictations…"), action: #selector(openDictations), keyEquivalent: "").target = self
@@ -246,6 +407,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         more.submenu = moreMenu()
         menu.addItem(.separator())
         menu.addItem(withTitle: String(localized: "Quit Frazia"), action: #selector(quit), keyEquivalent: "q").target = self
+    }
+
+    func menu(_ menu: NSMenu, willHighlight item: NSMenuItem?) {
+        guard menu !== activeMicrophoneSubmenu else { return }
+        let isMicRow = item != nil && item === activeMicrophoneMenuItem
+        menuMicCoordinator.setRowHighlighted(isMicRow)
+        activeMicrophoneMenuItem?.view?.needsDisplay = true
+    }
+
+    func menuDidClose(_ menu: NSMenu) {
+        if menu === activeMicrophoneSubmenu {
+            menuMicCoordinator.setSubmenuOpen(false)
+            return
+        }
+        menuMicCoordinator.menuDidClose()
     }
 
     nonisolated static func emptyDictationHint(toggleHotkey: Hotkey?) -> String {
@@ -609,6 +785,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationWillTerminate(_ notification: Notification) {
+        statusIconTimer?.invalidate()
+        statusIconTimer = nil
+        if let monitor = scrollEventMonitor {
+            NSEvent.removeMonitor(monitor)
+            scrollEventMonitor = nil
+        }
+        statusBarToast.hide()
+        menuMicCoordinator.menuDidClose()
         shutdownCoordinator.acknowledgeTermination()
         log("application: will terminate")
         TextInjector.leavePendingClipboardOnQuit()

@@ -97,6 +97,7 @@ final class AppState: ObservableObject {
     private let modifierFlags: () -> CGEventFlags
     private let pressReturn: @MainActor (pid_t) -> Void
     @Published var launchAtLogin = false { didSet { persist(launchAtLogin, "launchAtLogin"); applyLoginItem() } }
+    @Published var menuBarGesturesEnabled = true { didSet { persist(menuBarGesturesEnabled, "menuBarGesturesEnabled") } }
 
     @Published var toggleHotkey: Hotkey? = Hotkey.toggleDefault {
         didSet { persistHotkey(toggleHotkey, "toggleHotkey"); reregisterHotkeys() }
