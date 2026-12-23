@@ -1,25 +1,23 @@
-name: Вопрос или решение
-description: Обсудить поведение приложения, архитектуру или приоритеты.
+name: Question or Discussion
+description: Ask about app behavior, architecture, or project priorities (English or Russian welcome).
 labels: [question]
 body:
   - type: textarea
     id: question
     attributes:
-      label: Вопрос
-      description: Какое решение нужно принять.
+      label: Question
+      description: What would you like to clarify or decide?
     validations:
       required: true
   - type: textarea
     id: context
     attributes:
-      label: Контекст и варианты
-      description: Укажите ограничения, варианты решения и связанные Issues.
+      label: Context
+      description: Share relevant setup details, options considered, or related Issues.
     validations:
       required: true
   - type: textarea
     id: outcome
     attributes:
-      label: Условие завершения
-      description: Какой ответ или решение позволит закрыть вопрос.
-    validations:
-      required: true
+      label: Desired outcome (optional)
+      description: What answer or decision would resolve this?

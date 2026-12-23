@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SITE_DIR = ROOT / "site"
 PUBLIC_SITE = "https://dvoineu.github.io/Frazia/"
 PUBLIC_REPO = "https://github.com/dvoineu/VoiceHelper-downloads"
+SOURCE_REPO = "https://github.com/dvoineu/VoiceHelper"
 VERSION = "1.2.4"
 BUILD = "16"
 RELEASE = f"{PUBLIC_REPO}/releases/download/v{VERSION}-build.{BUILD}/"
@@ -310,7 +311,14 @@ class FraziaSiteTests(unittest.TestCase):
         for anchor in inspector.anchors:
             href = anchor.get("href", "")
             if href.startswith("https://github.com/"):
-                self.assertTrue(href == PUBLIC_REPO or href.startswith(PUBLIC_REPO + "/"), href)
+                self.assertTrue(
+                    href in {PUBLIC_REPO, SOURCE_REPO}
+                    or href.startswith(PUBLIC_REPO + "/")
+                    or href.startswith(SOURCE_REPO + "/"),
+                    href,
+                )
+        self.assertEqual(buttons["footerSource"]["href"], SOURCE_REPO)
+        self.assertEqual(buttons["footerIssues"]["href"], SOURCE_REPO + "/issues")
 
         canonical = next(link["href"] for link in inspector.link_tags if link.get("rel") == "canonical")
         self.assertEqual(canonical, PUBLIC_SITE)
@@ -322,7 +330,8 @@ class FraziaSiteTests(unittest.TestCase):
         software = next(item for item in graph if item["@type"] == "SoftwareApplication")
         self.assertEqual(software["softwareVersion"], f"{VERSION} ({BUILD})")
         self.assertEqual(software["downloadUrl"], RELEASE + f"Frazia-{VERSION}-{BUILD}-arm64.dmg")
-        self.assertNotIn("codeRepository", software)
+        self.assertEqual(software["codeRepository"], SOURCE_REPO)
+        self.assertEqual(software["license"], SOURCE_REPO + "/blob/main/LICENSE")
 
         for meta in inspector.meta_tags:
             if meta.get("property") in {"og:url", "og:image"} or meta.get("name") == "twitter:image":

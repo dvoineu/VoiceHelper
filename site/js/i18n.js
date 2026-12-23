@@ -233,7 +233,7 @@ export const I18N = {
     faqQ8: 'How do I update or uninstall Frazia?',
     faqA8: 'Click the Frazia icon in the menu bar and choose Check for Updates…, run brew upgrade --cask frazia, or drag the new Frazia.app into Applications and click Replace — your permissions, models, and settings stay saved. Always launch Frazia from Applications, not the mounted DMG. To uninstall, quit Frazia and move it to the Trash.',
 
-    footerRepository: 'Downloads repository',
+    footerSource: 'Source code',
     footerIssues: 'Report an issue',
     footerTagline: 'Offline voice typing for Mac at your cursor.',
     analyticsDescription: 'Frazia automatically sends visit and download-click statistics to PostHog.',
@@ -465,7 +465,7 @@ export const I18N = {
     faqQ8: 'Как обновить или удалить Frazia?',
     faqA8: 'Нажмите на значок Frazia в строке меню и выберите «Проверить обновления…», выполните brew upgrade --cask frazia в Терминале либо перетащите новый Frazia.app в «Программы» с заменой: разрешения, модели и настройки останутся на месте. Всегда запускайте приложение из «Программ», а не из смонтированного DMG. Для удаления завершите Frazia и перенесите приложение в Корзину.',
 
-    footerRepository: 'Репозиторий загрузок',
+    footerSource: 'Исходный код',
     footerIssues: 'Сообщить о проблеме',
     footerTagline: 'Офлайн голосовой ввод для Mac прямо у курсора.',
     analyticsDescription: 'Frazia автоматически отправляет в PostHog статистику посещений и нажатий на ссылки скачивания.',

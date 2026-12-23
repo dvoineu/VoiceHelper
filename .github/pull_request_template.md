@@ -1,15 +1,14 @@
-## Изменение
+## Summary
 
-Опишите проблему, результат и значимые ограничения.
+Describe the problem, the change, and any notable limitations.
 
-## Связанный Issue
+## Related Issue
 
-Closes #<!-- номер Issue; используйте Refs #номер для частичной работы -->
+Closes #<!-- Issue number; use Refs #number for partial work -->
 
-## Проверка
+## Verification
 
-Укажите выполненные команды или ручные проверки и их результаты. Если проверка не выполнена, объясните причину.
+List the automated tests or manual checks you ran and their results. If a check was skipped, explain why.
 
-- [ ] Выполнены критерии готовности Issue.
-- [ ] Issue добавлен в GitHub Project.
-- [ ] Проверены diff, отсутствие секретов и сгенерированных файлов.
+- [ ] Acceptance criteria from the linked Issue are met.
+- [ ] Diff reviewed for credentials, recordings, models, and generated artifacts.
