@@ -4,9 +4,9 @@
 
 # Frazia
 
-### Dictado por voz gratuito y 100 % offline para macOS — el texto aparece justo en tu cursor.
+### Dictado por voz gratuito y offline para Mac — el texto aparece justo en tu cursor.
 
-Pulsa `⌥ Option + Space` en cualquier app de Mac, habla con naturalidad y el texto limpio se inserta en el cursor sin robar el foco de la ventana.
+Pulsa `⌥ Option + Space` en cualquier app, habla con naturalidad y el texto limpio se inserta donde estás escribiendo — sin cambiar de ventana y sin salir de tu Mac.
 
 <p>
   <a href="../README.md">English</a> ·
@@ -17,19 +17,19 @@ Pulsa `⌥ Option + Space` en cualquier app de Mac, habla con naturalidad y el t
 </p>
 
 <p>
-  <a href="https://github.com/dvoineu/VoiceHelper-downloads/releases/latest"><img src="https://img.shields.io/github/v/release/dvoineu/VoiceHelper-downloads?label=Release&color=2563EB" alt="Última versión"></a>
+  <a href="https://github.com/dvoineu/VoiceHelper-downloads/releases/latest"><img src="https://img.shields.io/github/v/release/dvoineu/VoiceHelper-downloads?label=Download&color=2563EB" alt="Última versión"></a>
   <img src="https://img.shields.io/badge/macOS-15%2B_Sequoia-0071E3?logo=apple&logoColor=white" alt="macOS 15+ Sequoia">
   <img src="https://img.shields.io/badge/Apple_Silicon-M1%E2%80%93M5-111827" alt="Apple Silicon M1–M5">
-  <img src="https://img.shields.io/badge/Privacy-100%25_Offline_%C2%B7_RAM_Only-16A34A" alt="100% Offline, solo en RAM">
+  <img src="https://img.shields.io/badge/Privacy-100%25_Offline_%C2%B7_RAM_Only-16A34A" alt="100% Offline · solo RAM">
   <a href="https://github.com/dvoineu/homebrew-tap"><img src="https://img.shields.io/badge/Homebrew-dvoineu%2Ftap%2Ffrazia-F59E0B?logo=homebrew&logoColor=white" alt="Homebrew Cask"></a>
 </p>
 
 <p>
-  <a href="https://github.com/dvoineu/VoiceHelper-downloads/releases/latest"><strong>Descargar DMG</strong></a> ·
-  <a href="https://dvoineu.github.io/Frazia/"><strong>Sitio web oficial</strong></a> ·
-  <a href="#guía-en-video"><strong>Video guía (3 min)</strong></a> ·
+  <a href="#instalación"><strong>Instalar</strong></a> ·
+  <a href="https://dvoineu.github.io/Frazia/"><strong>Sitio web</strong></a> ·
+  <a href="#video-guía"><strong>Video (3 min)</strong></a> ·
   <a href="../CHANGELOG.md"><strong>Changelog</strong></a> ·
-  <a href="https://github.com/dvoineu/VoiceHelper/issues"><strong>Issues</strong></a>
+  <a href="DEVELOPMENT.md"><strong>Para desarrolladores</strong></a>
 </p>
 
 <br>
@@ -40,114 +40,126 @@ Pulsa `⌥ Option + Space` en cualquier app de Mac, habla con naturalidad y el t
 
 ---
 
-## ¿Por qué Frazia?
+## Instalación
 
-Escribir con teclado promedia ~45 palabras por minuto; hablar, ~160. **Frazia** es una utilidad nativa en Swift/SwiftUI para la barra de menús de macOS que te permite dictar directamente en **Mensajes, Mail, Slack, Telegram, Chrome, Notas, Xcode, VS Code y Terminal**.
+Requiere **macOS 15 Sequoia o posterior** en **Apple Silicon (M1–M5)**. Firmada y notarizada por Apple.
 
-- **Gratuita y de código abierto** — sin suscripciones, sin cuenta y sin clave API para el reconocimiento local.
-- **100 % offline por defecto** — ejecuta Whisper (`whisper.cpp`), Qwen3-ASR y Qwen 3.5 (`MLX Swift`), y Gemma 4 Audio (`llama.cpp`) en la GPU y Neural Engine de Apple Silicon.
-- **Cero retención de audio por defecto** — el audio vive únicamente en RAM durante el reconocimiento y se borra al instante.
-- **Nunca roba el foco** — un panel flotante minimalista aparece junto al cursor mientras tu ventana activa permanece al frente.
-- **Inserción segura** — si cambias de ventana a mitad de frase o entras en un campo de contraseña, Frazia detiene la inserción y guarda el texto en el Historial.
-- **Firmada y notarizada por Apple** — firma Developer ID, notarización de Apple y actualizaciones integradas con Sparkle 2 (Ed25519 + Apple Designated Requirement).
+**Opción 1 — Homebrew (recomendada):**
+
+```bash
+brew tap dvoineu/tap && brew install --cask frazia
+```
+
+**Opción 2 — Descarga directa:**
+
+Descarga el último **[DMG o ZIP de Frazia](https://github.com/dvoineu/VoiceHelper-downloads/releases/latest)**, arrastra **Frazia.app** a **Aplicaciones** y ábrela.
+
+> **Actualizaciones:** Usa **Check for Updates…** desde la barra de menús (o `brew upgrade --cask frazia`) — tus permisos, atajos, modelos y ajustes se conservan intactos.
+> *(¿Usas macOS 13–14? Instala la versión notarizada [`v1.1-build.11`](https://github.com/dvoineu/VoiceHelper-downloads/releases/tag/v1.1-build.11).)*
 
 ---
 
-## Guía en video
+## ¿Por qué Frazia?
 
-Haz clic abajo para ver la **guía narrada de 3 minutos en 1080p** (inglés con subtítulos y capítulos) sobre instalación, permisos de macOS, modelos, modos de `⌥ Space`, comandos de voz e Historial:
+Escribir promedia ~45 palabras por minuto; hablar, ~160. **Frazia** vive discretamente en la barra de menús de macOS y te permite dictar directamente en **Mensajes, Mail, Slack, Telegram, Chrome, Notas, Xcode, VS Code y Terminal**.
+
+- **Totalmente gratuita y de código abierto** — sin suscripción, sin cuenta y sin clave API.
+- **100 % offline por defecto** — se ejecuta localmente en Apple Silicon con puntuación y limpieza automática en el dispositivo.
+- **Sin guardar audio por defecto** — tu voz solo vive en memoria RAM durante el reconocimiento y se borra al instante.
+- **Nunca roba el foco** — una onda compacta aparece junto al cursor mientras tu ventana activa permanece al frente.
+- **Inserción segura** — si cambias de ventana o entras en un campo de contraseña, Frazia detiene la inserción, guarda el texto en el Historial y restaura tu portapapeles automáticamente.
+- **Pensada para el día a día en Mac** — funciona con fiabilidad con AirPods y micrófonos externos, soporta **14 idiomas + detección automática** y **Palabras personalizadas**.
+
+---
+
+## Video guía
+
+Mira el **recorrido narrado de 3 minutos en 1080p** (en inglés con capítulos y subtítulos) sobre instalación, permisos de macOS, modos, atajos, comandos de voz e Historial:
 
 <div align="center">
 
 [![Ver video guía de 3 minutos de Frazia](screenshots/video-guide-en.png)](https://dvoineu.github.io/Frazia/#video)
 
-**MP4 directo (1080p):** [Guía en inglés (3:12)](https://dvoineu.github.io/Frazia/media/frazia-guide-en-dav-v4.mp4) · [Guía en ruso (3:21)](https://dvoineu.github.io/Frazia/media/frazia-guide-ru-dav-v4.mp4)
+[MP4 en inglés (3:12)](https://dvoineu.github.io/Frazia/media/frazia-guide-en-dav-v4.mp4) · [MP4 en ruso (3:21)](https://dvoineu.github.io/Frazia/media/frazia-guide-ru-dav-v4.mp4) · [Demo interactiva web](https://dvoineu.github.io/Frazia/)
 
 </div>
 
 ---
 
-## Capturas y funciones
+## Cómo usarla
+
+1. **Completa la configuración guiada de 3 pasos** al abrirla por primera vez (**Acceso → Reconocimiento → Prueba de dictado**) — Frazia te guía directo en Ajustes del Sistema para activar Micrófono y Accesibilidad.
+2. **Pulsa `⌥ Space` en cualquier app** — toca una vez para iniciar y otra para insertar, o mantén pulsado como un walkie-talkie y suelta para insertar.
+3. **Formatea o envía sin manos** — mantén `⇧ Shift` al detener para pulsar **Return** automáticamente, o usa comandos de voz (`"new line"`, `"new paragraph"`, `"send it"`).
+
+| Atajo | Acción |
+| --- | --- |
+| Pulsar `⌥ Space` | Iniciar grabación; pulsar de nuevo para detener e insertar |
+| Mantener `⌥ Space` | Grabar mientras se mantiene; soltar para insertar |
+| `⇧ Shift` + detener | Insertar el texto y pulsar **Return** para enviar al instante |
+| `⌥ ⇧ V` | Pegar el último dictado en la posición actual del cursor |
+| `Esc` | Cancelar grabación o reconocimiento sin insertar |
+
+<div align="center">
+  <img src="screenshots/demo-voice-commands.gif" alt="Demostración de comandos de voz: new line y new paragraph dan formato en vivo" width="760">
+</div>
+
+---
+
+## Interfaz
 
 <table>
   <tr>
     <td width="50%">
-      <img src="screenshots/dictation-hud.png" alt="Panel flotante junto al cursor">
-      <p align="center"><strong>HUD junto al cursor</strong> — onda de voz en vivo, temporizador y estado sin quitar el foco.</p>
+      <img src="screenshots/shortcuts-settings.png" alt="Ajustes de atajos de Frazia">
+      <p align="center"><strong>Atajos</strong> — elige Pulsar o mantener, Alternar o teclas separadas con detección de conflictos.</p>
     </td>
     <td width="50%">
-      <img src="screenshots/voice-commands.png" alt="Comandos de voz para formato">
-      <p align="center"><strong>Comandos de voz</strong> — <code>"new line"</code>, <code>"new paragraph"</code> y <code>"send it"</code> sin manos (EN y RU).</p>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%">
-      <img src="screenshots/shortcuts-settings.png" alt="Configuración de atajos de teclado">
-      <p align="center"><strong>Atajos flexibles</strong> — pulsar o mantener, alternar, o tecla dedicada de pulsar para hablar.</p>
-    </td>
-    <td width="50%">
-      <img src="screenshots/history-window.png" alt="Ventana de Historial con búsqueda y copiar">
-      <p align="center"><strong>Historial y recuperación</strong> — busca, filtra, vuelve a pegar, copia o re-reconoce dictados.</p>
+      <img src="screenshots/history-window.png" alt="Ventana de Historial con búsqueda, Pegar y Copiar">
+      <p align="center"><strong>Historial</strong> — busca dictados anteriores, filtra errores o pendientes y vuelve a pegar, copiar o reconocer.</p>
     </td>
   </tr>
 </table>
 
 ---
 
-## Atajos de teclado
+## Modos offline y nube opcional
 
-<div align="center">
-  <img src="screenshots/cheat-sheet.png" alt="Resumen de atajos de Frazia" width="760">
-</div>
+Frazia detecta tu Mac automáticamente y destaca **Recommended for your Mac** en **Settings → Recognition**:
 
-| Atajo | Acción |
-| --- | --- |
-| Pulsar `⌥ Space` | Iniciar grabación; volver a pulsar para detener e insertar |
-| Mantener `⌥ Space` | Grabar mientras se mantiene (> 0,3 s); soltar para insertar |
-| `⇧ Shift` + detener | Insertar el texto y pulsar **Return** para enviar al instante |
-| `⌥ ⇧ V` | Pegar el último dictado en la posición actual del cursor |
-| `Esc` | Cancelar la grabación, reconocimiento o escritura en curso |
+| Modo | Ideal para | Memoria |
+| --- | --- | --- |
+| **Ultra-fast** | Respuestas rápidas y notas breves | 8 GB+ |
+| **Standard** | Dictado diario dejando abundante RAM libre | 8 GB+ |
+| **High accuracy** | Correos, documentos, puntuación y limpieza de muletillas | 8 GB+ |
+| **Maximum accuracy** | Términos técnicos, números y dictado bilingüe (doble modelo) | 16 GB+ |
 
----
-
-## Cuatro modos offline y motores en la nube
-
-Frazia detecta automáticamente el chip y la memoria de tu Mac y recomienda el mejor modo en **Settings → Recognition**:
-
-| Modo | Ideal para | RAM mín. | Pipeline local |
-| --- | --- | --- | --- |
-| **Ultra-fast** | Respuestas rápidas y notas breves | 8 GB | Whisper (`Small` / `Large v3 Turbo`) con `whisper.cpp` Metal |
-| **Standard** | Dictado diario dejando RAM libre | 8 GB | Whisper `Large v3 Turbo` (+ limpieza `Qwen 3.5 4B` MLX en 16 GB+) |
-| **High accuracy** | Correos, documentos y términos técnicos | 8 GB | Whisper `Large v3 Turbo` + limpieza local MLX (`Qwen 3.5` / `Gemma 4`) |
-| **Maximum accuracy** | Dictado complejo, nombres y términos bilingües | 16 GB+ | Verificación con dos modelos: Whisper `Large v3 Turbo` + `Gemma 4 E2B Audio` (`llama.cpp`) → `Gemma 4 E4B` MLX |
-
-También puedes conectar opcionalmente **Deepgram** (streaming WebSocket en tiempo real) o **OpenAI / Groq / cualquier API `/audio/transcriptions`** guardando tu clave en el Llavero de macOS. Incluye **14 idiomas + detección automática**, **Palabras personalizadas**, **Silero VAD 6.2.0** para dictados largos y captura directa **CoreAudio `AUHAL`** sin problemas con AirPods.
+Funciona localmente con **Whisper**, limpieza en dispositivo **MLX** y **Gemma 4 Audio**. Opcionalmente puedes conectar **Deepgram** (streaming en tiempo real) u **OpenAI / Groq** usando tu propia clave guardada en el Llavero de macOS.
 
 ---
 
-## Instalación
+## Privacidad
 
-**Requisitos:** macOS 15 Sequoia o posterior en Apple Silicon (M1–M5). *(En macOS 13–14 puedes usar [`v1.1-build.11`](https://github.com/dvoineu/VoiceHelper-downloads/releases/tag/v1.1-build.11).)*
-
-**Con Homebrew:**
-
-```bash
-brew tap dvoineu/tap && brew install --cask frazia
-```
-
-**O descarga directa (DMG / ZIP):** [Último lanzamiento](https://github.com/dvoineu/VoiceHelper-downloads/releases/latest) → arrastra **Frazia.app** a **`/Applications`**.
+- **Tu audio no sale del Mac:** los modos offline no usan internet y, por defecto, las grabaciones solo viven en RAM y se borran al terminar el reconocimiento.
+- **Historial cifrado opcional:** si activas el historial de 24 horas o 7 días, se cifra localmente con una clave en el Llavero de macOS.
+- **Analítica transparente:** las versiones oficiales envían contadores mínimos sin datos personales (visitas, descargas, inicio, resultado del dictado) a PostHog EU con IP anonimizada. **Nunca se recopila audio, texto, portapapeles, nombres de apps ni claves.** Más info: [analytics-contract.md](analytics-contract.md).
 
 ---
 
-## Compilar desde el código fuente
+<details>
+<summary><strong>Preguntas frecuentes y solución de problemas</strong></summary>
 
-Requisitos: macOS 15+, Xcode (Swift 6.2) y `cmake` (`brew install cmake`).
+- **¿Por qué pide permiso de Accesibilidad?** macOS exige Accesibilidad a cualquier app que localice el cursor e inserte texto en otra ventana. Sin él, puedes seguir dictando y copiar desde el Historial.
+- **No se inserta texto tras actualizar:** abre **Settings → General → Access** y pulsa **Reset & Request Again…** para refrescar el permiso.
+- **`⌥ Space` no responde:** otra app (como Superwhisper) puede estar usando ese atajo; cámbialo en **Settings → Shortcuts**.
 
-```bash
-git clone https://github.com/dvoineu/VoiceHelper.git
-cd VoiceHelper
-./build.sh
-open 'build/Frazia Dev.app'
-```
+</details>
 
-Consulta la arquitectura completa, pruebas y solución de problemas en el [README principal en inglés](../README.md) y el [Changelog](../CHANGELOG.md).
+---
+
+## Para desarrolladores
+
+¿Quieres compilar desde el código fuente, explorar la arquitectura Swift/MLX/Whisper o contribuir?
+
+- **[Guía de desarrollo (EN)](DEVELOPMENT.md)** — `./build.sh`, estructura del proyecto, pruebas, flags de diagnóstico y límites técnicos
+- **[Guía de contribución](../AGENTS.md)** · **[Changelog](../CHANGELOG.md)** · **[Issues](https://github.com/dvoineu/VoiceHelper/issues)**
