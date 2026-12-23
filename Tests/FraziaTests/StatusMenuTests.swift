@@ -22,10 +22,31 @@ final class StatusMenuTests: XCTestCase {
         let delegate = AppDelegate(state: state)
         let menu = NSMenu()
         delegate.menuWillOpen(menu)
-        XCTAssertEqual(menu.items.first(where: { $0.title == "Paste Last Dictation" })?.isEnabled, false)
+        // Without dictations, show a helpful shortcut hint instead of greyed-out Paste/Copy items.
+        XCTAssertNil(menu.items.first(where: { $0.title == "Paste Last Dictation" }))
+        XCTAssertNil(menu.items.first(where: { $0.title == "Copy Last Dictation" }))
+        XCTAssertNotNil(menu.items.first(where: { $0.title.contains("⌥Space") && !$0.isEnabled }))
         XCTAssertNil(menu.items.first(where: { $0.title.hasPrefix("Last ·") }))
         XCTAssertNotNil(menu.items.first(where: { $0.title.hasPrefix("Microphone: ") && $0.submenu != nil }))
-        XCTAssertNotNil(menu.items.first(where: { $0.title.hasPrefix("Whisper ") && $0.submenu != nil }))
+        let modeItem = menu.items.first(where: { $0.title.hasPrefix("Mode: ") && $0.submenu != nil })
+        XCTAssertNotNil(modeItem)
+        XCTAssertFalse(modeItem?.title.contains("Whisper") ?? true)
+        // Language is promoted to the first level and no longer nested inside the Mode submenu.
+        let langItem = menu.items.first(where: { $0.title.hasPrefix("Language: ") && $0.submenu != nil })
+        XCTAssertNotNil(langItem)
+        XCTAssertNil(modeItem?.submenu?.items.first(where: { $0.title == "Language" }))
+        // Bottom section uses canonical names and moves maintenance actions into More.
+        XCTAssertNotNil(menu.items.first(where: { $0.title == "All Dictations…" }))
+        XCTAssertNotNil(menu.items.first(where: { $0.title == "Settings…" }))
+        XCTAssertNil(menu.items.first(where: { $0.title == "Set Up Frazia…" }))
+        let moreSubmenu = menu.items.first(where: { $0.title == "More" })?.submenu
+        XCTAssertNotNil(moreSubmenu?.items.first(where: { $0.title == "Repeat Initial Setup…" }))
+
+        // When no shortcut is configured, empty hint directs to Settings.
+        state.toggleHotkey = nil
+        delegate.menuWillOpen(menu)
+        XCTAssertNotNil(menu.items.first(where: { $0.title == "Set a dictation shortcut in Settings" && !$0.isEnabled }))
+        state.toggleHotkey = .toggleDefault
 
         await runDictation(state)
         delegate.menuWillOpen(menu)
@@ -40,6 +61,56 @@ final class StatusMenuTests: XCTestCase {
         XCTAssertNotNil(menu.items.first(where: { $0.title == "Cancel Dictation" && $0.isEnabled }))
         XCTAssertEqual(menu.items.first(where: { $0.title == "Paste Last Dictation" })?.isEnabled, false)
         state.phase = .idle; state.shutdown()
+    }
+
+    func testRecognitionMenuTitlesAreConciseAndExcludeModelNames() {
+        for preset in LocalRecognitionPreset.allCases {
+            let title = AppDelegate.recognitionMenuTitle(provider: .local, activePreset: preset)
+            XCTAssertTrue(title.hasPrefix("Mode: "), title)
+            XCTAssertTrue(title.contains(preset.title), title)
+            XCTAssertFalse(title.contains("Whisper"), title)
+            XCTAssertLessThanOrEqual(title.count, 40, title)
+        }
+        XCTAssertEqual(AppDelegate.recognitionMenuTitle(provider: .local, activePreset: nil), "Mode: Custom")
+        XCTAssertEqual(AppDelegate.recognitionMenuTitle(provider: .openai, activePreset: nil), "Recognition: OpenAI API")
+        XCTAssertEqual(AppDelegate.recognitionMenuTitle(provider: .deepgram, activePreset: nil), "Recognition: Deepgram")
+    }
+
+    @MainActor
+    func testAvailableUpdateMovesToTopLevelAndIsNotDuplicatedInMore() {
+        let state = AppState(recorder: EpicRecorder(), requestMicrophone: { true }, systemIntegration: false, sessionStore: temporaryStore())
+        defer { state.shutdown() }
+        let updates = UpdateController(state: state, eligibility: .enabled(feedOverride: nil), startSparkle: false)
+        let delegate = AppDelegate(state: state, updates: updates)
+        let menu = NSMenu()
+
+        updates.clearAvailableUpdate()
+        delegate.menuWillOpen(menu)
+        XCTAssertNil(menu.items.first(where: { $0.title.hasPrefix("Install Update") }))
+        XCTAssertNil(menu.items.first(where: { $0.title == "Check for Updates…" }))
+        let moreWithoutUpdate = menu.items.first(where: { $0.title == "More" })?.submenu
+        XCTAssertNotNil(moreWithoutUpdate?.items.first(where: { $0.title == "Check for Updates…" }))
+        XCTAssertNotNil(moreWithoutUpdate?.items.first(where: { $0.title == "Repeat Initial Setup…" }))
+
+        updates.handleBackgroundUpdateFound(version: "2.4.0")
+        delegate.menuWillOpen(menu)
+        XCTAssertNotNil(menu.items.first(where: { $0.title == "Install Update 2.4.0…" }))
+        let moreWithUpdate = menu.items.first(where: { $0.title == "More" })?.submenu
+        XCTAssertNil(moreWithUpdate?.items.first(where: { $0.title == "Check for Updates…" }))
+        XCTAssertNil(moreWithUpdate?.items.first(where: { $0.title.hasPrefix("Install Update") }))
+    }
+
+    @MainActor
+    func testRecentLanguagesTracksSelectionOrderWithoutAuto() {
+        let state = AppState(recorder: EpicRecorder(), requestMicrophone: { true }, systemIntegration: false, sessionStore: temporaryStore())
+        defer { state.shutdown() }
+        state.languageCode = "ja"
+        XCTAssertEqual(state.recentLanguageCodes.first, "ja")
+        state.languageCode = "auto"
+        XCTAssertEqual(state.recentLanguageCodes.first, "ja")
+        XCTAssertFalse(state.recentLanguageCodes.contains("auto"))
+        state.languageCode = "en"
+        XCTAssertEqual(state.recentLanguageCodes.prefix(2), ["en", "ja"])
     }
 
     @MainActor

@@ -64,6 +64,9 @@ enum AppSettingsPersistence {
             state.provider = value
         }
         if let value = defaults.string(forKey: "language") { state.languageCode = value }
+        if let recent = defaults.stringArray(forKey: "recentLanguageCodes"), !recent.isEmpty {
+            state.recentLanguageCodes = recent.filter { $0 != "auto" }
+        }
         if let raw = defaults.string(forKey: "insertMethod"), let value = TextInjector.Method(rawValue: raw) {
             state.insertMethod = value
         }

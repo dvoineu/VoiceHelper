@@ -195,38 +195,76 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             preview.attributedTitle = NSAttributedString(string: Self.preview(latest.bestText ?? ""),
                 attributes: [.font: NSFont.menuFont(ofSize: NSFont.smallSystemFontSize), .foregroundColor: NSColor.secondaryLabelColor])
             preview.isEnabled = false
+            let pasteLast = menu.addItem(withTitle: String(localized: "Paste Last Dictation"), action: #selector(pasteLast), keyEquivalent: "")
+            pasteLast.target = self; pasteLast.isEnabled = state.phase == .idle
+            Self.showShortcut(state.pasteLastHotkey, on: pasteLast)
+            let copyLast = menu.addItem(withTitle: String(localized: "Copy Last Dictation"), action: #selector(copyLast), keyEquivalent: "")
+            copyLast.target = self; copyLast.isEnabled = true
+        } else {
+            let hintText = Self.emptyDictationHint(toggleHotkey: state.toggleHotkey)
+            let hint = menu.addItem(withTitle: hintText, action: nil, keyEquivalent: "")
+            hint.attributedTitle = NSAttributedString(
+                string: hintText,
+                attributes: [.font: NSFont.menuFont(ofSize: NSFont.smallSystemFontSize), .foregroundColor: NSColor.secondaryLabelColor]
+            )
+            hint.isEnabled = false
         }
-        let pasteLast = menu.addItem(withTitle: String(localized: "Paste Last Dictation"), action: #selector(pasteLast), keyEquivalent: "")
-        pasteLast.target = self; pasteLast.isEnabled = latest != nil && state.phase == .idle
-        Self.showShortcut(state.pasteLastHotkey, on: pasteLast)
-        let copyLast = menu.addItem(withTitle: String(localized: "Copy Last Dictation"), action: #selector(copyLast), keyEquivalent: "")
-        copyLast.target = self; copyLast.isEnabled = latest != nil
         menu.addItem(.separator())
 
-        let engine = menu.addItem(withTitle: "\(engineTitle) · \(state.languageName)", action: nil, keyEquivalent: "")
+        let activePreset = state.activeLocalPreset()
+        let engine = menu.addItem(
+            withTitle: Self.recognitionMenuTitle(provider: state.provider, activePreset: activePreset),
+            action: nil,
+            keyEquivalent: ""
+        )
+        engine.toolTip = engineDetails
         engine.submenu = engineMenu()
         engine.isEnabled = state.phase == .idle
+
+        let language = menu.addItem(
+            withTitle: String(localized: "Language: \(state.languageName)"),
+            action: nil,
+            keyEquivalent: ""
+        )
+        language.submenu = languageMenu()
+        language.isEnabled = state.phase == .idle
+
         let devices = state.audioDevices
         let microphone = menu.addItem(withTitle: String(localized: "Microphone: \(devices.currentInput?.name ?? String(localized: "Unavailable"))"), action: nil, keyEquivalent: "")
         microphone.submenu = microphoneMenu()
         microphone.isEnabled = state.phase == .idle
         menu.addItem(.separator())
 
-        menu.addItem(withTitle: String(localized: "History…"), action: #selector(openDictations), keyEquivalent: "").target = self
+        menu.addItem(withTitle: String(localized: "All Dictations…"), action: #selector(openDictations), keyEquivalent: "").target = self
         menu.addItem(withTitle: String(localized: "Settings…"), action: #selector(openSettings), keyEquivalent: ",").target = self
         if let version = updates.availableUpdateVersion {
             let install = menu.addItem(withTitle: String(localized: "Install Update \(version)…"), action: #selector(checkForUpdates), keyEquivalent: "")
             install.target = self
             install.isEnabled = state.phase == .idle && updates.canCheckForUpdates
-        } else if updates.eligibility.isEnabled {
-            let check = menu.addItem(withTitle: String(localized: "Check for Updates…"), action: #selector(checkForUpdates), keyEquivalent: "")
-            check.target = self
-            check.isEnabled = state.phase == .idle && updates.canCheckForUpdates
         }
-        let setup = menu.addItem(withTitle: String(localized: "Set Up Frazia…"), action: #selector(openOnboarding), keyEquivalent: "")
-        setup.target = self
-        setup.isEnabled = state.phase == .idle
+        let more = menu.addItem(withTitle: String(localized: "More"), action: nil, keyEquivalent: "")
+        more.submenu = moreMenu()
+        menu.addItem(.separator())
         menu.addItem(withTitle: String(localized: "Quit Frazia"), action: #selector(quit), keyEquivalent: "q").target = self
+    }
+
+    nonisolated static func emptyDictationHint(toggleHotkey: Hotkey?) -> String {
+        if let hotkey = toggleHotkey {
+            return String(localized: "Press \(hotkey.display) and speak — text will appear here")
+        }
+        return String(localized: "Set a dictation shortcut in Settings")
+    }
+
+    nonisolated static func recognitionMenuTitle(provider: STTProvider, activePreset: LocalRecognitionPreset?) -> String {
+        switch provider {
+        case .local:
+            if let preset = activePreset {
+                return String(localized: "Mode: \(preset.title)")
+            }
+            return String(localized: "Mode: Custom")
+        case .openai, .deepgram:
+            return String(localized: "Recognition: \(provider.shortLabel)")
+        }
     }
 
     /// Shortcuts are shown for reference; the status menu only sees key presses while it is open.
@@ -269,7 +307,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         return "“" + body + "”"
     }
 
-    private var engineTitle: String {
+    private var engineDetails: String {
         switch state.provider {
         case .local:
             let base: String
@@ -285,7 +323,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
                 base = "Whisper \(name)"
             }
             if let preset = state.activeLocalPreset() {
-                return "\(base) · \(preset.title)"
+                return "\(base) · \(preset.qualityLabel)"
             }
             return base
         case .openai: return "\(state.provider.shortLabel) · \(state.openAIModel)"
@@ -313,6 +351,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
                     let item = menu.addItem(withTitle: preset.title, action: #selector(selectLocalPreset(_:)), keyEquivalent: "")
                     item.target = self
                     item.representedObject = preset.rawValue
+                    item.toolTip = "\(preset.qualityLabel) — \(preset.whenToUse)"
                     item.state = activePreset == preset ? .on : .off
                 } else {
                     let sizeLabel = ModelStore.formatByteCount(ModelStore.shared.remainingDownloadBytes(for: spec.requiredModelIDs))
@@ -334,14 +373,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             #endif
         }
         menu.addItem(.separator())
+        let detailItem = menu.addItem(withTitle: engineDetails, action: nil, keyEquivalent: "")
+        detailItem.attributedTitle = NSAttributedString(
+            string: engineDetails,
+            attributes: [.font: NSFont.menuFont(ofSize: NSFont.smallSystemFontSize), .foregroundColor: NSColor.secondaryLabelColor]
+        )
+        detailItem.isEnabled = false
+        return menu
+    }
+
+    private func languageMenu() -> NSMenu {
         let languages = NSMenu(title: String(localized: "Language"))
+        languages.autoenablesItems = false
         for language in LanguageChoice.all {
             let item = languages.addItem(withTitle: language.name, action: #selector(selectLanguage(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = language.code
             item.state = language.code == state.languageCode ? .on : .off
         }
-        menu.addItem(withTitle: String(localized: "Language"), action: nil, keyEquivalent: "").submenu = languages
+        return languages
+    }
+
+    private func moreMenu() -> NSMenu {
+        let menu = NSMenu(title: String(localized: "More"))
+        menu.autoenablesItems = false
+        if updates.availableUpdateVersion == nil && updates.eligibility.isEnabled {
+            let check = menu.addItem(withTitle: String(localized: "Check for Updates…"), action: #selector(checkForUpdates), keyEquivalent: "")
+            check.target = self
+            check.isEnabled = state.phase == .idle && updates.canCheckForUpdates
+        }
+        let setup = menu.addItem(withTitle: String(localized: "Repeat Initial Setup…"), action: #selector(openOnboarding), keyEquivalent: "")
+        setup.target = self
+        setup.isEnabled = state.phase == .idle
         return menu
     }
 

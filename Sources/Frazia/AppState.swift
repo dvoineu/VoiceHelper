@@ -46,7 +46,24 @@ final class AppState: ObservableObject {
             keyCheck = .idle
         }
     }
-    @Published var languageCode: String = "auto" { didSet { persist(languageCode, "language") } }
+    @Published var languageCode: String = "auto" {
+        didSet {
+            persist(languageCode, "language")
+            recordRecentLanguage(languageCode)
+        }
+    }
+    /// Up to 5 recently used non-auto language codes, newest first, for menu chips and icon gestures.
+    @Published var recentLanguageCodes: [String] = ["ru", "en", "de"] {
+        didSet { persist(recentLanguageCodes, "recentLanguageCodes") }
+    }
+
+    private func recordRecentLanguage(_ code: String) {
+        guard code != "auto", LanguageChoice.all.contains(where: { $0.code == code }) else { return }
+        var updated = recentLanguageCodes.filter { $0 != code }
+        updated.insert(code, at: 0)
+        if updated.count > 5 { updated = Array(updated.prefix(5)) }
+        if updated != recentLanguageCodes { recentLanguageCodes = updated }
+    }
     @Published var insertMethod: TextInjector.Method = .paste { didSet { persist(insertMethod.rawValue, "insertMethod") } }
     @Published var restoreClipboard = true { didSet { persist(restoreClipboard, "restoreClipboard") } }
     @Published var verifyInsertedText = false {
@@ -920,7 +937,7 @@ final class AppState: ObservableObject {
         log("insertion outcome: \(outcome.code); reason=\(outcome.reason?.rawValue ?? "none"); method=\(method.rawValue); app=\(app)")
         try checkSession(operation)
         if TextInjector.clipboardRestorationFailed {
-            dictations.warning = String(localized: "The previous clipboard could not be restored. Check the destination and use Restore Previous Clipboard in History.")
+            dictations.warning = String(localized: "The previous clipboard could not be restored. Check the destination and use Restore Previous Clipboard in Dictations.")
         }
         if insertionLease === execution { insertionLease = nil; typingProgress = nil }
         return outcome

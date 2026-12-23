@@ -80,16 +80,24 @@ final class LocalizationTests: XCTestCase {
         XCTAssertEqual(String(localized: "Insertion", bundle: ruBundle, locale: ruLocale), "Вставка")
         XCTAssertEqual(String(localized: "Apps", bundle: ruBundle, locale: ruLocale), "Приложения")
         XCTAssertEqual(String(localized: "Dictionary", bundle: ruBundle, locale: ruLocale), "Словарь")
-        XCTAssertEqual(String(localized: "History", bundle: ruBundle, locale: ruLocale), "История")
+        XCTAssertEqual(String(localized: "Dictations", bundle: ruBundle, locale: ruLocale), "Диктовки")
         XCTAssertEqual(String(localized: "Shortcuts", bundle: ruBundle, locale: ruLocale), "Клавиши")
 
         // Menu & actions
         XCTAssertEqual(String(localized: "Start Dictation", bundle: ruBundle, locale: ruLocale), "Начать диктовку")
         XCTAssertEqual(String(localized: "Stop Dictation", bundle: ruBundle, locale: ruLocale), "Остановить диктовку")
         XCTAssertEqual(String(localized: "Cancel Dictation", bundle: ruBundle, locale: ruLocale), "Отменить диктовку")
-        XCTAssertEqual(String(localized: "Paste Last Dictation", bundle: ruBundle, locale: ruLocale), "Вставить последнюю")
-        XCTAssertEqual(String(localized: "Copy Last Dictation", bundle: ruBundle, locale: ruLocale), "Скопировать последнюю")
+        XCTAssertEqual(String(localized: "Paste Last Dictation", bundle: ruBundle, locale: ruLocale), "Вставить последнюю диктовку")
+        XCTAssertEqual(String(localized: "Copy Last Dictation", bundle: ruBundle, locale: ruLocale), "Скопировать последнюю диктовку")
+        XCTAssertEqual(String(localized: "All Dictations…", bundle: ruBundle, locale: ruLocale), "Все диктовки…")
+        XCTAssertEqual(String(localized: "Repeat Initial Setup…", bundle: ruBundle, locale: ruLocale), "Повторить первичную настройку…")
         XCTAssertEqual(String(localized: "Recognize Again", bundle: ruBundle, locale: ruLocale), "Распознать заново")
+
+        // Canonical scenario names
+        XCTAssertEqual(String(localized: "Quick Replies", bundle: ruBundle, locale: ruLocale), "Быстрые ответы")
+        XCTAssertEqual(String(localized: "Everyday Text", bundle: ruBundle, locale: ruLocale), "Повседневный текст")
+        XCTAssertEqual(String(localized: "Emails & Docs", bundle: ruBundle, locale: ruLocale), "Письма и документы")
+        XCTAssertEqual(String(localized: "Terms & Numbers", bundle: ruBundle, locale: ruLocale), "Термины и цифры")
 
         // Russian pluralization (one / few / many)
         XCTAssertEqual(String(localized: "Inserted · \(1) words", bundle: ruBundle, locale: ruLocale), "Вставлено · 1 слово")
