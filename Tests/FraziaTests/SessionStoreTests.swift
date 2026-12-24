@@ -3,6 +3,93 @@ import CryptoKit
 @testable import Frazia
 
 final class SessionStoreTests: XCTestCase {
+    func testQuotaMatchesFilesAfterAppendReplacementExpiryDeletionAndReload() async throws {
+        let root = tempRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let clock = SessionTestClock()
+        let store = SessionStore(directory: root, retention: .sevenDays, keyProvider: FixtureSessionKey(), now: { clock.date })
+        let config = SavedRecognitionConfig(provider: .local, model: "tiny", language: "en")
+        let row = try await store.begin(config: config)
+        store.appendPCM(Data(repeating: 1, count: 32000), to: row.id)
+        await store.flush()
+        try await assertDiskAccounting(store, scans: 1)
+        let recording = AudioRecorder.Recording(samples: [Float](repeating: 0.1, count: 32000), duration: 2)
+        _ = try await store.finishAudio(row.id, recording: recording)
+        for size in [300, 8000, 100, 2] {
+            _ = try await store.saveTranscript(row.id, raw: "raw", text: String(repeating: "a", count: size))
+            try await assertDiskAccounting(store, scans: 1)
+        }
+        await store.release(row.id)
+        clock.advance(86401)
+        let expired = try await store.list()
+        XCTAssertEqual(expired.first?.audioBytes, 0)
+        try await assertDiskAccounting(store, scans: 1)
+        // A restart must include unrecognized files in the quota. Only files
+        // inside the deleted session may be subtracted when it is removed.
+        let nested = root.appendingPathComponent(row.id.uuidString).appendingPathComponent("nested")
+        try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
+        try Data(repeating: 1, count: 123).write(to: nested.appendingPathComponent("state.bin"))
+        try Data(repeating: 2, count: 456).write(to: root.appendingPathComponent("other"))
+        let reopened = SessionStore(directory: root, retention: .sevenDays, keyProvider: FixtureSessionKey(), now: { clock.date })
+        let restored = try await reopened.list()
+        XCTAssertEqual(restored.first?.text, "aa")
+        try await assertDiskAccounting(reopened, scans: 1)
+        try await reopened.delete(row.id)
+        try await assertDiskAccounting(reopened, scans: 1)
+        XCTAssertEqual(try onDiskBytes(root), 456)
+        let draft = try await reopened.begin(config: config)
+        reopened.discardRecording(draft.id)
+        try await assertDiskAccounting(reopened, scans: 1)
+    }
+
+    func testQuotaReconcilesAfterAmbiguousWriteAndKeepsPriorHistory() async throws {
+        let root = tempRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let config = SavedRecognitionConfig(provider: .local, model: "tiny", language: "en")
+        let store = SessionStore(directory: root, retention: .oneDay, keyProvider: FixtureSessionKey(), maxBytes: 24000,
+                                 fault: { point, _ in
+            if point == .afterAppend { throw CocoaError(.fileWriteOutOfSpace) }
+        })
+        let first = try await store.begin(config: config)
+        _ = try await store.saveTranscript(first.id, raw: "keep", text: "keep")
+        await store.release(first.id)
+        let second = try await store.begin(config: config)
+        store.appendPCM(Data(repeating: 0, count: 16000), to: second.id)
+        await store.flush()
+        let invalidated = try await store.quotaScanMetrics()
+        XCTAssertNil(invalidated.used)
+        await store.release(second.id)
+        let third = try await store.begin(config: config)
+        XCTAssertTrue(third.isDurable)
+        try await assertDiskAccounting(store, scans: 2)
+        let large = String(repeating: "x", count: 10000)
+        let fallback = try await store.saveTranscript(third.id, raw: large, text: large)
+        XCTAssertFalse(fallback.isDurable)
+        XCTAssertEqual(fallback.bestText, large)
+        XCTAssertNotNil(fallback.storageWarning)
+        await store.release(third.id)
+        let restored = try await SessionStore(directory: root, retention: .oneDay, keyProvider: FixtureSessionKey()).list()
+        XCTAssertEqual(restored.first(where: { $0.id == first.id })?.bestText, "keep")
+        XCTAssertEqual(restored.first(where: { $0.id == second.id })?.audioBytes, 16000)
+        XCTAssertLessThanOrEqual(try onDiskBytes(root), 24000)
+    }
+
+    private func onDiskBytes(_ root: URL) throws -> Int {
+        let files = try XCTUnwrap(FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil))
+        var total = 0
+        for case let file as URL in files {
+            let attributes = try FileManager.default.attributesOfItem(atPath: file.path)
+            if attributes[.type] as? FileAttributeType == .typeRegular { total += (attributes[.size] as? NSNumber)?.intValue ?? 0 }
+        }
+        return total
+    }
+
+    private func assertDiskAccounting(_ store: SessionStore, scans: Int, file: StaticString = #filePath, line: UInt = #line) async throws {
+        let metrics = try await store.quotaScanMetrics()
+        XCTAssertEqual(metrics.count, scans, file: file, line: line)
+        XCTAssertEqual(metrics.used, try onDiskBytes(store.directory), file: file, line: line)
+    }
+
     func testStoppedAudioAndTranscriptSurviveNewStoreWithoutCredentials() async throws {
         let root = tempRoot(); defer { try? FileManager.default.removeItem(at: root) }
         let store = SessionStore(directory: root, retention: .oneDay, keyProvider: FixtureSessionKey())
@@ -265,6 +352,8 @@ final class SessionStoreTests: XCTestCase {
             switcher.enable()
             let fallback = try await store.saveTranscript(row.id, raw: "new", text: "new")
             XCTAssertEqual(fallback.text, "new")
+            let metrics = try await store.quotaScanMetrics()
+            XCTAssertNil(metrics.used)
             let recovered = try await SessionStore(directory: root, retention: .oneDay, keyProvider: FixtureSessionKey()).list()
             XCTAssertEqual(recovered.first?.text, point == .atomicWrite ? "old" : "new")
             let folder = root.appendingPathComponent(row.id.uuidString)

@@ -32,7 +32,7 @@ enum SpeechRecognition {
     static func perform(samples: [Float], provider: STTProvider, manualRetry: Bool = false,
                         alreadyStreaming: Bool = false,
                         assess: ([Float]) async throws -> SpeechAssessment = { try await SpeechDetector.shared.assess($0) },
-                        transcribe: () async throws -> String) async throws -> SpeechRecognitionResult {
+                        transcribe: (SpeechAssessment) async throws -> String) async throws -> SpeechRecognitionResult {
         try Task.checkCancellation()
         guard !samples.isEmpty else { throw SpeechRecognitionFailure.empty }
         let assessment = try await assess(samples)
@@ -43,7 +43,7 @@ enum SpeechRecognition {
         if assessment.decision == .nonSpeech, !manualRetry, !alreadyStreaming {
             throw assessment.isQuiet ? SpeechRecognitionFailure.lowSignal : SpeechRecognitionFailure.noSpeech
         }
-        let raw = try await transcribe()
+        let raw = try await transcribe(assessment)
         try Task.checkCancellation()
         let text = clean(raw, provider: provider)
         guard !text.isEmpty else {

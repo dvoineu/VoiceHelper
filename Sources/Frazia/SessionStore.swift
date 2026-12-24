@@ -17,6 +17,8 @@ final class SessionStore: @unchecked Sendable {
     private let now: @Sendable () -> Date
     private let fault: @Sendable (SessionIOPoint, URL) throws -> Void
     private let maxBytes: Int
+    // Owned by the serial session queue. Never persisted or trusted across launches.
+    private var diskUsage: DiskUsage?
     private let maxAudioBytes: Int
     private let maxVolatileBytes: Int
     /// Memory-only history keeps at most this many dictations; the oldest
@@ -81,7 +83,10 @@ final class SessionStore: @unchecked Sendable {
                     try writeEncrypted(try JSONEncoder().encode(row), to: file(id, "header.bin"))
                     try writeState(row)
                     row.isDurable = true
-                } catch { row.storageWarning = SessionStoreError.unavailable.localizedDescription }
+                } catch {
+                    diskUsage = nil
+                    row.storageWarning = SessionStoreError.unavailable.localizedDescription
+                }
             }
             rows[id] = row; active.insert(id); recordingReservations[id] = required
             return row
@@ -143,6 +148,7 @@ final class SessionStore: @unchecked Sendable {
                     try writeRawAtomic(try journalData(pcm), to: file(id, "audio.bin"))
                 }
             } catch {
+                diskUsage = nil
                 try retainVolatile(pcm, id: id)
                 row.isDurable = false; row.storageWarning = SessionStoreError.unavailable.localizedDescription
             }
@@ -301,6 +307,7 @@ final class SessionStore: @unchecked Sendable {
                     if let id = UUID(uuidString: dir.lastPathComponent) { try removeSession(id) }
                 }
                 rows.removeAll(); volatileAudio.removeAll(); buffers.removeAll(); recordingReservations.removeAll()
+                diskUsage = nil
                 retention = value; loaded = true; return
             }
             let previous = retention
@@ -344,6 +351,7 @@ final class SessionStore: @unchecked Sendable {
 
     private func load() throws {
         guard !loaded else { return }
+        diskUsage = nil
         if retention == .off { loaded = true; return }
         try makeDirectory(directory)
         // A rename commits deletion before recursive removal. A crash during
@@ -354,6 +362,9 @@ final class SessionStore: @unchecked Sendable {
         }
         let dirs = try sessionDirectories()
         key = try keyProvider.key(createIfMissing: dirs.isEmpty)
+        // A failed scan should not make existing recordings unreadable. A new
+        // write must first obtain a complete inventory or fall back to RAM.
+        diskUsage = try? scanDiskUsage()
         var restored: [UUID: SavedDictation] = [:]
         for dir in dirs {
             guard let id = UUID(uuidString: dir.lastPathComponent) else { continue }
@@ -400,7 +411,11 @@ final class SessionStore: @unchecked Sendable {
         guard var row = rows[id] else { preconditionFailure("Unknown session") }
         if retention != .off, row.storageWarning == nil {
             do { try writeState(row); row.isDurable = true }
-            catch { row.isDurable = false; row.storageWarning = SessionStoreError.unavailable.localizedDescription }
+            catch {
+                diskUsage = nil
+                row.isDurable = false
+                row.storageWarning = SessionStoreError.unavailable.localizedDescription
+            }
         }
         rows[id] = row
         return row
@@ -424,15 +439,21 @@ final class SessionStore: @unchecked Sendable {
         let frame = try journalData(bytes)
         try reserve(frame.count)
         let url = file(id, "audio.bin")
+        var committed = false
+        defer { if !committed { diskUsage = nil } }
         try fault(.append, url)
         if !FileManager.default.fileExists(atPath: url.path) {
             FileManager.default.createFile(atPath: url.path, contents: nil, attributes: [.posixPermissions: 0o600])
         }
         let handle = try FileHandle(forWritingTo: url)
         defer { try? handle.close() }
-        try handle.seekToEnd(); try handle.write(contentsOf: frame); try handle.synchronize()
+        let offset = try handle.seekToEnd()
+        guard offset <= UInt64(maxAudioBytes + 1024 * 1024) else { throw SessionStoreError.audioLimit }
+        try handle.write(contentsOf: frame); try handle.synchronize()
         syncDirectory(folder(id))
         try fault(.afterAppend, url)
+        diskUsage?.setSize(Int(offset) + frame.count, for: url)
+        committed = true
         rows[id]?.audioBytes += bytes.count; buffers[id] = nil
     }
 
@@ -476,10 +497,12 @@ final class SessionStore: @unchecked Sendable {
             else if age >= 86400, row.audioBytes > 0 {
                 let audio = file(id, "audio.bin")
                 if FileManager.default.fileExists(atPath: audio.path) { try fault(.remove, audio); try FileManager.default.removeItem(at: audio) }
+                diskUsage?.setSize(0, for: audio)
                 volatileAudio[id] = nil; rows[id]?.audioBytes = 0
                 _ = persistOrFallback(id)
             }
             } catch {
+                diskUsage = nil
                 if strict { throw error }
                 let warning = String(localized: "Some expired dictations could not be deleted. Check disk access and try again.")
                 if !loadWarnings.contains(warning) { loadWarnings.append(warning) }
@@ -489,6 +512,8 @@ final class SessionStore: @unchecked Sendable {
 
     private func removeSession(_ id: UUID) throws {
         let path = folder(id)
+        var committed = false
+        defer { if !committed { diskUsage = nil } }
         if FileManager.default.fileExists(atPath: path.path) {
             try fault(.remove, path)
             let tombstone = directory.appendingPathComponent(".deleted-\(id.uuidString)")
@@ -499,6 +524,8 @@ final class SessionStore: @unchecked Sendable {
             rows[id] = nil; volatileAudio[id] = nil; buffers[id] = nil; active.remove(id); recordingReservations[id] = nil
             try FileManager.default.removeItem(at: tombstone)
         }
+        diskUsage?.removeDirectory(path)
+        committed = true
         rows[id] = nil; volatileAudio[id] = nil; buffers[id] = nil; active.remove(id); recordingReservations[id] = nil
         admission.withLock { _ = droppedAudio.remove(id) }
     }
@@ -545,14 +572,66 @@ final class SessionStore: @unchecked Sendable {
         var values = URLResourceValues(); values.isExcludedFromBackup = true
         var path = path; try path.setResourceValues(values)
     }
-    private func reserve(_ bytes: Int) throws {
-        let iterator = FileManager.default.enumerator(at: directory, includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey])
-        var count = 0
-        while let url = iterator?.nextObject() as? URL {
-            let v = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
-            if v.isRegularFile == true { count += v.fileSize ?? 0 }
+    /// Track logical file bytes, the same units used by the on-disk quota.
+    /// File sizes include the encrypted journal, current and previous manifests,
+    /// and any other regular files found during reconciliation.
+    private struct DiskUsage {
+        private(set) var total = 0
+        private var files: [String: [String: Int]] = [:]
+
+        // Enumerated URLs may resolve /var to /private/var. Key by path
+        // relative to the store, grouping nested files under their session.
+        // The store itself only writes direct children of a session directory.
+        mutating func setSize(_ size: Int, for file: URL, depth: Int = 2) {
+            let relative = file.pathComponents.suffix(depth)
+            let directory = relative.first ?? ""
+            let name = relative.dropFirst().joined(separator: "/")
+            let old = files[directory, default: [:]].updateValue(size, forKey: name)
+            total += size - (old ?? 0)
         }
-        guard count + bytes <= maxBytes else { throw SessionStoreError.quota }
+
+        mutating func removeDirectory(_ directory: URL) {
+            if let removed = files.removeValue(forKey: directory.lastPathComponent) {
+                total -= removed.values.reduce(0, +)
+            }
+        }
+    }
+
+    private var quotaScans = (count: 0, time: Duration.zero)
+
+    func quotaScanMetrics() async throws -> (count: Int, time: Duration, used: Int?) {
+        try await perform { (self.quotaScans.count, self.quotaScans.time, self.diskUsage?.total) }
+    }
+
+    private func scanDiskUsage() throws -> DiskUsage {
+        let start = ContinuousClock.now
+        defer { quotaScans.count += 1; quotaScans.time += start.duration(to: .now) }
+        var usage = DiskUsage()
+        let keys: Set<URLResourceKey> = [.fileSizeKey, .isRegularFileKey]
+        var scanError: Error?
+        guard let iterator = FileManager.default.enumerator(
+            at: directory, includingPropertiesForKeys: Array(keys),
+            errorHandler: { _, error in scanError = error; return false }
+        ) else { throw SessionStoreError.unavailable }
+        for case let file as URL in iterator {
+            let values = try file.resourceValues(forKeys: keys)
+            guard values.isRegularFile == true else { continue }
+            guard let size = values.fileSize, size >= 0, size <= Int.max - usage.total else {
+                throw SessionStoreError.unavailable
+            }
+            usage.setSize(size, for: file, depth: iterator.level)
+        }
+        if let scanError { throw scanError }
+        return usage
+    }
+
+    private func reserve(_ bytes: Int) throws {
+        if diskUsage == nil { diskUsage = try scanDiskUsage() }
+        // Atomic replacement still needs space for the entire temporary copy.
+        guard let used = diskUsage?.total, bytes <= maxBytes, used <= maxBytes - bytes else {
+            diskUsage = nil
+            throw SessionStoreError.quota
+        }
     }
     private func readRaw(_ url: URL) throws -> Data {
         try fault(.read, url)
@@ -576,6 +655,8 @@ final class SessionStore: @unchecked Sendable {
         let limit = url.lastPathComponent == "audio.bin" ? maxAudioBytes + 1024 * 1024 : 3 * 1024 * 1024
         guard data.count <= limit else { throw SessionStoreError.quota }
         try reserve(data.count)
+        var committed = false
+        defer { if !committed { diskUsage = nil } }
         try fault(.atomicWrite, url)
         try data.write(to: url, options: .atomic)
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
@@ -586,6 +667,8 @@ final class SessionStore: @unchecked Sendable {
         defer { Darwin.close(fd) }
         guard fsync(fd) == 0 else { throw SessionStoreError.unavailable }
         try fault(.afterAtomicWrite, url)
+        diskUsage?.setSize(data.count, for: url)
+        committed = true
     }
     private func syncDirectory(_ url: URL) {
         let fd = Darwin.open(url.path, O_RDONLY)

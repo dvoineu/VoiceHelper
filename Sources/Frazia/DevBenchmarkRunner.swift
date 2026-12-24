@@ -644,7 +644,9 @@ enum DevBenchmarkRunner {
             if let ref = sample.referenceText {
                 references[sample.name] = ref
             }
-            let trimmedSamples = await SpeechDetector.shared.trimSilence(samples: recording.samples)
+            guard let audio = try? await LocalTranscriptionPipeline.prepareSamples(recording.samples, trimSilence: true)
+            else { return 1 }
+            let trimmedSamples = audio.samples
 
             for language in options.languages {
                 for wordConfig in wordConfigs {
@@ -672,6 +674,7 @@ enum DevBenchmarkRunner {
                             do {
                                 let raw = try await LocalTranscriptionPipeline.transcribeSingleModel(
                                     samples: trimmedSamples,
+                                    chunkRanges: audio.chunkRanges,
                                     modelID: modelID,
                                     language: language,
                                     customWords: wordConfig.words,

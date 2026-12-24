@@ -12,7 +12,16 @@ struct SpeechAssessment: Sendable {
     var speechRange: Range<Int>? = nil
     /// Per-frame Silero VAD speech probabilities (1 frame = 512 samples = 32 ms at 16 kHz).
     var frameProbabilities: [Float] = []
+    var timedOut = false
+    var usedBatchedInference = false
     var isQuiet: Bool { peak > 0 && peak < 0.01 }
+
+    func trimmedRange(in samples: Range<Int>) -> Range<Int> {
+        guard decision == .speech, !timedOut, samples.count >= 16000,
+              let speechRange, speechRange.count >= 4000,
+              speechRange.clamped(to: samples) == speechRange else { return samples }
+        return speechRange
+    }
 }
 
 /// At most two shared PCM arrays are admitted. Native VAD state is per analysis,
@@ -27,10 +36,13 @@ final class SpeechDetector: @unchecked Sendable {
     private var jobs: [UUID: SessionLease] = [:]
     private var accepting = true
     private let modelURL: @Sendable () -> URL?
+    private let useBatchedInference: Bool
     private let analysis: Analysis?
     var pendingAnalysisCount: Int { admission.withLock { jobs.count } }
 
-    init(modelURL: @escaping @Sendable () -> URL? = { bundledModelURL() }, analysis: Analysis? = nil) {
+    init(modelURL: @escaping @Sendable () -> URL? = { bundledModelURL() },
+         useBatchedInference: Bool = true, analysis: Analysis? = nil) {
+        self.useBatchedInference = useBatchedInference
         self.modelURL = modelURL; self.analysis = analysis
         WhisperRuntime.configure()
     }
@@ -79,15 +91,9 @@ final class SpeechDetector: @unchecked Sendable {
     }
 
     func trimSilence(samples: [Float]) async -> [Float] {
-        guard samples.count >= 16000 else { return samples }
-        guard let assessment = try? await assess(samples),
-              let range = assessment.speechRange,
-              range.lowerBound >= 0,
-              range.upperBound <= samples.count,
-              range.count >= 4000 else {
-            return samples
-        }
-        return Array(samples[range])
+        guard samples.count >= 16000, let assessment = try? await assess(samples) else { return samples }
+        let range = assessment.trimmedRange(in: samples.indices)
+        return range == samples.indices ? samples : Array(samples[range])
     }
 
     /// Splits long recordings (> `maxChunkSeconds`) on natural Silero VAD pauses so models with
@@ -97,22 +103,29 @@ final class SpeechDetector: @unchecked Sendable {
         guard samples.count > maxChunkSamples else {
             return [await trimSilence(samples: samples)]
         }
-        guard let assessment = try? await assess(samples),
-              !assessment.frameProbabilities.isEmpty else {
-            return Self.fixedChunks(samples: samples, maxChunkSamples: maxChunkSamples)
+        let assessment = try? await assess(samples)
+        return Self.chunkRanges(assessment, totalSamples: samples.count, kept: samples.indices, limit: maxChunkSamples)
+            .map { Array(samples[$0]) }
+    }
+
+    /// The 4000-sample padding is not frame aligned. Split on the original
+    /// 512-sample grid, then clip and rebase in samples, never in whole frames.
+    static func chunkRanges(_ assessment: SpeechAssessment?, totalSamples: Int,
+                            kept: Range<Int>, limit: Int) -> [Range<Int>] {
+        guard !kept.isEmpty, limit > 0 else { return [] }
+        if let assessment, !assessment.timedOut, assessment.decision == .speech,
+           assessment.frameProbabilities.count == (totalSamples + 511) / 512 {
+            let ranges = splitRanges(probabilities: assessment.frameProbabilities,
+                                     totalSamples: totalSamples, maxChunkSamples: limit)
+                .compactMap { range -> Range<Int>? in
+                    let clipped = range.clamped(to: kept)
+                    guard !clipped.isEmpty else { return nil }
+                    return (clipped.lowerBound - kept.lowerBound)..<(clipped.upperBound - kept.lowerBound)
+                }
+            if !ranges.isEmpty && ranges.allSatisfy({ $0.count <= limit }) { return ranges }
         }
-        let ranges = Self.splitRanges(
-            probabilities: assessment.frameProbabilities,
-            totalSamples: samples.count,
-            maxChunkSamples: maxChunkSamples
-        )
-        let slices = ranges.compactMap { range -> [Float]? in
-            let lo = max(0, min(samples.count, range.lowerBound))
-            let hi = max(lo, min(samples.count, range.upperBound))
-            guard hi - lo >= 1600 else { return nil }
-            return Array(samples[lo..<hi])
-        }
-        return slices.isEmpty ? [samples] : slices
+        // No trustworthy boundaries. Preserve the full recording for review.
+        return stride(from: 0, to: kept.count, by: limit).map { $0..<min(kept.count, $0 + limit) }
     }
 
     /// Computes pause-aligned speech ranges (each <= `maxChunkSamples`) from 512-sample VAD frames.
@@ -256,13 +269,22 @@ final class SpeechDetector: @unchecked Sendable {
             return .init(decision: .uncertain, peak: peak)
         }
         try lease.check()
-        var params = whisper_vad_default_context_params()
-        params.n_threads = 1; params.use_gpu = false
-        guard let context = url.path.withCString({ whisper_vad_init_from_file_with_params($0, params) }) else {
-            return .init(decision: .uncertain, peak: peak)
+        // Keep short dictations on the existing path. Only the authenticated
+        // bundled model is eligible for the specialized, batched implementation.
+        let batched = useBatchedInference && samples.count > Int(LocalTranscriptionPipeline.vadChunkSeconds * AudioRecorder.sampleRate)
+            ? bytes.withUnsafeBytes { frazia_silero_create($0.baseAddress, $0.count) } : nil
+        var context: OpaquePointer?
+        if batched == nil {
+            var params = whisper_vad_default_context_params()
+            params.n_threads = 1; params.use_gpu = false
+            context = url.path.withCString { whisper_vad_init_from_file_with_params($0, params) }
+            guard let context else { return .init(decision: .uncertain, peak: peak) }
+            whisper_vad_reset_state(context)
         }
-        defer { whisper_vad_free(context) }
-        whisper_vad_reset_state(context)
+        defer {
+            if let batched { frazia_silero_free(batched) }
+            if let context { whisper_vad_free(context) }
+        }
         let deadline = ProcessInfo.processInfo.systemUptime + 10
         var maxProbability: Float = 0, consecutive = 0, bestRun = 0
         var firstSpeechFrame: Int? = nil
@@ -271,24 +293,37 @@ final class SpeechDetector: @unchecked Sendable {
         frameProbabilities.reserveCapacity(samples.count / 512 + 4)
         var frameOffset = 0
         let vadWindowSamples = 512
+        frameProbabilities.reserveCapacity((samples.count + vadWindowSamples - 1) / vadWindowSamples)
         var buffer = [Float](repeating: 0, count: 16384)
+        var probabilities = [Float](repeating: 0, count: buffer.count / vadWindowSamples)
         for start in stride(from: 0, to: samples.count, by: buffer.count) {
             try lease.check()
-            if ProcessInfo.processInfo.systemUptime > deadline { return .init(decision: .uncertain, peak: peak) }
+            if ProcessInfo.processInfo.systemUptime > deadline { return .init(decision: .uncertain, peak: peak, timedOut: true) }
             let count = min(buffer.count, samples.count - start)
-            let success = samples.withUnsafeBufferPointer { input in
+            let probCount = samples.withUnsafeBufferPointer { input in
                 buffer.withUnsafeMutableBufferPointer { output in
                     var divisor = peak, scale: Float = 0.5
                     // Divide before multiplying to handle finite subnormal PCM.
                     vDSP_vsdiv(input.baseAddress!.advanced(by: start), 1, &divisor, output.baseAddress!, 1, vDSP_Length(count))
                     vDSP_vsmul(output.baseAddress!, 1, &scale, output.baseAddress!, 1, vDSP_Length(count))
-                    return whisper_vad_detect_speech_no_reset(context, output.baseAddress, Int32(count))
+                    if let batched {
+                        return probabilities.withUnsafeMutableBufferPointer { results in
+                            Int(frazia_silero_run(batched, output.baseAddress, Int32(count),
+                                                 results.baseAddress, Int32(results.count)))
+                        }
+                    }
+                    guard let context,
+                          whisper_vad_detect_speech_no_reset(context, output.baseAddress, Int32(count)),
+                          let values = whisper_vad_probs(context) else { return 0 }
+                    let length = Int(whisper_vad_n_probs(context))
+                    guard length > 0, length <= probabilities.count else { return 0 }
+                    probabilities.withUnsafeMutableBufferPointer { $0.baseAddress!.update(from: values, count: length) }
+                    return length
                 }
             }
-            guard success, let probabilities = whisper_vad_probs(context) else {
+            guard probCount == (count + vadWindowSamples - 1) / vadWindowSamples else {
                 return .init(decision: .uncertain, peak: peak)
             }
-            let probCount = Int(whisper_vad_n_probs(context))
             for i in 0..<probCount {
                 let probability = probabilities[i]
                 guard probability.isFinite else { return .init(decision: .uncertain, peak: peak) }
@@ -321,7 +356,8 @@ final class SpeechDetector: @unchecked Sendable {
             peak: peak,
             maxProbability: maxProbability,
             speechRange: speechRange,
-            frameProbabilities: frameProbabilities
+            frameProbabilities: frameProbabilities,
+            usedBatchedInference: batched != nil
         )
     }
 }
