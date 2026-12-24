@@ -1613,6 +1613,17 @@ private struct ShortcutsTab: View {
                 }
             }
 
+            Section(String(localized: "Commands")) {
+                HotkeyRow(
+                    title: String(localized: "Command palette"),
+                    subtitle: String(localized: "Search settings and recent dictations from the keyboard"),
+                    action: .commandPalette,
+                    hotkey: $state.commandPaletteHotkey,
+                    conflict: state.conflict(for: .commandPalette),
+                    allowClear: true
+                )
+            }
+
             Section {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {

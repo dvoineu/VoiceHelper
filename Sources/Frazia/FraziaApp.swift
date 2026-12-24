@@ -95,6 +95,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private let statusBarToast = StatusBarToastPanel()
     private var scrollEventMonitor: Any?
     private var menuPanelController: MenuPanelController?
+    private var commandPaletteController: CommandPaletteController?
     private lazy var menuMicCoordinator = MenuMicrophoneMonitorCoordinator(
         canMonitor: { [weak self] in
             guard let self else { return false }
@@ -139,6 +140,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             button.sendAction(on: [.leftMouseDown, .rightMouseDown])
         }
         installScrollGestureMonitor()
+        state.onCommandPaletteRequested = { [weak self] in self?.toggleCommandPalette() }
         updateStatusItem()
         statusObservation = state.objectWillChange
             .receive(on: DispatchQueue.main)
@@ -235,9 +237,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         return controller
     }
 
+    func makeCommandPaletteController() -> CommandPaletteController {
+        if let existing = commandPaletteController { return existing }
+        let controller = CommandPaletteController(
+            state: state,
+            updates: updates,
+            actions: .init(
+                onToggleDictation: { [weak self] in self?.state.toggleDictation() },
+                onPasteLast: { [weak self] in self?.state.pasteLastDictation() },
+                onCopyLast: { [weak self] in self?.state.copyLastDictation() },
+                onSelectLanguage: { [weak self] code in self?.state.languageCode = code },
+                onSelectPreset: { [weak self] preset in self?.state.applyLocalPreset(preset) },
+                onSelectProvider: { [weak self] provider in self?.state.provider = provider },
+                onSelectMicrophone: { [weak self] uid in self?.state.audioDevices.selectedUID = uid },
+                onPasteDictation: { [weak self] id in
+                    guard let self, let record = self.state.dictations.records.first(where: { $0.id == id }) else { return }
+                    self.state.paste(record)
+                },
+                onOpenDictations: { [weak self] in
+                    self?.state.settingsTab = .history
+                    self?.showSettingsWindow()
+                },
+                onOpenSettings: { [weak self] in self?.showSettingsWindow() },
+                onCheckForUpdates: { [weak self] in self?.updates.checkForUpdates() },
+                onOpenOnboarding: { [weak self] in
+                    guard let self else { return }
+                    self.showOnboardingWindow(restart: !self.onboarding.needsPresentation)
+                },
+                onToggleClassicMenu: { [weak self] in self?.state.useClassicMenu.toggle() },
+                onQuit: { NSApp.terminate(nil) }
+            )
+        )
+        commandPaletteController = controller
+        return controller
+    }
+
     func toggleCommandPalette() {
-        // Wired to CommandPaletteController in Stage 4.
-        showSettingsWindow()
+        menuPanelController?.close()
+        makeCommandPaletteController().toggle()
     }
 
     /// Primary click action on the status bar icon: toggles Control Panel unless classic menu is enabled.
@@ -844,6 +881,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         }
         statusBarToast.hide()
         menuPanelController?.close()
+        commandPaletteController?.close()
         menuMicCoordinator.menuDidClose()
         shutdownCoordinator.acknowledgeTermination()
         log("application: will terminate")

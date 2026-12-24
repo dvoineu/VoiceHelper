@@ -34,6 +34,22 @@
         }
       }
     },
+    "%@ is already assigned to another action. Choose a different shortcut for Command Palette.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ is already assigned to another action. Choose a different shortcut for Command Palette."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ уже используется для другого действия. Выберите другое сочетание для палитры команд."
+          }
+        }
+      }
+    },
     "%@ is already used for dictation. Choose a different shortcut for Paste Last Dictation.": {
       "localizations": {
         "en": {
@@ -701,6 +717,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Нужно внимание"
+          }
+        }
+      }
+    },
+    "Actions": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actions"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Действия"
           }
         }
       }
@@ -1478,6 +1510,22 @@
         }
       }
     },
+    "Automatic input": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatic input"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Автоматический выбор"
+          }
+        }
+      }
+    },
     "Automatic insertion is disabled in secure fields. Copy the text from Dictations.": {
       "localizations": {
         "en": {
@@ -1898,6 +1946,22 @@
         }
       }
     },
+    "Check for a newer version of Frazia": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check for a newer version of Frazia"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверить новую версию Frazia"
+          }
+        }
+      }
+    },
     "Check for updates automatically": {
       "localizations": {
         "en": {
@@ -2026,6 +2090,22 @@
         }
       }
     },
+    "Clear search": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear search"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Очистить поиск"
+          }
+        }
+      }
+    },
     "Click the field below. Tap your dictation shortcut to start, speak a phrase, then tap it again to insert.": {
       "localizations": {
         "en": {
@@ -2102,6 +2182,54 @@
           "stringUnit": {
             "state": "translated",
             "value": "Палитра команд…"
+          }
+        }
+      }
+    },
+    "Command or search dictations": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Command or search dictations"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Команда или поиск по диктовкам"
+          }
+        }
+      }
+    },
+    "Command palette": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Command palette"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Палитра команд"
+          }
+        }
+      }
+    },
+    "Commands": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Commands"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Команды"
           }
         }
       }
@@ -2326,6 +2454,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Скопируйте текст вручную"
+          }
+        }
+      }
+    },
+    "Copy to clipboard": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy to clipboard"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Скопировать в буфер обмена"
           }
         }
       }
@@ -5612,6 +5756,22 @@
         }
       }
     },
+    "Navigate": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Navigate"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выбрать"
+          }
+        }
+      }
+    },
     "Near text": {
       "localizations": {
         "en": {
@@ -6221,6 +6381,22 @@
         }
       }
     },
+    "Open full dictation list": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open full dictation list"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Открыть полный список диктовок"
+          }
+        }
+      }
+    },
     "OpenAI API": {
       "localizations": {
         "en": {
@@ -6513,6 +6689,22 @@
         }
       }
     },
+    "Permissions and recognition mode": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permissions and recognition mode"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Разрешения и режим распознавания"
+          }
+        }
+      }
+    },
     "Play sound when recording starts and stops": {
       "localizations": {
         "en": {
@@ -6573,6 +6765,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Положение"
+          }
+        }
+      }
+    },
+    "Preferences and shortcuts": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preferences and shortcuts"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Параметры и сочетания клавиш"
           }
         }
       }
@@ -7562,6 +7770,22 @@
         }
       }
     },
+    "Run": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Run"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выполнить"
+          }
+        }
+      }
+    },
     "Run Comparison": {
       "localizations": {
         "en": {
@@ -7787,6 +8011,22 @@
         }
       }
     },
+    "Search settings and recent dictations from the keyboard": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search settings and recent dictations from the keyboard"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Поиск по настройкам и недавним диктовкам с клавиатуры"
+          }
+        }
+      }
+    },
     "Second model: %@": {
       "localizations": {
         "en": {
@@ -7895,6 +8135,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Выберите диктовку"
+          }
+        }
+      }
+    },
+    "Selected": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selected"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выбрано"
           }
         }
       }
@@ -8777,6 +9033,54 @@
           "stringUnit": {
             "state": "translated",
             "value": "Отчёт для поддержки"
+          }
+        }
+      }
+    },
+    "Switch language": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch language"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Переключить язык"
+          }
+        }
+      }
+    },
+    "Switch microphone": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch microphone"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Переключить микрофон"
+          }
+        }
+      }
+    },
+    "Switch primary menu bar style": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch primary menu bar style"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Переключить вид меню в строке меню"
           }
         }
       }
@@ -9934,6 +10238,22 @@
         }
       }
     },
+    "Try “language”, “mode”, or a word from a dictation.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Try “language”, “mode”, or a word from a dictation."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Попробуйте «язык», «режим» или слово из диктовки."
+          }
+        }
+      }
+    },
     "Turkish": {
       "localizations": {
         "en": {
@@ -10176,6 +10496,22 @@
         }
       }
     },
+    "Update available": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update available"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Доступно обновление"
+          }
+        }
+      }
+    },
     "Update channel": {
       "localizations": {
         "en": {
@@ -10288,6 +10624,22 @@
         }
       }
     },
+    "Use Classic Menu": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use Classic Menu"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Использовать классическое меню"
+          }
+        }
+      }
+    },
     "Use Cloud": {
       "localizations": {
         "en": {
@@ -10300,6 +10652,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Выбрать облако"
+          }
+        }
+      }
+    },
+    "Use Control Panel": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use Control Panel"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Использовать панель «Пульт»"
           }
         }
       }
@@ -10526,6 +10894,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Без аудио и текста диктовок"
+          }
+        }
+      }
+    },
+    "Works offline on this Mac": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Works offline on this Mac"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Работает офлайн на этом Mac"
           }
         }
       }

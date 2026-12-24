@@ -125,6 +125,13 @@ final class AppState: ObservableObject {
             reregisterHotkeys()
         }
     }
+    @Published var commandPaletteHotkey: Hotkey? = nil {
+        didSet {
+            persistHotkey(commandPaletteHotkey, "commandPaletteHotkey")
+            reregisterHotkeys()
+        }
+    }
+    var onCommandPaletteRequested: (() -> Void)?
     /// ⌥⇧V was taken by another Frazia shortcut when the feature arrived.
     @Published private(set) var pasteLastHotkeyNeedsChoice = false
     func applyMigratedPasteLastHotkey(_ hotkey: Hotkey?) {
@@ -344,6 +351,7 @@ final class AppState: ObservableObject {
         hotkeys.onPTTReleased = { [weak self] in self?.handlePTTReleased() }
         hotkeys.onEscPressed = { [weak self] in self?.cancelDictation() }
         hotkeys.onPasteLastPressed = { [weak self] in self?.pasteLastDictation() }
+        hotkeys.onCommandPalettePressed = { [weak self] in self?.onCommandPaletteRequested?() }
         reregisterHotkeys()
 
         self.modelStore.downloadEvents
@@ -1354,7 +1362,8 @@ final class AppState: ObservableObject {
         guard !suppressPersist, systemIntegration else { return }
         let errors = HotkeyManager.shared.register(toggle: toggleHotkey,
                                                    pushToTalk: hotkeyMode == .separateKeys ? pushToTalkHotkey : nil,
-                                                   pasteLast: pasteLastHotkey)
+                                                   pasteLast: pasteLastHotkey,
+                                                   commandPalette: commandPaletteHotkey)
         shortcutConflicts = HotkeyManager.shared.conflicts
         shortcutError = errors.isEmpty ? nil : errors.joined(separator: "\n")
         syncCancelHotkey()

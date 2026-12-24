@@ -126,6 +126,12 @@ enum AppSettingsPersistence {
             let migrated = Hotkey.migratedPasteLast(toggle: state.toggleHotkey, pushToTalk: state.pushToTalkHotkey)
             state.applyMigratedPasteLastHotkey(migrated)
         }
+        if defaults.object(forKey: "commandPaletteHotkey.code") != nil {
+            state.commandPaletteHotkey = Hotkey(
+                keyCode: UInt32(defaults.integer(forKey: "commandPaletteHotkey.code")),
+                modifiers: UInt32(defaults.integer(forKey: "commandPaletteHotkey.mods"))
+            )
+        }
 
         state.openAIKey = KeychainStore.get("openai_api_key")
         state.deepgramKey = KeychainStore.get("deepgram_api_key")
