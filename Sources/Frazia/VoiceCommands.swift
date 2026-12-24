@@ -58,12 +58,15 @@ enum VoiceCommands {
         return result
     }
 
-    static func apply(_ text: String) -> (text: String, submit: Bool) {
+    static func apply(_ text: String, allowSubmit: Bool = true) -> (text: String, submit: Bool) {
         var parts = pieces(text)
         var submit = false
-        // "Send" counts only as the last phrase, and only with something to send.
-        if let lastIndex = parts.lastIndex(where: { !normalize($0.content).isEmpty }),
-           send.contains(normalize(parts[lastIndex].content)), lastIndex > 0 {
+        // A request inside a sentence or a question is literal dictation.
+        // Formatting commands still allow commas and other short pauses.
+        if allowSubmit, let lastIndex = parts.lastIndex(where: { !normalize($0.content).isEmpty }),
+           lastIndex > 0, send.contains(normalize(parts[lastIndex].content)),
+           parts[lastIndex - 1].delimiters.contains(where: { ".!?…\n".contains($0) }),
+           !parts[lastIndex].delimiters.contains("?") {
             parts.removeSubrange(lastIndex...)
             submit = true
         }

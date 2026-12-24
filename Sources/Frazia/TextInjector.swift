@@ -14,6 +14,24 @@ enum TextInjector {
     static let pasteTrust = PasteTrustLedger(defaults: .standard)
     static func captureTarget() async -> InsertionDestination { await InsertionClient.system.capture() }
 
+    /// Keep a stalled AX request off the critical path. A structured task group
+    /// would still wait for an uncooperative IPC call when leaving its scope.
+    static func boundedTarget(timeout: Duration, capture: @escaping @MainActor () async -> InsertionDestination) async -> InsertionDestination {
+        let (results, continuation) = AsyncStream<InsertionDestination>.makeStream()
+        let lookup = Task {
+            guard !Task.isCancelled else { return }
+            continuation.yield(await capture())
+            continuation.finish()
+        }
+        let deadline = Task {
+            try await Task.sleep(for: timeout)
+            continuation.finish()
+        }
+        defer { lookup.cancel(); deadline.cancel() }
+        var iterator = results.makeAsyncIterator()
+        return await iterator.next() ?? .manual(.unknownTarget)
+    }
+
     enum Method: String, CaseIterable, Identifiable {
         case accessibility
         case paste
@@ -100,8 +118,13 @@ enum TextInjector {
             guard original.axWritable else { return .requiresManualCopy(.notEditable) }
             // A failed/uncertain AX request is never followed by a second write.
             let lease = SessionLease()
-            _ = await withTaskCancellationHandler { await client.replace(original, text, lease) } onCancel: { lease.cancel() }
-            try Task.checkCancellation()
+            let result = await withTaskCancellationHandler { await client.replace(original, text, lease) } onCancel: { lease.cancel() }
+            try checkExecution()
+            switch result {
+            case .accepted: break
+            case .refused(let reason): return .requiresManualCopy(reason)
+            case .uncertain: return .attemptedUnverified
+            }
         } else if method == .type {
             var sent = 0
             func stopped(_ reason: InsertionReason) -> InsertionOutcome {

@@ -582,7 +582,13 @@ final class LocalMultiModelTests: XCTestCase {
         let model = try XCTUnwrap(store.model(for: id))
         let file = store.path(for: model)
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try Data(repeating: 0xAB, count: 64).write(to: file)
+        // The real readiness check validates the catalog size before the
+        // injected recognizer runs. Use a sparse file without model contents.
+        try Data().write(to: file)
+        let handle = try FileHandle(forWritingTo: file)
+        defer { try? handle.close() }
+        try handle.truncate(atOffset: UInt64(model.expectedBytes))
+        XCTAssertTrue(store.isDownloaded(id))
     }
 
     @MainActor

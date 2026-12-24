@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 // MARK: - Command Palette Engine (#220)
@@ -107,9 +108,11 @@ enum CommandPaletteEngine {
         hardware: MacHardware = .current,
         isDownloaded: ((String) -> Bool)? = nil
     ) -> [CommandPaletteItem] {
-        let checkDownloaded = isDownloaded ?? { ModelStore.shared.isDownloaded($0) }
+        let checkDownloaded = isDownloaded ?? { state.modelStore.isInstalledInSnapshot($0) }
         var items: [CommandPaletteItem] = []
         let isIdle = state.phase == .idle
+        let problem = isIdle ? state.recordingProblem(microphoneDenied: state.microphoneAccessDenied,
+                                                      isDownloaded: checkDownloaded) : nil
 
         // Actions
         let toggleTitle: String = state.phase == .recording
@@ -120,11 +123,11 @@ enum CommandPaletteEngine {
             group: .actions,
             symbol: "mic.fill",
             title: toggleTitle,
-            subtitle: state.provider == .local ? String(localized: "Works offline on this Mac") : state.provider.shortLabel,
+            subtitle: problem?.title ?? (state.provider == .local ? String(localized: "Works offline on this Mac") : state.provider.shortLabel),
             badge: state.toggleHotkey?.display ?? "",
             keywords: "start stop dictation record voice начать остановить диктовку запись голос старт",
             isTopItem: true,
-            isEnabled: state.phase == .idle || state.phase == .recording,
+            isEnabled: state.phase == .recording || (isIdle && problem == nil),
             command: .toggleDictation
         ))
 
@@ -176,36 +179,40 @@ enum CommandPaletteEngine {
         }
 
         // Modes (local presets + cloud providers)
-        let activePreset = state.activeLocalPreset(hardware: hardware, isDownloaded: checkDownloaded)
+        let activePreset = state.activeLocalPreset(hardware: hardware)
         for preset in LocalRecognitionPreset.allCases {
             let spec = preset.resolve(hardware: hardware, isDownloaded: checkDownloaded)
             guard spec.isSupported else { continue }
             let selected = state.provider == .local && activePreset == preset
+            let missing = spec.missingModelIDs.first.map { id in
+                state.downloadingProgress(for: id) == nil ? RecognitionReadiness.missingModel(id) : .downloading(id)
+            }
             items.append(CommandPaletteItem(
                 id: "mode.\(preset.rawValue)",
                 group: .mode,
                 symbol: preset.symbol,
                 title: String(localized: "Mode: \(preset.title)"),
-                subtitle: "\(preset.qualityLabel) · \(preset.whenToUse)",
+                subtitle: missing?.message ?? "\(preset.qualityLabel) · \(preset.whenToUse)",
                 badge: selected ? "✓" : "",
                 keywords: presetKeywords(for: preset),
                 isTopItem: selected,
-                isEnabled: isIdle,
+                isEnabled: isIdle && missing == nil,
                 command: .selectPreset(preset)
             ))
         }
         for provider in [STTProvider.openai, STTProvider.deepgram] {
             let selected = state.provider == provider
+            let readiness = state.recognitionReadiness(for: provider, isDownloaded: checkDownloaded)
             items.append(CommandPaletteItem(
                 id: "provider.\(provider.rawValue)",
                 group: .mode,
                 symbol: "cloud",
                 title: String(localized: "Recognition: \(provider.shortLabel)"),
-                subtitle: provider.cardSubtitle,
+                subtitle: readiness.message ?? provider.cardSubtitle,
                 badge: selected ? "✓" : "",
                 keywords: "provider cloud recognition api openai deepgram провайдер облако распознавание",
                 isTopItem: selected,
-                isEnabled: isIdle,
+                isEnabled: isIdle && readiness.canRecord,
                 command: .selectProvider(provider)
             ))
         }
@@ -519,6 +526,7 @@ final class CommandPaletteController {
     private let actions: Actions
     private(set) var panel: MenuPanelWindow?
     private let model = CommandPaletteViewModel()
+    private var availabilityObservation: AnyCancellable?
     private var globalMouseMonitor: Any?
     private var workspaceObserver: NSObjectProtocol?
     private(set) var isShown = false
@@ -535,6 +543,18 @@ final class CommandPaletteController {
 
     func show() {
         refreshItems()
+        // A hardware refresh or a completed download can change the enabled
+        // commands while the palette is open. Ignore level and progress events.
+        availabilityObservation = Publishers.MergeMany([
+            state.$phase.removeDuplicates().dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            state.$keyCheck.removeDuplicates().dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            state.audioDevices.$snapshot.dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            state.audioDevices.$error.removeDuplicates().dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            state.modelStore.downloadEvents.map { _ in () }.eraseToAnyPublisher()
+        ])
+        .debounce(for: .milliseconds(50), scheduler: DispatchQueue.main)
+        .sink { [weak self] in self?.refreshItems() }
+        if state.microphoneUnavailable { state.audioDevices.scheduleRefresh() }
         model.query = ""
         model.selectedIndex = 0
         model.feedback = nil
@@ -550,6 +570,7 @@ final class CommandPaletteController {
     func close() {
         guard isShown || panel?.isVisible == true else { return }
         isShown = false
+        availabilityObservation = nil
         removeDismissMonitors()
         panel?.orderOut(nil)
     }
@@ -574,9 +595,15 @@ final class CommandPaletteController {
             actions.onSelectLanguage(code)
             close()
         case .selectPreset(let preset):
+            guard state.phase == .idle else { return }
+            let spec = preset.resolve(hardware: .current, isDownloaded: state.modelStore.isDownloaded)
+            guard spec.isSupported, spec.missingModelIDs.isEmpty else { refreshItems(); return }
             actions.onSelectPreset(preset)
             close()
         case .selectProvider(let provider):
+            guard state.phase == .idle,
+                  state.recognitionReadiness(for: provider, isDownloaded: state.modelStore.isDownloaded).canRecord
+            else { refreshItems(); return }
             actions.onSelectProvider(provider)
             close()
         case .selectMicrophone(let uid):

@@ -242,6 +242,7 @@ final class MenuPanelController {
 
     func show(relativeTo button: NSStatusBarButton?) {
         anchorButton = button
+        if state.microphoneUnavailable { state.audioDevices.scheduleRefresh() }
         ensurePanel()
         guard let panel else { return }
         reposition()

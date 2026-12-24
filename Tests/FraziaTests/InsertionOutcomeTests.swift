@@ -16,7 +16,7 @@ final class InsertionOutcomeTests: XCTestCase {
 
     func testShortMessageIsTheReasonWithoutRecoveryInstructions() {
         XCTAssertEqual(InsertionOutcome.inserted.shortMessage, "Text inserted")
-        XCTAssertEqual(InsertionOutcome.attemptedUnverified.shortMessage, "Text inserted")
+        XCTAssertEqual(InsertionOutcome.attemptedUnverified.shortMessage, "Insertion not confirmed")
         XCTAssertEqual(InsertionOutcome.requiresManualCopy(.notEditable).shortMessage, InsertionReason.notEditable.shortMessage)
         XCTAssertEqual(InsertionOutcome.failed(.secureField).shortMessage, InsertionReason.secureField.shortMessage)
         let progress = TypingProgress(sentUTF16: 3, totalUTF16: 10)

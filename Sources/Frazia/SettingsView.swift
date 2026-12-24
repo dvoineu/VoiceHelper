@@ -593,7 +593,7 @@ private struct InsertionTab: View {
                 .opacity(state.voiceCommandsEnabled ? 1 : 0.45)
 
                 Toggle(String(localized: "\(SubmitKey.symbol(stoppingWith: state.toggleHotkey)) when stopping sends"), isOn: $state.submitWithModifier)
-                SettingCaption(String(localized: "Hold while stopping dictation to press Return after insertion."))
+                SettingCaption(String(localized: "Hold when stopping. Return requires Strict verification."))
             }
 
             Section(String(localized: "Dictation window")) {
@@ -832,7 +832,7 @@ struct RecognitionTab: View {
     private var localModeSection: some View {
         let hardware = MacHardware.current
         let recommendedPreset = LocalRecognitionPreset.recommended(for: hardware)
-        let activePreset = state.activeLocalPreset(hardware: hardware, isDownloaded: { models.isDownloaded($0) })
+        let activePreset = state.activeLocalPreset(hardware: hardware)
         let unusedBytes = models.unusedDownloadedBytes(keeping: state.activeLocalModelIDs)
 
         return Section {
@@ -1637,7 +1637,7 @@ private struct ShortcutsTab: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(String(localized: "Send"))
-                            SettingCaption(String(localized: "Hold while stopping to press Return after insertion"))
+                            SettingCaption(String(localized: "Return after verified insertion in Strict mode"))
                         }
                         Spacer()
                         KeyCap(SubmitKey.symbol(stoppingWith: state.toggleHotkey))

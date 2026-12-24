@@ -134,6 +134,7 @@ final class UpdateController: NSObject, ObservableObject {
     private var canCheckObservation: NSKeyValueObservation?
     private var phaseObservation: AnyCancellable?
     private var deferredInstallHandler: (() -> Void)?
+    private var deferredInstallTask: Task<Void, Never>?
 
     private var activeUpdater: SPUUpdater? { updater }
 
@@ -167,8 +168,15 @@ final class UpdateController: NSObject, ObservableObject {
 
         phaseObservation = state.$phase
             .sink { [weak self] newPhase in
+                guard let self, self.deferredInstallHandler != nil else { return }
+                self.deferredInstallTask?.cancel()
                 guard newPhase == .idle else { return }
-                DispatchQueue.main.async { [weak self] in
+                self.deferredInstallTask = Task { @MainActor [weak self] in
+                    guard !Task.isCancelled else { return }
+                    // Esc queues draft removal before publishing idle. Reading
+                    // the serial store waits for that work without blocking UI.
+                    await self?.state.dictations.refresh()
+                    guard !Task.isCancelled else { return }
                     self?.flushDeferredInstallIfReady()
                 }
             }
@@ -239,6 +247,8 @@ final class UpdateController: NSObject, ObservableObject {
     }
 
     func handleUpdateAbort(error: NSError) {
+        deferredInstallTask?.cancel()
+        deferredInstallTask = nil
         isInstallDeferredForDictation = false
         deferredInstallHandler = nil
         if error.domain == SUSparkleErrorDomain {
@@ -252,6 +262,7 @@ final class UpdateController: NSObject, ObservableObject {
 
     private func flushDeferredInstallIfReady() {
         guard state.phase == .idle, let handler = deferredInstallHandler else { return }
+        deferredInstallTask = nil
         deferredInstallHandler = nil
         isInstallDeferredForDictation = false
         log("updates: resuming deferred relaunch after dictation finished")

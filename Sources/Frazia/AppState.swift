@@ -7,6 +7,8 @@ final class AppState: ObservableObject {
     let dictations: DictationLibrary
     let audioDevices: AudioDeviceManager
     private let manageAudioInput: Bool
+    var microphoneUnavailable: Bool { manageAudioInput && audioDevices.isInputUnavailable }
+    var microphoneAccessDenied: Bool { systemIntegration && Permissions.microphoneDenied }
     private var isAudioCaptureActive = false
     @Published private(set) var isTestingMicrophone = false
     @Published private(set) var microphoneTestLevel: Float = 0
@@ -95,7 +97,7 @@ final class AppState: ObservableObject {
     @Published private(set) var submitArmed = false
     private var submitPoll: Timer?
     private let modifierFlags: () -> CGEventFlags
-    private let pressReturn: @MainActor (pid_t) -> Void
+    private let pressReturn: @MainActor (pid_t) -> Bool
     @Published var launchAtLogin = false { didSet { persist(launchAtLogin, "launchAtLogin"); applyLoginItem() } }
     @Published var useClassicMenu = false { didSet { persist(useClassicMenu, "useClassicMenu") } }
     @Published var menuBarGesturesEnabled = true { didSet { persist(menuBarGesturesEnabled, "menuBarGesturesEnabled") } }
@@ -182,7 +184,8 @@ final class AppState: ObservableObject {
     typealias Recognition = @MainActor (AudioRecorder.Recording, TranscriptionConfig) async throws -> String
     private let recognize: Recognition?
     private let processText: @MainActor (String) async throws -> String
-    private let modelStore: ModelStore
+    let modelStore: ModelStore
+    private let validateLocalFiles: Bool
     private let transcriptionCoordinator: DictationTranscriptionCoordinator
     typealias Insertion = @MainActor (String, TextInjector.Method, Bool, InsertionDestination, Bool) async throws -> InsertionOutcome
     private let insertText: Insertion?
@@ -192,10 +195,18 @@ final class AppState: ObservableObject {
     private var typingProgress: TypingProgress?
     private let captureInsertionTarget: @MainActor () async -> InsertionDestination
     private let requestAccessibilitySettings: @MainActor () -> Void
-    private var insertionTarget: InsertionDestination = .manual(.unknownTarget)
+    private let targetCaptureTimeout: Duration
+    private var targetCapture: Task<InsertionDestination, Never>?
     private let makeStream: (DeepgramStream.Config) -> DeepgramStream
     private var hudWork: Task<Void, Never>?
-    private var sessionID: UUID?
+    private var sessionID: UUID? {
+        didSet {
+            if oldValue != sessionID {
+                targetCapture?.cancel()
+                targetCapture = nil
+            }
+        }
+    }
     private var savedSessionID: UUID?
     private var analyticsFinishedOperation: UUID?
     private var recoveryLease: SessionLease?
@@ -226,8 +237,8 @@ final class AppState: ObservableObject {
         if let sim = simulatedDownloadingModel, sim.id == modelID {
             return sim.progress
         }
-        if systemIntegration,
-           let row = ModelStore.shared.rows.first(where: { $0.model.id == modelID }),
+        if validateLocalFiles,
+           let row = modelStore.rows.first(where: { $0.model.id == modelID }),
            row.isDownloading {
             return row.progress
         }
@@ -251,6 +262,7 @@ final class AppState: ObservableObject {
          insertText: Insertion? = nil,
          insertionClient: InsertionClient? = nil,
          captureInsertionTarget: (@MainActor () async -> InsertionDestination)? = nil,
+         targetCaptureTimeout: Duration = .seconds(5),
          makeStream: @escaping (DeepgramStream.Config) -> DeepgramStream = { DeepgramStream(config: $0) },
          audioDevices: AudioDeviceManager? = nil,
          sessionStore: SessionStore? = nil,
@@ -258,10 +270,10 @@ final class AppState: ObservableObject {
          localPipelineDependencies: LocalTranscriptionPipeline.Dependencies? = nil,
          assessSpeech: (@MainActor ([Float]) async throws -> SpeechAssessment)? = nil,
          modifierFlags: (() -> CGEventFlags)? = nil,
-         pressReturn: (@MainActor (pid_t) -> Void)? = nil,
+         pressReturn: (@MainActor (pid_t) -> Bool)? = nil,
          requestAccessibilitySettings: (@MainActor () -> Void)? = nil) {
         self.modifierFlags = modifierFlags ?? (systemIntegration ? { CGEventSource.flagsState(.combinedSessionState) } : { [] })
-        self.pressReturn = pressReturn ?? (systemIntegration ? { pid in SubmitKey.postReturn(to: pid) } : { _ in })
+        self.pressReturn = pressReturn ?? (systemIntegration ? { pid in SubmitKey.postReturn(to: pid) } : { _ in false })
         self.requestAccessibilitySettings = requestAccessibilitySettings ?? (systemIntegration ? {
             Permissions.promptForAccessibility()
             Permissions.openSystemSettings(.accessibility)
@@ -279,6 +291,7 @@ final class AppState: ObservableObject {
             try await SpeechDetector.shared.assess($0)
         }
         self.modelStore = resolvedModelStore
+        self.validateLocalFiles = systemIntegration || modelStore != nil
         self.transcriptionCoordinator = DictationTranscriptionCoordinator(
             modelStore: resolvedModelStore,
             localPipelineDependencies: resolvedPipelineDeps,
@@ -288,6 +301,7 @@ final class AppState: ObservableObject {
         self.insertText = insertText
         self.insertionClient = insertionClient
         self.captureInsertionTarget = captureInsertionTarget ?? (systemIntegration ? { await TextInjector.captureTarget() } : { .manual(.unknownTarget) })
+        self.targetCaptureTimeout = targetCaptureTimeout
         self.makeStream = makeStream
         let policy = DictationRetention(rawValue: UserDefaults.standard.string(forKey: "dictationRetention") ?? "off") ?? .off
         dictations = DictationLibrary(store: sessionStore ?? (systemIntegration ? .standard(retention: policy) : nil), persistSettings: systemIntegration)
@@ -312,6 +326,24 @@ final class AppState: ObservableObject {
         self.audioDevices.acceptsInitialConfiguration = { [weak self] in self?.recorder.canAcceptInitialConfiguration == true }
 
         guard systemIntegration else { return }
+
+        // Reflect device changes, including the first response with no inputs.
+        Publishers.CombineLatest3(self.audioDevices.$snapshot, self.audioDevices.$selectedUID, self.audioDevices.$error)
+            .receive(on: DispatchQueue.main)
+            .map { [weak self] snapshot, uid, _ in (snapshot, uid, self?.microphoneUnavailable ?? false) }
+            .removeDuplicates(by: ==)
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &cancellables)
+
+        self.modelStore.objectWillChange
+            .receive(on: DispatchQueue.main)
+            .map { [weak self] _ -> RecognitionReadiness? in
+                guard let self, self.provider == .local else { return nil }
+                return self.recognitionReadiness(isDownloaded: self.modelStore.isInstalledInSnapshot)
+            }
+            .removeDuplicates()
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &cancellables)
 
         // Keep the floating overlay in sync with dictation state.
         Publishers.CombineLatest3($phase, $hudResult, $interimText)
@@ -445,7 +477,7 @@ final class AppState: ObservableObject {
 
     /// Read at the moment of the stop event, never later.
     private func submitRequested(stoppedWith hotkey: Hotkey?) -> Bool {
-        submitWithModifier && SubmitKey.isHeld(modifierFlags(), stoppingWith: hotkey)
+        verifyInsertedText && submitWithModifier && SubmitKey.isHeld(modifierFlags(), stoppingWith: hotkey)
     }
 
     /// 10 Hz while recording: the "↩ send" and hold/tap hints.
@@ -459,7 +491,7 @@ final class AppState: ObservableObject {
                 guard self.phase == .recording else {
                     self.submitPoll?.invalidate(); self.submitPoll = nil; self.submitArmed = false; self.recordingHint = ""; return
                 }
-                let armed = self.submitWithModifier && SubmitKey.isHeld(self.modifierFlags(), stoppingWith: stopKey)
+                let armed = self.submitRequested(stoppedWith: self.startedByPushToTalk ? self.pushToTalkHotkey : stopKey)
                 if armed != self.submitArmed { self.submitArmed = armed }
                 let hint = self.computeRecordingHint(at: Date())
                 if hint != self.recordingHint { self.recordingHint = hint }
@@ -490,6 +522,7 @@ final class AppState: ObservableObject {
     func handlePTTPressed() {
         guard phase == .idle else { return }
         startDictation()
+        guard phase == .recording else { return }
         startedByPushToTalk = true; autoStop = nil
     }
 
@@ -501,6 +534,19 @@ final class AppState: ObservableObject {
 
     func startDictation() {
         guard phase == .idle, !isShuttingDown else { return }
+        // Do not open a stream, touch the editor or create a history row for
+        // an invalid engine. Hardware is refreshed separately in beginUseAsync.
+        let readiness = recognitionReadiness { !validateLocalFiles || modelStore.isInstalledInSnapshot($0) }
+        switch readiness {
+        case .configurationRequired(let message):
+            transient(message, isError: true)
+            return
+        case .missingModel(let model):
+            let problem = Problem(kind: .modelMissing(model: model))
+            show(overlayMode == .hidden ? .failure(TranscriptionError.modelMissing(model).localizedDescription) : .problem(problem))
+            return
+        case .ready, .downloading: break
+        }
         stopMicrophoneTest()
         isAudioCaptureActive = true
         let id = UUID()
@@ -513,7 +559,8 @@ final class AppState: ObservableObject {
         activeConfig = transcriptionConfig
         let selectedProvider = provider
         let selectedLanguage = languageCode
-        let selectedModel = localModelID
+        let requiredModels = selectedProvider == .local && validateLocalFiles ? activeLocalModelIDs : []
+        let modelDirectory = modelStore.directory
         let streamConfig = DeepgramStream.Config(apiKey: deepgramKey, model: deepgramModel, language: selectedLanguage,
             baseURL: UserDefaults.standard.string(forKey: "deepgramBaseURL"))
         log("recording started (provider: \(provider.rawValue))")
@@ -531,19 +578,18 @@ final class AppState: ObservableObject {
         interimText = ""
         hudResult = .none
 
+        // Only delivery depends on the editor. Neither audio nor recognition
+        // waits for AX tree recovery or for the overlay's caret geometry.
+        targetCapture = Task { [weak self, captureInsertionTarget, targetCaptureTimeout] in
+            let destination = await TextInjector.boundedTarget(timeout: targetCaptureTimeout, capture: captureInsertionTarget)
+            guard !Task.isCancelled, let self, self.sessionID == id else { return .manual(.unknownTarget) }
+            if self.systemIntegration, overlay == .nearText {
+                Task { [weak self] in await self?.placeOverlay(near: destination, session: id) }
+            }
+            return destination
+        }
         startWork = Task { [self] in
             log("start task begin")
-            // Target capture may walk an app's AX tree or place the caret
-            // (Electron recovery); it must never delay the microphone, or the
-            // first words are lost. Insertion waits for it via this task.
-            let capture = captureInsertionTarget
-            let targetCapture = Task { @MainActor in
-                let destination = await capture()
-                if self.systemIntegration, overlay == .nearText, self.sessionID == id {
-                    await self.placeOverlay(near: destination, session: id)
-                }
-                return destination
-            }
             do {
                 let micGranted = await requestMicrophone()
                 guard !Task.isCancelled, sessionID == id else { return }
@@ -556,21 +602,25 @@ final class AppState: ObservableObject {
                     return
                 }
 
-                if selectedProvider == .local, systemIntegration {
-                    if let modelPath = ModelStore.shared.modelPath(for: selectedModel) {
-                        log("model ready: \(modelPath)")
-                    } else if downloadingProgress(for: selectedModel) == nil {
-                        fail(
-                            String(localized: "Whisper model is not downloaded yet — open Settings → Recognition."),
-                            problem: .init(kind: .modelMissing(model: selectedModel))
-                        )
+                if !requiredModels.isEmpty {
+                    // Revalidate metadata once per recording, away from the main thread.
+                    let missing = await Task.detached(priority: .userInitiated) {
+                        requiredModels.filter { !ModelCatalog.isDownloaded($0, in: modelDirectory) }
+                    }.value
+                    try checkSession(id)
+                    if let model = missing.sorted().first(where: { $0 != activeConfig?.modelID || downloadingProgress(for: $0) == nil }),
+                       !modelStore.isDownloaded(model) {
+                        modelStore.markMissing(model)
+                        fail(TranscriptionError.modelMissing(model).localizedDescription,
+                             problem: .init(kind: .modelMissing(model: model)))
                         return
                     }
                 }
 
                 try await dictations.begin(id, config: savedConfig(for: activeConfig ?? transcriptionConfig))
-                guard !Task.isCancelled, sessionID == id else { targetCapture.cancel(); dictations.discardRecording(id); return }
+                guard !Task.isCancelled, sessionID == id else { dictations.discardRecording(id); return }
                 if let targetApp { await dictations.setTargetApp(id, app: targetApp) }
+                try checkSession(id)
 
                 if manageAudioInput {
                     let input = try await audioDevices.beginUseAsync()
@@ -579,7 +629,6 @@ final class AppState: ObservableObject {
                             audioDevices.endUse()
                             dictations.discardRecording(id)
                         }
-                        targetCapture.cancel()
                         return
                     }
                     let substituted = audioDevices.autoSubstituted
@@ -641,17 +690,12 @@ final class AppState: ObservableObject {
                         audioDevices.endUse()
                         dictations.discardRecording(id)
                     }
-                    targetCapture.cancel()
                     return
                 }
                 log("audio engine running")
-                let destination = await targetCapture.value
-                guard !Task.isCancelled, sessionID == id else { return }
-                insertionTarget = destination
             } catch is CancellationError {
-                targetCapture.cancel()
+                if sessionID == id { cancelDictation() }
             } catch {
-                targetCapture.cancel()
                 log("start failed: \(error.localizedDescription)")
                 guard sessionID == id, !Task.isCancelled else { return }
                 fail(error.localizedDescription, code: DictationLibrary.failureCode(error))
@@ -692,7 +736,12 @@ final class AppState: ObservableObject {
                 try await dictations.finishAudio(id, recording: recording, lease: lease)
                 try checkSession(id)
                 stoppedRecording = nil
-                if config.provider == .local, let progress = downloadingProgress(for: config.modelID) {
+                // Freeze the original destination before parking a recording.
+                // The download can complete while AX is still resolving it.
+                if config.provider == .local, downloadingProgress(for: config.modelID) != nil,
+                   let insertionTarget = await targetCapture?.value,
+                   let progress = downloadingProgress(for: config.modelID) {
+                    try checkSession(id)
                     // Only one dictation waits for the model; an earlier one stays
                     // in History with its audio so it can be recognized from there.
                     if let earlier = pendingModelSession {
@@ -722,7 +771,7 @@ final class AppState: ObservableObject {
                     return
                 }
                 try await recognizeAndSave(recording, config: config, operation: id, saved: id,
-                                           insert: true, method: insertion, restore: restore, target: insertionTarget, verify: verify,
+                                           insert: true, method: insertion, restore: restore, verify: verify,
                                            submit: submit)
             } catch is CancellationError {
                 guard sessionID == id else { return }
@@ -758,7 +807,7 @@ final class AppState: ObservableObject {
         switch phase {
         case .recording, .transcribing, .inserting:
             let stoppedTyping = stoppedTypingOutcome()
-            if self === AppState.shared, let saved = savedSessionID, let operation = sessionID,
+            if systemIntegration, self === AppState.shared, let saved = savedSessionID, let operation = sessionID,
                analyticsFinishedOperation != operation {
                 analyticsFinishedOperation = operation
                 let trial = onboardingTrial?.contains(recording: saved) == true
@@ -824,7 +873,7 @@ final class AppState: ObservableObject {
     private func recognizeAndSave(_ recording: AudioRecorder.Recording, config: TranscriptionConfig,
                                   operation: UUID, saved: UUID, insert: Bool,
                                   method: TextInjector.Method = .paste, restore: Bool = true,
-                                  target: InsertionDestination = .manual(.unknownTarget), verify: Bool = false,
+                                  target savedTarget: InsertionDestination? = nil, verify: Bool = false,
                                   submit: Bool = false, startAttempt: Bool = true) async throws {
         try checkSession(operation)
         let lease = recoveryLease
@@ -864,7 +913,11 @@ final class AppState: ObservableObject {
         try checkSession(operation)
         var submit = submit
         if voiceCommandsEnabled {
-            let commands = VoiceCommands.apply(text)
+            var commands = VoiceCommands.apply(text)
+            // Text cleanup must never turn regular dictation into an action.
+            if commands.submit, text != raw, !VoiceCommands.apply(raw).submit {
+                commands = VoiceCommands.apply(text, allowSubmit: false)
+            }
             text = commands.text.trimmingCharacters(in: .whitespaces)
             if commands.submit { submit = insert; log("voice command: send") }
         }
@@ -877,6 +930,8 @@ final class AppState: ObservableObject {
         if result.requiresReview {
             transient(SpeechRecognition.reviewMessage, isError: true)
         } else if insert {
+            let target = if let savedTarget { savedTarget } else { await targetCapture?.value ?? .manual(.unknownTarget) }
+            try checkSession(operation)
             phase = .inserting
             try await dictations.recordInsertion(saved, outcome: .attemptedUnverified, lease: lease)
             try checkSession(operation)
@@ -893,19 +948,23 @@ final class AppState: ObservableObject {
             try await dictations.recordInsertion(saved, outcome: outcome, lease: lease)
             try checkSession(operation)
             onboardingTrial?.accept(text: text, outcome: outcome, recording: saved, target: target)
-            // An unconfirmed paste is not a warning: the overlay says it is inserted,
-            // and the unconfirmed status stays in Dictations history.
+            // Only confirmed text can be submitted. Persistence above can
+            // suspend, so check the current field again just before Return.
             var submitted = false
-            if submit, !isTrial, !outcome.isFailure, case .target(let destination) = target {
-                // Give the app a moment to take the paste before Return.
-                try await Task.sleep(nanoseconds: SubmitKey.delayNanoseconds)
+            if submit, !isTrial, outcome == .inserted, verify, verifyInsertedText,
+               case .target(let destination) = target, destination.caretTracked {
+                let client = insertionClient ?? (systemIntegration ? InsertionClient.system : nil)
+                let recapture = client?.recapture ?? client?.capture ?? captureInsertionTarget
+                let current = await TextInjector.boundedTarget(timeout: .milliseconds(500), capture: recapture)
                 try checkSession(operation)
-                pressReturn(destination.pid)
-                submitted = true
+                if verifyInsertedText, case .target(let field) = current,
+                   destination.canSubmit(field, insertedUTF16: text.utf16.count) {
+                    submitted = pressReturn(destination.pid)
+                }
             }
             showOutcome(outcome, text: text, submitted: submitted)
         } else { transient(String(localized: "Text ready in Dictations")) }
-        if self === AppState.shared, analyticsFinishedOperation != operation {
+        if systemIntegration, self === AppState.shared, analyticsFinishedOperation != operation {
             analyticsFinishedOperation = operation
             AnalyticsClient.shared.recordDictation(trial: analyticsTrial, delivery: analyticsDelivery)
         }
@@ -998,7 +1057,7 @@ final class AppState: ObservableObject {
         phase = .inserting
         finishWork = Task { [self] in
             do {
-                let target = await captureInsertionTarget()
+                let target = await TextInjector.boundedTarget(timeout: targetCaptureTimeout, capture: captureInsertionTarget)
                 try checkSession(operation)
                 let outcome = try await deliver(text, method: method, restore: restore, target: target, verify: verify, operation: operation)
                 if let recordID { await dictations.recordRepeatPaste(recordID, outcome: outcome) }
@@ -1018,10 +1077,11 @@ final class AppState: ObservableObject {
 
     // MARK: - Refusal card
 
-    /// A refusal waits as a card with the text; success and unconfirmed pastes
-    /// show the short result. With the overlay hidden a refusal never holds Esc.
+    /// Use the existing neutral notice when the recipient did not confirm delivery.
     private func showOutcome(_ outcome: InsertionOutcome, text: String, submitted: Bool = false) {
-        if let action = NeedsAction(outcome, text: text) {
+        if outcome == .attemptedUnverified {
+            show(.notice(outcome.shortMessage))
+        } else if let action = NeedsAction(outcome, text: text) {
             show(overlayMode == .hidden ? .failure(outcome.message) : .needsAction(action))
         } else {
             show(.inserted(words: Self.wordCount(text), submitted: submitted))
@@ -1259,7 +1319,7 @@ final class AppState: ObservableObject {
     }
 
     private func fail(_ message: String, code: String = "recognition", interrupted: Bool = false, problem: Problem? = nil) {
-        if self === AppState.shared, let saved = savedSessionID {
+        if systemIntegration, self === AppState.shared, let saved = savedSessionID {
             let trial = onboardingTrial?.contains(recording: saved) == true
             let stage: AnalyticsClient.ErrorStage
             switch phase {
@@ -1332,6 +1392,7 @@ final class AppState: ObservableObject {
 
     /// Reads the caret/field rects once; the overlay never follows the pointer.
     private func placeOverlay(near destination: InsertionDestination, session id: UUID) async {
+        guard sessionID == id else { return }
         var anchor = OverlayAnchor.screen(near: nil)
         if case .target(let target) = destination {
             let rects = await target.overlayRects()

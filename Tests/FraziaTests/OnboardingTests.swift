@@ -134,7 +134,7 @@ final class OnboardingTests: XCTestCase {
                 field = text
                 return .inserted
             }, captureInsertionTarget: { destination }, sessionStore: temporaryStore(),
-            pressReturn: { _ in returns += 1 })
+            pressReturn: { _ in returns += 1; return true })
         state.onboardingTrial = trial
         XCTAssertFalse(state.verifyInsertedText)
         await runDictation(state)

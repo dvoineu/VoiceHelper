@@ -22,7 +22,7 @@ final class ClipboardTrustTests: XCTestCase {
         let element = AXUIElementCreateApplication(21)
         let target = InsertionTarget(pid: 21, bundleID: "test.trusted", element: element, window: nil,
             selection: NSRange(location: 0, length: 0), editable: true, secure: false, axWritable: false)
-        let client = InsertionClient(capture: { .target(target) }, replace: { _, _, _ in false },
+        let client = InsertionClient(capture: { .target(target) }, replace: { _, _, _ in .uncertain },
             verify: { _, _, _ in false }, preparePaste: { _ in {} }, postUnicode: { _, _ in })
         let ledger = PasteTrustLedger(defaults: nil)
         if trusted { for _ in 0..<3 { ledger.record("test.trusted", confirmed: true) } }
