@@ -69,7 +69,9 @@ final class HTTPStreamingIntegrationTests: XCTestCase {
             upload.cancel()
             do { _ = try await upload.value; XCTFail("Cancelled upload returned success") }
             catch { XCTAssertTrue(error is CancellationError, "\(error)") }
-            XCTAssertLessThan(cancel.duration(to: .now), .milliseconds(500))
+            let elapsed = cancel.duration(to: .now)
+            XCTAssertLessThan(elapsed, .milliseconds(500))
+            print("HTTP_MS cancel=\(SpeechCorpusTests.milliseconds(elapsed))")
             let stop = ContinuousClock.now
             try await server.stop()
             maximum = max(maximum, stop.duration(to: .now))
@@ -121,6 +123,23 @@ final class HTTPStreamingIntegrationTests: XCTestCase {
                 config: .init(baseURL: "http://127.0.0.1:\(server.port)/cross-origin", apiKey: "fixture", model: "fixture", language: "ru"))
             XCTFail("Cross-origin audio redirect followed")
         } catch TranscriptionError.http(let status, _) { XCTAssertEqual(status, 307) }
+    }
+
+    func testLocalUploadLatency() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["VH_HTTP_BENCH"] == "1")
+        let server = try await startServer()
+        let recording = AudioRecorder.Recording(samples: [Float](repeating: 0.25, count: 16000), duration: 1)
+        for round in -5..<50 {
+            for endpoint in ["normal", "redirect"] {
+                let config = OpenAITranscriber.Config(baseURL: "http://127.0.0.1:\(server.port)/\(endpoint)",
+                    apiKey: "fixture", model: "fixture", language: "ru")
+                let start = ContinuousClock.now
+                let text = try await OpenAITranscriber.transcribe(recording, config: config)
+                let elapsed = start.duration(to: .now)
+                XCTAssertEqual(text, "complete 16000 ru fixture")
+                if round >= 0 { print("HTTP_MS \(endpoint)=\(SpeechCorpusTests.milliseconds(elapsed))") }
+            }
+        }
     }
 
     func testRealStalledHTTPUploadCancelsWithoutWaitingForServer() async throws {

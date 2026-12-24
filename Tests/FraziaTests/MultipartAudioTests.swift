@@ -2,6 +2,27 @@ import XCTest
 @testable import Frazia
 
 final class MultipartAudioTests: XCTestCase {
+    func testTenMinuteMultipartThroughput() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["VH_HTTP_BENCH"] == "1")
+        let samples = [Float](repeating: 0.25, count: ResourceLimits.recordingSamples)
+        let body = MultipartAudioBody(samples: samples, model: "fixture", language: "ru", boundary: "fixture")
+        var buffer = [UInt8](repeating: 0, count: 32768)
+        var received = 0
+        let start = ContinuousClock.now
+        let producer = body.makeStream()
+        defer { producer.cancel(); producer.input.close() }
+        producer.input.open()
+        while true {
+            let n = producer.input.read(&buffer, maxLength: buffer.count)
+            XCTAssertGreaterThanOrEqual(n, 0)
+            if n <= 0 { break }
+            received += n
+        }
+        let elapsed = start.duration(to: .now)
+        XCTAssertEqual(received, body.byteCount)
+        print("HTTP_MS multipart=\(SpeechCorpusTests.milliseconds(elapsed)) bytes=\(received)")
+    }
+
     func testStreamMatchesWAVAndMultipartExactlyWithPartialReadsAndReplay() throws {
         let samples: [Float] = [-1, -0.25, 0, 0.5, 1]
         let body = MultipartAudioBody(samples: samples, model: "tiny", language: "ru", boundary: "fixture")
