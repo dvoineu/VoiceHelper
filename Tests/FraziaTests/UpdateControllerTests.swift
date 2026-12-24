@@ -185,18 +185,21 @@ final class UpdateControllerTests: XCTestCase {
         XCTAssertEqual(delegate.statusItemAppearance().symbol, "waveform")
         XCTAssertEqual(delegate.statusItemAppearance().label, "Frazia")
         delegate.menuWillOpen(menu)
-        XCTAssertNotNil(menu.items.first(where: { $0.title == "Check for Updates…" }))
+        XCTAssertNil(menu.items.first(where: { $0.title == "Check for Updates…" }))
+        XCTAssertNotNil(menu.items.first(where: { $0.title == "More" })?.submenu?.items.first(where: { $0.title == "Check for Updates…" }))
         XCTAssertNil(menu.items.first(where: { $0.title.hasPrefix("Install Update ") }))
 
         updates.handleBackgroundUpdateFound(version: "1.2 (11)")
         XCTAssertTrue(delegate.statusItemAppearance().label.contains("1.2 (11)"))
         delegate.menuWillOpen(menu)
         XCTAssertNotNil(menu.items.first(where: { $0.title == "Install Update 1.2 (11)…" }))
+        XCTAssertNil(menu.items.first(where: { $0.title == "More" })?.submenu?.items.first(where: { $0.title == "Check for Updates…" }))
 
         updates.clearAvailableUpdate()
         XCTAssertEqual(delegate.statusItemAppearance().label, "Frazia")
         delegate.menuWillOpen(menu)
-        XCTAssertNotNil(menu.items.first(where: { $0.title == "Check for Updates…" }))
+        XCTAssertNil(menu.items.first(where: { $0.title.hasPrefix("Install Update ") }))
+        XCTAssertNotNil(menu.items.first(where: { $0.title == "More" })?.submenu?.items.first(where: { $0.title == "Check for Updates…" }))
     }
 
     func testAbortErrorHandlingIgnoresNoUpdateAndCancelButSurfacesRealErrors() throws {
