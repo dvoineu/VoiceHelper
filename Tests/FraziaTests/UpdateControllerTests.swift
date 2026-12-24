@@ -167,6 +167,53 @@ final class UpdateControllerTests: XCTestCase {
         XCTAssertEqual(state.dictations.records.count, savedCountBeforeCancel)
     }
 
+    func testRelaunchWaitsForDraftRemovalAndRechecksActivityAndAbort() async throws {
+        for abort in [false, true] {
+            let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: root) }
+            let removing = expectation(description: "store is removing the cancelled draft")
+            let release = DispatchSemaphore(value: 0)
+            let store = SessionStore(directory: root, retention: .oneDay, keyProvider: FixtureSessionKey(), fault: { point, _ in
+                guard case .remove = point else { return }
+                removing.fulfill()
+                if release.wait(timeout: .now() + 5) == .timedOut { XCTFail("Store was not released") }
+            })
+            let state = AppState(recorder: EpicRecorder(), requestMicrophone: { true }, systemIntegration: false,
+                                 sessionStore: store)
+            defer { state.shutdown() }
+            let updates = UpdateController(state: state, eligibility: .enabled(feedOverride: nil), startSparkle: false)
+            state.startDictation()
+            await state.waitForStartup()
+            XCTAssertEqual(state.dictations.records.count, 1)
+            let resumed = abort ? nil : expectation(description: "resume once the next session is idle")
+            var calls = 0
+            XCTAssertTrue(updates.handleRelaunchRequest {
+                calls += 1
+                XCTAssertTrue(state.dictations.records.isEmpty)
+                resumed?.fulfill()
+            })
+            state.cancelDictation()
+            await fulfillment(of: [removing], timeout: 2)
+            XCTAssertEqual(calls, 0)
+            if abort {
+                updates.handleUpdateAbort(error: NSError(domain: SUSparkleErrorDomain,
+                                                          code: Int(SUError.installationCanceledError.rawValue)))
+            } else {
+                state.phase = .recording
+            }
+            release.signal()
+            await state.dictations.refresh()
+            XCTAssertTrue(state.dictations.records.isEmpty)
+            XCTAssertEqual(calls, 0)
+            if let resumed {
+                state.phase = .idle
+                await fulfillment(of: [resumed], timeout: 2)
+            }
+            XCTAssertEqual(calls, abort ? 0 : 1)
+            XCTAssertFalse(updates.isInstallDeferredForDictation)
+        }
+    }
+
     func testGentleReminderMenuAndStatusItemAppearance() throws {
         let (defaults, suite) = try testDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }
