@@ -234,7 +234,7 @@ private final class RecaptureFixture {
               recapture: {
             self.strictCalls += 1
             return self.strict ?? .target(self.target())
-        }, replace: { _, _, _ in true }, verify: { _, _, _ in false },
+        }, replace: { _, _, _ in .accepted }, verify: { _, _, _ in false },
               preparePaste: { _ in { self.pastes += 1 } }, postUnicode: { _, _ in })
     }
 }

@@ -128,7 +128,7 @@ extension AppState {
             switch self {
             case .none: return ""
             case .inserted(let words, let submitted):
-                return submitted ? String(localized: "Inserted and sent") : String(localized: "Inserted · \(words) words")
+                return submitted ? String(localized: "Inserted · Return pressed") : String(localized: "Inserted · \(words) words")
             case .copied(let noField):
                 return noField ? String(localized: "Copied · ⌘V to paste") : String(localized: "Copied")
             case .notice(let message), .failure(let message): return message

@@ -861,6 +861,8 @@ private struct RecentDictationCard: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
+                    .accessibilityValue(Text(record.displayStatus))
+                    .help(record.displayStatus)
                 Spacer(minLength: 4)
                 Text("⌥\(slotIndex + 1)")
                     .font(.system(size: 10, weight: .medium, design: .monospaced))

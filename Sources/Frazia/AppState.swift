@@ -95,7 +95,7 @@ final class AppState: ObservableObject {
     @Published private(set) var submitArmed = false
     private var submitPoll: Timer?
     private let modifierFlags: () -> CGEventFlags
-    private let pressReturn: @MainActor (pid_t) -> Void
+    private let pressReturn: @MainActor (pid_t) -> Bool
     @Published var launchAtLogin = false { didSet { persist(launchAtLogin, "launchAtLogin"); applyLoginItem() } }
     @Published var useClassicMenu = false { didSet { persist(useClassicMenu, "useClassicMenu") } }
     @Published var menuBarGesturesEnabled = true { didSet { persist(menuBarGesturesEnabled, "menuBarGesturesEnabled") } }
@@ -267,10 +267,10 @@ final class AppState: ObservableObject {
          localPipelineDependencies: LocalTranscriptionPipeline.Dependencies? = nil,
          assessSpeech: (@MainActor ([Float]) async throws -> SpeechAssessment)? = nil,
          modifierFlags: (() -> CGEventFlags)? = nil,
-         pressReturn: (@MainActor (pid_t) -> Void)? = nil,
+         pressReturn: (@MainActor (pid_t) -> Bool)? = nil,
          requestAccessibilitySettings: (@MainActor () -> Void)? = nil) {
         self.modifierFlags = modifierFlags ?? (systemIntegration ? { CGEventSource.flagsState(.combinedSessionState) } : { [] })
-        self.pressReturn = pressReturn ?? (systemIntegration ? { pid in SubmitKey.postReturn(to: pid) } : { _ in })
+        self.pressReturn = pressReturn ?? (systemIntegration ? { pid in SubmitKey.postReturn(to: pid) } : { _ in false })
         self.requestAccessibilitySettings = requestAccessibilitySettings ?? (systemIntegration ? {
             Permissions.promptForAccessibility()
             Permissions.openSystemSettings(.accessibility)
@@ -455,7 +455,7 @@ final class AppState: ObservableObject {
 
     /// Read at the moment of the stop event, never later.
     private func submitRequested(stoppedWith hotkey: Hotkey?) -> Bool {
-        submitWithModifier && SubmitKey.isHeld(modifierFlags(), stoppingWith: hotkey)
+        verifyInsertedText && submitWithModifier && SubmitKey.isHeld(modifierFlags(), stoppingWith: hotkey)
     }
 
     /// 10 Hz while recording: the "↩ send" and hold/tap hints.
@@ -469,7 +469,7 @@ final class AppState: ObservableObject {
                 guard self.phase == .recording else {
                     self.submitPoll?.invalidate(); self.submitPoll = nil; self.submitArmed = false; self.recordingHint = ""; return
                 }
-                let armed = self.submitWithModifier && SubmitKey.isHeld(self.modifierFlags(), stoppingWith: stopKey)
+                let armed = self.submitRequested(stoppedWith: self.startedByPushToTalk ? self.pushToTalkHotkey : stopKey)
                 if armed != self.submitArmed { self.submitArmed = armed }
                 let hint = self.computeRecordingHint(at: Date())
                 if hint != self.recordingHint { self.recordingHint = hint }
@@ -767,7 +767,7 @@ final class AppState: ObservableObject {
         switch phase {
         case .recording, .transcribing, .inserting:
             let stoppedTyping = stoppedTypingOutcome()
-            if self === AppState.shared, let saved = savedSessionID, let operation = sessionID,
+            if systemIntegration, self === AppState.shared, let saved = savedSessionID, let operation = sessionID,
                analyticsFinishedOperation != operation {
                 analyticsFinishedOperation = operation
                 let trial = onboardingTrial?.contains(recording: saved) == true
@@ -873,7 +873,11 @@ final class AppState: ObservableObject {
         try checkSession(operation)
         var submit = submit
         if voiceCommandsEnabled {
-            let commands = VoiceCommands.apply(text)
+            var commands = VoiceCommands.apply(text)
+            // Text cleanup must never turn regular dictation into an action.
+            if commands.submit, text != raw, !VoiceCommands.apply(raw).submit {
+                commands = VoiceCommands.apply(text, allowSubmit: false)
+            }
             text = commands.text.trimmingCharacters(in: .whitespaces)
             if commands.submit { submit = insert; log("voice command: send") }
         }
@@ -904,19 +908,23 @@ final class AppState: ObservableObject {
             try await dictations.recordInsertion(saved, outcome: outcome, lease: lease)
             try checkSession(operation)
             onboardingTrial?.accept(text: text, outcome: outcome, recording: saved, target: target)
-            // An unconfirmed paste is not a warning: the overlay says it is inserted,
-            // and the unconfirmed status stays in Dictations history.
+            // Only confirmed text can be submitted. Persistence above can
+            // suspend, so check the current field again just before Return.
             var submitted = false
-            if submit, !isTrial, !outcome.isFailure, case .target(let destination) = target {
-                // Give the app a moment to take the paste before Return.
-                try await Task.sleep(nanoseconds: SubmitKey.delayNanoseconds)
+            if submit, !isTrial, outcome == .inserted, verify, verifyInsertedText,
+               case .target(let destination) = target, destination.caretTracked {
+                let client = insertionClient ?? (systemIntegration ? InsertionClient.system : nil)
+                let recapture = client?.recapture ?? client?.capture ?? captureInsertionTarget
+                let current = await TextInjector.boundedTarget(timeout: .milliseconds(500), capture: recapture)
                 try checkSession(operation)
-                pressReturn(destination.pid)
-                submitted = true
+                if verifyInsertedText, case .target(let field) = current,
+                   destination.canSubmit(field, insertedUTF16: text.utf16.count) {
+                    submitted = pressReturn(destination.pid)
+                }
             }
             showOutcome(outcome, text: text, submitted: submitted)
         } else { transient(String(localized: "Text ready in Dictations")) }
-        if self === AppState.shared, analyticsFinishedOperation != operation {
+        if systemIntegration, self === AppState.shared, analyticsFinishedOperation != operation {
             analyticsFinishedOperation = operation
             AnalyticsClient.shared.recordDictation(trial: analyticsTrial, delivery: analyticsDelivery)
         }
@@ -1029,10 +1037,11 @@ final class AppState: ObservableObject {
 
     // MARK: - Refusal card
 
-    /// A refusal waits as a card with the text; success and unconfirmed pastes
-    /// show the short result. With the overlay hidden a refusal never holds Esc.
+    /// Use the existing neutral notice when the recipient did not confirm delivery.
     private func showOutcome(_ outcome: InsertionOutcome, text: String, submitted: Bool = false) {
-        if let action = NeedsAction(outcome, text: text) {
+        if outcome == .attemptedUnverified {
+            show(.notice(outcome.shortMessage))
+        } else if let action = NeedsAction(outcome, text: text) {
             show(overlayMode == .hidden ? .failure(outcome.message) : .needsAction(action))
         } else {
             show(.inserted(words: Self.wordCount(text), submitted: submitted))
@@ -1270,7 +1279,7 @@ final class AppState: ObservableObject {
     }
 
     private func fail(_ message: String, code: String = "recognition", interrupted: Bool = false, problem: Problem? = nil) {
-        if self === AppState.shared, let saved = savedSessionID {
+        if systemIntegration, self === AppState.shared, let saved = savedSessionID {
             let trial = onboardingTrial?.contains(recording: saved) == true
             let stage: AnalyticsClient.ErrorStage
             switch phase {

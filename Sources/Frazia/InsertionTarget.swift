@@ -83,7 +83,8 @@ enum InsertionOutcome: Equatable, Sendable {
     /// Overlay text: the actionable reason only, never the recovery instructions.
     var shortMessage: String {
         switch self {
-        case .inserted, .attemptedUnverified: return String(localized: "Text inserted")
+        case .inserted: return String(localized: "Text inserted")
+        case .attemptedUnverified: return String(localized: "Insertion not confirmed")
         case .requiresManualCopy(let r), .failed(let r), .typingInterrupted(_, let r): return r.shortMessage
         }
     }
@@ -117,6 +118,16 @@ struct InsertionTarget: @unchecked Sendable {
             && ((window == nil && other.window == nil) || (window != nil && other.window != nil && CFEqual(window!, other.window!)))
     }
     func matches(_ other: Self) -> Bool { sameField(other) && selection == other.selection }
+
+    /// Return must stay in the same field, with the caret immediately after
+    /// the inserted UTF-16 range, even if insertion used relaxed targeting.
+    func canSubmit(_ current: Self, insertedUTF16: Int) -> Bool {
+        guard caretTracked, current.caretTracked, !current.inferred,
+              editable, !secure, current.editable, !current.secure, sameField(current),
+              let before = selection, before.location >= 0, insertedUTF16 > 0,
+              before.location < NSNotFound - insertedUTF16 else { return false }
+        return current.selection == NSRange(location: before.location + insertedUTF16, length: 0)
+    }
 }
 
 enum InsertionDestination: Sendable {
@@ -253,6 +264,21 @@ enum TargetRecovery: Equatable {
     }
 }
 
+/// A successful AX setter is still not proof of the text in the field.
+enum AXWriteResult: Equatable, Sendable {
+    case accepted, refused(InsertionReason), uncertain
+
+    init(_ status: AXError) {
+        switch status {
+        case .success: self = .accepted
+        case .apiDisabled: self = .refused(.permissionDenied)
+        case .invalidUIElement: self = .refused(.focusChanged)
+        case .attributeUnsupported, .illegalArgument, .notImplemented: self = .refused(.notEditable)
+        default: self = .uncertain // A timed-out setter may already have written the text.
+        }
+    }
+}
+
 @MainActor
 struct InsertionClient {
     /// Initial targeting: may recover a field the app's focus reporting hides.
@@ -260,7 +286,7 @@ struct InsertionClient {
     /// Strict re-validation during delivery: resolves only the focused field and
     /// never recovers, infers or clicks a target. Nil falls back to `capture`.
     var recapture: (() async -> InsertionDestination)? = nil
-    var replace: (InsertionTarget, String, SessionLease) async -> Bool
+    var replace: (InsertionTarget, String, SessionLease) async -> AXWriteResult
     var verify: (InsertionTarget, String, SessionLease) async -> Bool
     var preparePaste: (pid_t) throws -> (() -> Void)
     var postUnicode: ([UniChar], pid_t) throws -> Void
@@ -570,20 +596,22 @@ private final class AXInsertionProbe: @unchecked Sendable {
         guard AXValueGetValue(position as! AXValue, .cgPoint, &point), AXValueGetValue(size as! AXValue, .cgSize, &extent) else { return nil }
         return CGRect(origin: point, size: extent)
     }
-    func replace(_ target: InsertionTarget, text: String, lease: SessionLease) async -> Bool {
+    func replace(_ target: InsertionTarget, text: String, lease: SessionLease) async -> AXWriteResult {
         await run {
-            guard (try? lease.check()) != nil else { return false }
-            guard case .target(let current) = Self.captureSync(pid: target.pid, bundleID: target.bundleID, recovery: false), target.matches(current) else {
-                if ProcessInfo.processInfo.environment["VH_INSERTION_TRACE"] == "1" { log("insertion AX: target changed before setter") }
-                return false
+            guard (try? lease.check()) != nil else { return .refused(.cancelled) }
+            switch Self.captureSync(pid: target.pid, bundleID: target.bundleID, recovery: false) {
+            case .manual(let reason): return .refused(reason)
+            case .target(let current):
+                guard target.matches(current) else { return .refused(.focusChanged) }
+                guard current.axWritable else { return .refused(.notEditable) }
             }
             // Cancellation and the final bounded AX write share a barrier.
             // Cancelling waits at most this element's 50ms IPC timeout.
             return (try? lease.withActive {
                 let status = AXUIElementSetAttributeValue(target.element, kAXSelectedTextAttribute as CFString, text as CFString)
                 if ProcessInfo.processInfo.environment["VH_INSERTION_TRACE"] == "1" { log("insertion AX status: \(status.rawValue)") }
-                return status == .success
-            }) ?? false
+                return AXWriteResult(status)
+            }) ?? .refused(.cancelled)
         }
     }
     func verify(_ target: InsertionTarget, text: String, lease: SessionLease) async -> Bool {

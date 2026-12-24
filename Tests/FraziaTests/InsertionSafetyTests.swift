@@ -63,7 +63,7 @@ final class InsertionSafetyTests: XCTestCase {
         var client = f.client
         client.replace = { _, _, lease in
             await gate.wait()
-            return (try? lease.withActive { changed = true; return true }) ?? false
+            return (try? lease.withActive { changed = true; return AXWriteResult.accepted }) ?? .refused(.cancelled)
         }
         let task = Task { @MainActor in
             try await TextInjector.insert("cancelled", method: .accessibility, restoreClipboard: true,
@@ -199,8 +199,30 @@ final class InsertionSafetyTests: XCTestCase {
     }
 
     @MainActor
+    func testAXRefusalSurvivesVoiceSubmissionWithoutRetryOrVerification() async {
+        let f = InsertionFixture()
+        f.axResult = AXWriteResult(.attributeUnsupported)
+        f.verified = true
+        let state = AppState(recorder: EpicRecorder(), requestMicrophone: { true }, systemIntegration: false,
+            recognize: { _, _ in "Буду в пять. Отправь." }, insertionClient: f.client,
+            captureInsertionTarget: { f.current }, sessionStore: temporaryStore(),
+            pressReturn: { _ in XCTFail("Refused write sent Return"); return true })
+        defer { state.shutdown() }
+        state.insertMethod = .accessibility
+        state.insertionReliability = .strict
+        state.overlayMode = .nearText
+        await runDictation(state)
+        XCTAssertEqual(f.axWrites, 1)
+        XCTAssertEqual(f.reads, 0)
+        XCTAssertEqual(f.pastes, 0)
+        XCTAssertEqual(state.hudResult.needsAction?.reason, .notEditable)
+        XCTAssertEqual(state.dictations.latest?.bestText, "Буду в пять.")
+        XCTAssertEqual(state.dictations.latest?.historyStatus, .notInserted)
+    }
+
+    @MainActor
     func testUncertainAXWriteNeverTriggersSecondPaste() async throws {
-        let f = InsertionFixture(); f.axResult = false
+        let f = InsertionFixture(); f.axResult = AXWriteResult(.cannotComplete)
         let outcome = try await f.insert("text")
         XCTAssertEqual(outcome, .attemptedUnverified); XCTAssertEqual(f.axWrites, 1); XCTAssertEqual(f.pastes, 0)
     }
@@ -318,7 +340,8 @@ private final class InsertionFixture {
     let writable: Bool
     var current: InsertionDestination!
     var axWrites = 0, pastes = 0, reads = 0
-    var axResult = true, verified = false, failEvents = false, changeAfterChunk = false
+    var axResult = AXWriteResult.accepted
+    var verified = false, failEvents = false, changeAfterChunk = false
     var typed: [[UniChar]] = [], postPIDs: [pid_t] = [], readTexts: [String] = []
     init(writable: Bool = true) {
         self.writable = writable

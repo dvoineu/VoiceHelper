@@ -173,7 +173,7 @@ final class TypingFixture {
               selection: selection, editable: editable, secure: secure, axWritable: true)
     }
     var client: InsertionClient {
-        .init(capture: { self.current }, replace: { _, _, _ in XCTFail("Typing used AX replacement"); return false },
+        .init(capture: { self.current }, replace: { _, _, _ in XCTFail("Typing used AX replacement"); return .uncertain },
               verify: { _, _, _ in XCTFail("Typing read without consent"); return false },
               preparePaste: { _ in XCTFail("Typing used Paste"); return {} },
               postUnicode: { units, pid in

@@ -46,7 +46,7 @@ final class PasteLastTests: XCTestCase {
         let row = state.dictations.latest
         XCTAssertEqual(row?.repeatPastes, 2)
         XCTAssertEqual(row?.insertionOutcome, .attemptedUnverified)
-        XCTAssertEqual(state.hudResult, .inserted(words: 2))
+        XCTAssertEqual(state.hudResult, .notice(InsertionOutcome.attemptedUnverified.shortMessage))
         state.shutdown()
     }
 

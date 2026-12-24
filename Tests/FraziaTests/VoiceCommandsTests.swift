@@ -33,16 +33,17 @@ final class VoiceCommandsTests: XCTestCase {
 
     func testSendAtTheEnd() {
         check("Буду через пять минут. Отправь.", "Буду через пять минут.", submit: true)
-        check("Буду через пять минут, отправь.", "Буду через пять минут", submit: true)
-        check("Готово. Отправить?", "Готово.", submit: true)
         check("Готово. ОТПРАВЬ!", "Готово.", submit: true)
         check("See you soon. Send it.", "See you soon.", submit: true)
-        check("See you soon, send it", "See you soon", submit: true)
         check("Hello. New line. World. Send it.", "Hello.\nWorld.", submit: true)
         check("Привет. Новая строка. Как дела? Отправь", "Привет.\nКак дела?", submit: true)
     }
 
     func testNoFalsePositives() {
+        for phrase in ["Готово. Отправить?", "Пожалуйста, отправь.", "Мне сказали: отправить.",
+                       "Буду через пять минут, отправь.", "See you soon, send it", "Ready. Send it?"] {
+            check(phrase, phrase)
+        }
         check("Добавь новую строку в таблицу.", "Добавь новую строку в таблицу.")
         check("Это новая строка в таблице.", "Это новая строка в таблице.")
         check("Начнём новый абзац с цитаты.", "Начнём новый абзац с цитаты.")
@@ -80,12 +81,16 @@ final class VoiceCommandsTests: XCTestCase {
     private func makeState(text: String, outcome: InsertionOutcome, commands: Bool = true,
                            inserted: @escaping (String) -> Void, returns: @escaping (pid_t) -> Void) -> AppState {
         let element = AXUIElementCreateApplication(31)
-        let target = InsertionTarget(pid: 31, bundleID: "test.chat", element: element, window: nil,
-            selection: NSRange(location: 0, length: 0), editable: true, secure: false, axWritable: true)
+        var caret = 0
         let state = AppState(recorder: EpicRecorder(), requestMicrophone: { true }, systemIntegration: false,
-            recognize: { _, _ in text }, insertText: { value, _, _, _, _ in inserted(value); return outcome },
-            captureInsertionTarget: { .target(target) }, sessionStore: temporaryStore(),
-            modifierFlags: { [] }, pressReturn: { returns($0) })
+            recognize: { _, _ in text }, insertText: { value, _, _, _, _ in
+                inserted(value); caret = value.utf16.count; return outcome
+            }, captureInsertionTarget: {
+                .target(.init(pid: 31, bundleID: "test.chat", element: element, window: nil,
+                    selection: NSRange(location: caret, length: 0), editable: true, secure: false, axWritable: true))
+            }, sessionStore: temporaryStore(),
+            modifierFlags: { [] }, pressReturn: { returns($0); return true })
+        state.insertionReliability = .strict
         state.voiceCommandsEnabled = commands
         return state
     }
@@ -100,6 +105,19 @@ final class VoiceCommandsTests: XCTestCase {
         XCTAssertEqual(texts, ["Буду через пять минут."])
         XCTAssertEqual(pids, [31])
         XCTAssertEqual(state.hudResult, .inserted(words: 4, submitted: true))
+        state.shutdown()
+    }
+
+    @MainActor
+    func testCleanupCannotCreateSendCommand() async {
+        let state = AppState(recorder: EpicRecorder(), requestMicrophone: { true }, systemIntegration: false,
+            recognize: { _, _ in "Пожалуйста, отправь." }, processText: { _ in "Пожалуйста. Отправь." },
+            insertText: { text, _, _, _, _ in
+                XCTAssertEqual(text, "Пожалуйста. Отправь.")
+                return .inserted
+            }, sessionStore: temporaryStore(), pressReturn: { _ in XCTFail("Return"); return true })
+        await runDictation(state)
+        XCTAssertEqual(state.dictations.latest?.bestText, "Пожалуйста. Отправь.")
         state.shutdown()
     }
 

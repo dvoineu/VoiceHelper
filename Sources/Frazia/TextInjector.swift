@@ -118,8 +118,13 @@ enum TextInjector {
             guard original.axWritable else { return .requiresManualCopy(.notEditable) }
             // A failed/uncertain AX request is never followed by a second write.
             let lease = SessionLease()
-            _ = await withTaskCancellationHandler { await client.replace(original, text, lease) } onCancel: { lease.cancel() }
-            try Task.checkCancellation()
+            let result = await withTaskCancellationHandler { await client.replace(original, text, lease) } onCancel: { lease.cancel() }
+            try checkExecution()
+            switch result {
+            case .accepted: break
+            case .refused(let reason): return .requiresManualCopy(reason)
+            case .uncertain: return .attemptedUnverified
+            }
         } else if method == .type {
             var sent = 0
             func stopped(_ reason: InsertionReason) -> InsertionOutcome {

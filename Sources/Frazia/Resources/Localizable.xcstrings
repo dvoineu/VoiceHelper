@@ -4389,34 +4389,34 @@
         }
       }
     },
-    "Hold while stopping dictation to press Return after insertion.": {
+    "Hold when stopping. Return requires Strict verification.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hold while stopping dictation to press Return after insertion."
+            "value": "Hold when stopping. Return requires Strict verification."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Удерживайте при остановке диктовки, чтобы нажать Return после вставки."
+            "value": "Удерживайте при остановке. Для Return нужна строгая проверка."
           }
         }
       }
     },
-    "Hold while stopping to press Return after insertion": {
+    "Return after verified insertion in Strict mode": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hold while stopping to press Return after insertion"
+            "value": "Return after verified insertion in Strict mode"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Держите при остановке, чтобы нажать Return после вставки"
+            "value": "Return после вставки со строгой проверкой"
           }
         }
       }
@@ -4645,18 +4645,18 @@
         }
       }
     },
-    "Inserted and sent": {
+    "Inserted · Return pressed": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Inserted and sent"
+            "value": "Inserted · Return pressed"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Вставлено и отправлено"
+            "value": "Вставлено · нажат Return"
           }
         }
       }

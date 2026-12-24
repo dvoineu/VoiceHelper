@@ -99,7 +99,7 @@ final class SettingsMigrationTests: XCTestCase {
                   selection: NSRange(location: location, length: 0), editable: true, secure: false, axWritable: true)
         }
         var writes = 0
-        let client = InsertionClient(capture: { .target(target(40)) }, replace: { _, _, _ in writes += 1; return true },
+        let client = InsertionClient(capture: { .target(target(40)) }, replace: { _, _, _ in writes += 1; return .accepted },
             verify: { _, _, _ in false }, preparePaste: { _ in {} }, postUnicode: { _, _ in })
         let board = NSPasteboard.withUniqueName(); defer { board.releaseGlobally() }
         let strict = try await TextInjector.insert("x", method: .accessibility, restoreClipboard: true,
