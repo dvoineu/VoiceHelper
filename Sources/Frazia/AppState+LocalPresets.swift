@@ -14,11 +14,8 @@ extension AppState {
         return ids
     }
 
-    func activeLocalPreset(
-        hardware: MacHardware = .current,
-        isDownloaded: ((String) -> Bool)? = nil
-    ) -> LocalRecognitionPreset? {
-        let check: (String) -> Bool = isDownloaded ?? { ModelStore.shared.isDownloaded($0) }
+    func activeLocalPreset(hardware: MacHardware = .current) -> LocalRecognitionPreset? {
+        // Matching compares configuration, independent of file availability.
         return LocalRecognitionPreset.matching(
             provider: provider,
             localModelID: localModelID,
@@ -28,7 +25,7 @@ extension AppState {
             crossCheckEnabled: crossCheckEnabled,
             vadTrimSilenceEnabled: vadTrimSilenceEnabled,
             hardware: hardware,
-            isDownloaded: check
+            isDownloaded: { _ in true }
         )
     }
 
@@ -37,9 +34,9 @@ extension AppState {
         hardware: MacHardware = .current,
         isDownloaded: ((String) -> Bool)? = nil
     ) {
-        let check: (String) -> Bool = isDownloaded ?? { ModelStore.shared.isDownloaded($0) }
+        let check: (String) -> Bool = isDownloaded ?? { self.modelStore.isDownloaded($0) }
         let spec = preset.resolve(hardware: hardware, isDownloaded: check)
-        guard spec.isSupported else { return }
+        guard spec.isSupported, spec.missingModelIDs.isEmpty else { return }
         provider = .local
         localModelID = spec.primaryModelID
         if !spec.cleanupModelID.isEmpty {
@@ -58,7 +55,7 @@ extension AppState {
     ) {
         let models = store ?? ModelStore.shared
         dismissHUD()
-        if let preset = activeLocalPreset(hardware: hardware, isDownloaded: { models.isDownloaded($0) }) {
+        if let preset = activeLocalPreset(hardware: hardware) {
             let spec = preset.resolve(hardware: hardware, isDownloaded: { models.isDownloaded($0) })
             if spec.isSupported, spec.missingModelIDs.contains(modelID) {
                 models.downloadPreset(preset, modelIDs: spec.missingModelIDs) { [weak self] in

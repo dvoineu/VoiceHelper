@@ -20,23 +20,8 @@ struct OnboardingView: View {
     let close: () -> Void
 
     private var readiness: OnboardingReadiness {
-        let engine: Bool
-        switch state.provider {
-        case .local:
-            engine = models.isDownloaded(state.localModelID)
-                || models.rows.contains { $0.id == state.localModelID && $0.isDownloading }
-                || models.presetDownload != nil
-        case .openai, .deepgram:
-            let key = state.provider == .openai ? state.openAIKey : state.deepgramKey
-            let model = state.provider == .openai ? state.openAIModel : state.deepgramModel
-            let keyError = state.provider == .openai ? state.openAIKeyError : state.deepgramKeyError
-            if case .ok = state.keyCheck {
-                engine = !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                    && !model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && keyError == nil
-                    && (state.provider != .openai || ProviderProbe.isProbeableBaseURL(state.openAIBaseURL))
-            } else { engine = false }
-        }
-        return .init(microphone: microphone, accessibility: accessibility, engine: engine,
+        let engine = state.onboardingEngineReady(isDownloaded: models.isInstalledInSnapshot)
+        return .init(microphone: microphone && !state.microphoneUnavailable, accessibility: accessibility, engine: engine,
                      shortcut: state.toggleHotkey != nil && state.conflict(for: .toggle) == nil)
     }
 

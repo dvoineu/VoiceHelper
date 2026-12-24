@@ -832,7 +832,7 @@ struct RecognitionTab: View {
     private var localModeSection: some View {
         let hardware = MacHardware.current
         let recommendedPreset = LocalRecognitionPreset.recommended(for: hardware)
-        let activePreset = state.activeLocalPreset(hardware: hardware, isDownloaded: { models.isDownloaded($0) })
+        let activePreset = state.activeLocalPreset(hardware: hardware)
         let unusedBytes = models.unusedDownloadedBytes(keeping: state.activeLocalModelIDs)
 
         return Section {

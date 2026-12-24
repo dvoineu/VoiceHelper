@@ -7,6 +7,8 @@ final class AppState: ObservableObject {
     let dictations: DictationLibrary
     let audioDevices: AudioDeviceManager
     private let manageAudioInput: Bool
+    var microphoneUnavailable: Bool { manageAudioInput && audioDevices.isInputUnavailable }
+    var microphoneAccessDenied: Bool { systemIntegration && Permissions.microphoneDenied }
     private var isAudioCaptureActive = false
     @Published private(set) var isTestingMicrophone = false
     @Published private(set) var microphoneTestLevel: Float = 0
@@ -182,7 +184,8 @@ final class AppState: ObservableObject {
     typealias Recognition = @MainActor (AudioRecorder.Recording, TranscriptionConfig) async throws -> String
     private let recognize: Recognition?
     private let processText: @MainActor (String) async throws -> String
-    private let modelStore: ModelStore
+    let modelStore: ModelStore
+    private let validateLocalFiles: Bool
     private let transcriptionCoordinator: DictationTranscriptionCoordinator
     typealias Insertion = @MainActor (String, TextInjector.Method, Bool, InsertionDestination, Bool) async throws -> InsertionOutcome
     private let insertText: Insertion?
@@ -234,8 +237,8 @@ final class AppState: ObservableObject {
         if let sim = simulatedDownloadingModel, sim.id == modelID {
             return sim.progress
         }
-        if systemIntegration,
-           let row = ModelStore.shared.rows.first(where: { $0.model.id == modelID }),
+        if validateLocalFiles,
+           let row = modelStore.rows.first(where: { $0.model.id == modelID }),
            row.isDownloading {
             return row.progress
         }
@@ -288,6 +291,7 @@ final class AppState: ObservableObject {
             try await SpeechDetector.shared.assess($0)
         }
         self.modelStore = resolvedModelStore
+        self.validateLocalFiles = systemIntegration || modelStore != nil
         self.transcriptionCoordinator = DictationTranscriptionCoordinator(
             modelStore: resolvedModelStore,
             localPipelineDependencies: resolvedPipelineDeps,
@@ -322,6 +326,24 @@ final class AppState: ObservableObject {
         self.audioDevices.acceptsInitialConfiguration = { [weak self] in self?.recorder.canAcceptInitialConfiguration == true }
 
         guard systemIntegration else { return }
+
+        // Reflect device changes, including the first response with no inputs.
+        Publishers.CombineLatest3(self.audioDevices.$snapshot, self.audioDevices.$selectedUID, self.audioDevices.$error)
+            .receive(on: DispatchQueue.main)
+            .map { [weak self] snapshot, uid, _ in (snapshot, uid, self?.microphoneUnavailable ?? false) }
+            .removeDuplicates(by: ==)
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &cancellables)
+
+        self.modelStore.objectWillChange
+            .receive(on: DispatchQueue.main)
+            .map { [weak self] _ -> RecognitionReadiness? in
+                guard let self, self.provider == .local else { return nil }
+                return self.recognitionReadiness(isDownloaded: self.modelStore.isInstalledInSnapshot)
+            }
+            .removeDuplicates()
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &cancellables)
 
         // Keep the floating overlay in sync with dictation state.
         Publishers.CombineLatest3($phase, $hudResult, $interimText)
@@ -500,6 +522,7 @@ final class AppState: ObservableObject {
     func handlePTTPressed() {
         guard phase == .idle else { return }
         startDictation()
+        guard phase == .recording else { return }
         startedByPushToTalk = true; autoStop = nil
     }
 
@@ -511,6 +534,19 @@ final class AppState: ObservableObject {
 
     func startDictation() {
         guard phase == .idle, !isShuttingDown else { return }
+        // Do not open a stream, touch the editor or create a history row for
+        // an invalid engine. Hardware is refreshed separately in beginUseAsync.
+        let readiness = recognitionReadiness { !validateLocalFiles || modelStore.isInstalledInSnapshot($0) }
+        switch readiness {
+        case .configurationRequired(let message):
+            transient(message, isError: true)
+            return
+        case .missingModel(let model):
+            let problem = Problem(kind: .modelMissing(model: model))
+            show(overlayMode == .hidden ? .failure(TranscriptionError.modelMissing(model).localizedDescription) : .problem(problem))
+            return
+        case .ready, .downloading: break
+        }
         stopMicrophoneTest()
         isAudioCaptureActive = true
         let id = UUID()
@@ -523,7 +559,8 @@ final class AppState: ObservableObject {
         activeConfig = transcriptionConfig
         let selectedProvider = provider
         let selectedLanguage = languageCode
-        let selectedModel = localModelID
+        let requiredModels = selectedProvider == .local && validateLocalFiles ? activeLocalModelIDs : []
+        let modelDirectory = modelStore.directory
         let streamConfig = DeepgramStream.Config(apiKey: deepgramKey, model: deepgramModel, language: selectedLanguage,
             baseURL: UserDefaults.standard.string(forKey: "deepgramBaseURL"))
         log("recording started (provider: \(provider.rawValue))")
@@ -565,14 +602,17 @@ final class AppState: ObservableObject {
                     return
                 }
 
-                if selectedProvider == .local, systemIntegration {
-                    if let modelPath = ModelStore.shared.modelPath(for: selectedModel) {
-                        log("model ready: \(modelPath)")
-                    } else if downloadingProgress(for: selectedModel) == nil {
-                        fail(
-                            String(localized: "Whisper model is not downloaded yet — open Settings → Recognition."),
-                            problem: .init(kind: .modelMissing(model: selectedModel))
-                        )
+                if !requiredModels.isEmpty {
+                    // Revalidate metadata once per recording, away from the main thread.
+                    let missing = await Task.detached(priority: .userInitiated) {
+                        requiredModels.filter { !ModelCatalog.isDownloaded($0, in: modelDirectory) }
+                    }.value
+                    try checkSession(id)
+                    if let model = missing.sorted().first(where: { $0 != activeConfig?.modelID || downloadingProgress(for: $0) == nil }),
+                       !modelStore.isDownloaded(model) {
+                        modelStore.markMissing(model)
+                        fail(TranscriptionError.modelMissing(model).localizedDescription,
+                             problem: .init(kind: .modelMissing(model: model)))
                         return
                     }
                 }

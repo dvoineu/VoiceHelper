@@ -129,6 +129,13 @@ final class ModelStore: ObservableObject {
     func model(for id: String) -> LocalModel? { ModelCatalog.model(for: id) }
     func path(for model: LocalModel) -> URL { ModelCatalog.path(for: model, in: directory) }
     func isDownloaded(_ id: String) -> Bool { ModelCatalog.isDownloaded(id, in: directory) }
+    /// Published installation state for menus and SwiftUI. No filesystem I/O on redraw.
+    func isInstalledInSnapshot(_ id: String) -> Bool {
+        rows.first { $0.id == id }?.isDownloaded ?? cleanupRows.first { $0.id == id }?.isDownloaded ?? false
+    }
+    func markMissing(_ id: String) {
+        update(id) { $0.isDownloaded = false; $0.progress = 0 }
+    }
     func modelPath(for id: String) -> String? { ModelCatalog.modelPath(for: id, in: directory) }
     func gemmaModelPaths(for id: String) -> (model: URL, mmproj: URL)? { ModelCatalog.gemmaModelPaths(for: id, in: directory) }
     func installedRevision(for id: String) -> String? { ModelCatalog.installedRevision(for: id, in: directory) }

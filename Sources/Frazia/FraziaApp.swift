@@ -54,7 +54,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         static let live = Self(
             microphoneDenied: { Permissions.microphoneDenied },
             accessibilityTrusted: { Permissions.accessibilityTrusted },
-            isLocalModelDownloaded: { ModelStore.shared.isDownloaded($0) }
+            isLocalModelDownloaded: { ModelStore.shared.isInstalledInSnapshot($0) }
         )
 
         static let clean = Self(
@@ -416,7 +416,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         }
         let toggle = menu.addItem(withTitle: title, action: #selector(toggleDictation), keyEquivalent: "")
         toggle.target = self
-        toggle.isEnabled = state.phase == .idle || state.phase == .recording
+        toggle.isEnabled = state.phase == .recording || (state.phase == .idle && recordingProblem == nil)
         if toggle.isEnabled { Self.showShortcut(state.toggleHotkey, on: toggle) }
         if state.phase != .idle {
             let cancel = menu.addItem(withTitle: String(localized: "Cancel Dictation"), action: #selector(cancelDictation), keyEquivalent: "\u{1b}")
@@ -609,7 +609,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             let hardware = MacHardware.current
             let activePreset = state.activeLocalPreset(hardware: hardware)
             for preset in LocalRecognitionPreset.allCases {
-                let spec = preset.resolve(hardware: hardware, isDownloaded: { ModelStore.shared.isDownloaded($0) })
+                let spec = preset.resolve(hardware: hardware, isDownloaded: setupEnvironment.isLocalModelDownloaded)
                 guard spec.isSupported else { continue }
                 if spec.missingModelIDs.isEmpty {
                     let item = menu.addItem(withTitle: preset.title, action: #selector(selectLocalPreset(_:)), keyEquivalent: "")
@@ -618,7 +618,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
                     item.toolTip = "\(preset.qualityLabel) — \(preset.whenToUse)"
                     item.state = activePreset == preset ? .on : .off
                 } else {
-                    let sizeLabel = ModelStore.formatByteCount(ModelStore.shared.remainingDownloadBytes(for: spec.requiredModelIDs))
+                    let sizeLabel = ModelStore.formatByteCount(ModelStore.shared.totalBytes(for: spec.missingModelIDs))
                     let title = String(localized: "\(preset.title) — Download \(sizeLabel)…")
                     let item = menu.addItem(withTitle: title, action: #selector(openRecognitionSettings), keyEquivalent: "")
                     item.target = self
@@ -694,16 +694,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         return String(localized: "Auto (\(input.name))")
     }
 
-    /// One actionable line for the first thing that stops dictation from working.
+    private var recordingProblem: (title: String, section: AppState.SettingsTab)? {
+        state.recordingProblem(microphoneDenied: setupEnvironment.microphoneDenied(),
+                               isDownloaded: setupEnvironment.isLocalModelDownloaded)
+    }
+
+    /// Lack of Accessibility or a shortcut still allows dictation and manual copying.
     var setupProblem: (title: String, section: AppState.SettingsTab)? {
-        if setupEnvironment.microphoneDenied() {
-            return (String(localized: "Microphone access needed — Fix…"), .general)
-        }
+        if let problem = recordingProblem { return problem }
         if !setupEnvironment.accessibilityTrusted() {
             return (String(localized: "Accessibility access needed — Fix…"), .general)
-        }
-        if state.provider == .local, !setupEnvironment.isLocalModelDownloaded(state.localModelID) {
-            return (String(localized: "Model \(state.localModelID) is not downloaded — Download…"), .recognition)
         }
         if state.shortcutError != nil || !state.shortcutConflicts.isEmpty {
             return (String(localized: "Shortcut problem — Fix…"), .shortcuts)
@@ -736,7 +736,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     @objc private func toggleDictation() { state.toggleDictation() }
     @objc private func cancelDictation() { state.cancelDictation() }
     @objc private func selectProvider(_ item: NSMenuItem) {
-        if let raw = item.representedObject as? String, let provider = STTProvider(rawValue: raw) { state.provider = provider }
+        guard state.phase == .idle, let raw = item.representedObject as? String, let provider = STTProvider(rawValue: raw) else { return }
+        guard state.recognitionReadiness(for: provider, isDownloaded: setupEnvironment.isLocalModelDownloaded).canRecord else {
+            openRecognitionSettings()
+            return
+        }
+        state.provider = provider
     }
     @objc private func selectLocalPreset(_ item: NSMenuItem) {
         if let raw = item.representedObject as? String, let preset = LocalRecognitionPreset(rawValue: raw) {

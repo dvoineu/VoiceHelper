@@ -46,9 +46,7 @@ struct MenuControlPanelView: View {
     private var canToggleDictation: Bool {
         if state.phase == .recording { return true }
         guard state.phase == .idle else { return false }
-        if isMicrophoneDenied { return false }
-        if state.provider == .local, setupProblem?.section == .recognition { return false }
-        return true
+        return state.recordingProblem(microphoneDenied: isMicrophoneDenied, isDownloaded: models.isInstalledInSnapshot) == nil
     }
 
     var body: some View {
@@ -314,13 +312,13 @@ struct MenuControlPanelView: View {
 
             if state.provider == .local {
                 let hardware = MacHardware.current
-                let activePreset = state.activeLocalPreset(hardware: hardware, isDownloaded: { models.isDownloaded($0) })
+                let activePreset = state.activeLocalPreset(hardware: hardware)
                 let batch = models.presetDownload.map { ($0.preset, $0.overallProgress) }
                 let cards = MenuScenarioCardModel.makeAll(
                     hardware: hardware,
                     activePreset: activePreset,
-                    isDownloaded: { models.isDownloaded($0) },
-                    remainingDownloadBytes: { models.remainingDownloadBytes(for: $0) },
+                    isDownloaded: models.isInstalledInSnapshot,
+                    remainingDownloadBytes: { ids in models.totalBytes(for: ids.filter { !models.isInstalledInSnapshot($0) }) },
                     activeDownload: batch
                 )
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {

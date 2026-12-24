@@ -188,6 +188,7 @@ enum AudioHardwareDeadline {
 final class AudioDeviceManager: ObservableObject {
     nonisolated private static let queryQueue = DispatchQueue(label: "dev.voicehelper.audio-devices", qos: .userInitiated)
     @Published private(set) var snapshot = AudioInputSnapshot()
+    private var hasRefreshed = false
     @Published private(set) var activeInput: AudioInputDevice?
     @Published private(set) var isSleeping = false
     @Published private(set) var error: String?
@@ -313,6 +314,7 @@ final class AudioDeviceManager: ObservableObject {
     }
 
     private func applySnapshot(_ next: AudioInputSnapshot) {
+        hasRefreshed = true
         let previous = activeInput
         snapshot = next; error = nil
         if monitor { observeProperties() }
@@ -333,6 +335,7 @@ final class AudioDeviceManager: ObservableObject {
     }
 
     private func applyRefreshFailure(keepSnapshotOnTimeout: Bool = false) {
+        hasRefreshed = true
         self.error = String(localized: "Microphones could not be refreshed. Check audio devices and try again.")
         if !keepSnapshotOnTimeout { snapshot = .init() }
         if activeInput != nil { onInterruption?(.deviceUnavailable) }
@@ -368,10 +371,16 @@ final class AudioDeviceManager: ObservableObject {
         return try activateCurrentInput()
     }
 
+    // An empty snapshot before the first Core Audio response means "unknown".
+    var isInputUnavailable: Bool { hasRefreshed && (error != nil || usableInput == nil) }
+
+    private var usableInput: AudioInputDevice? {
+        guard let input = currentInput, input.sampleRate.isFinite, input.sampleRate > 0, input.channels > 0 else { return nil }
+        return input
+    }
+
     private func activateCurrentInput() throws -> AudioInputDevice {
-        guard let input = currentInput, input.sampleRate.isFinite, input.sampleRate > 0, input.channels > 0 else {
-            throw AudioRecorder.RecorderError.unavailable
-        }
+        guard let input = usableInput else { throw AudioRecorder.RecorderError.unavailable }
         activeInput = input
         if !input.isVirtual, input.transport != nil {
             lastPhysicalUID = input.uid
