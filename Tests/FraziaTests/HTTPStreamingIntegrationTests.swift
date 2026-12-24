@@ -69,7 +69,9 @@ final class HTTPStreamingIntegrationTests: XCTestCase {
             upload.cancel()
             do { _ = try await upload.value; XCTFail("Cancelled upload returned success") }
             catch { XCTAssertTrue(error is CancellationError, "\(error)") }
-            XCTAssertLessThan(cancel.duration(to: .now), .milliseconds(500))
+            let elapsed = cancel.duration(to: .now)
+            XCTAssertLessThan(elapsed, .milliseconds(500))
+            print("HTTP_MS cancel=\(SpeechCorpusTests.milliseconds(elapsed))")
             let stop = ContinuousClock.now
             try await server.stop()
             maximum = max(maximum, stop.duration(to: .now))
@@ -121,6 +123,42 @@ final class HTTPStreamingIntegrationTests: XCTestCase {
                 config: .init(baseURL: "http://127.0.0.1:\(server.port)/cross-origin", apiKey: "fixture", model: "fixture", language: "ru"))
             XCTFail("Cross-origin audio redirect followed")
         } catch TranscriptionError.http(let status, _) { XCTAssertEqual(status, 307) }
+    }
+
+    func testRealHTTPConsumesMultipleChunksWithExactWAVLength() async throws {
+        let server = try await startServer()
+        let text = try await OpenAITranscriber.transcribe(
+            .init(samples: [Float](repeating: 0.25, count: 160001), duration: 10),
+            config: .init(baseURL: "http://127.0.0.1:\(server.port)/long", apiKey: "fixture", model: "fixture", language: "ru"))
+        XCTAssertEqual(text, "complete 160001 ru fixture")
+    }
+
+    func testLocalUploadLatency() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["VH_HTTP_BENCH"] == "1")
+        let server = try await startServer()
+        let recording = AudioRecorder.Recording(samples: [Float](repeating: 0.25, count: 16000), duration: 1)
+        for round in -5..<50 {
+            for endpoint in ["normal", "redirect"] {
+                let config = OpenAITranscriber.Config(baseURL: "http://127.0.0.1:\(server.port)/\(endpoint)",
+                    apiKey: "fixture", model: "fixture", language: "ru")
+                let start = ContinuousClock.now
+                let text = try await OpenAITranscriber.transcribe(recording, config: config)
+                let elapsed = start.duration(to: .now)
+                XCTAssertEqual(text, "complete 16000 ru fixture")
+                if round >= 0 { print("HTTP_MS \(endpoint)=\(SpeechCorpusTests.milliseconds(elapsed))") }
+            }
+        }
+    }
+
+    func testRealResponseStallFiresWallClockIdleTimeout() async throws {
+        let server = try await startServer()
+        do {
+            _ = try await OpenAITranscriber.transcribe(
+                .init(samples: [Float](repeating: 0.25, count: 16000), duration: 1),
+                config: .init(baseURL: "http://127.0.0.1:\(server.port)/partial", apiKey: "fixture", model: "fixture", language: "ru"),
+                deadlines: .init(idle: 0.04))
+            XCTFail("Partial response succeeded")
+        } catch { XCTAssertEqual(error as? TranscriptionTimeout, .idle) }
     }
 
     func testRealStalledHTTPUploadCancelsWithoutWaitingForServer() async throws {
@@ -222,6 +260,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
             time.sleep(5)
             return
         body = self.rfile.read(int(self.headers['Content-Length']))
+        if self.path.startswith('/partial'):
+            self.send_response(200)
+            self.send_header('Content-Length', '1024')
+            self.end_headers()
+            self.wfile.write(b'{')
+            self.wfile.flush()
+            time.sleep(5)
+            return
         if self.path.startswith('/cross-origin'):
             self.send_response(307)
             self.send_header('Location', 'http://127.0.0.1:1/forbidden')
@@ -246,10 +292,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         start = body.index(b'RIFF')
         size = struct.unpack_from('<I', body, start + 40)[0]
         pcm = body[start + 44:start + 44 + size]
-        assert size == 32000 and pcm == struct.pack('<h', 8191) * 16000
+        frames = 160001 if self.path.startswith('/long') else 16000
+        assert size == frames * 2 and pcm == struct.pack('<h', 8191) * frames
         assert b'\r\nru\r\n' in body and b'\r\nfixture\r\n' in body
         assert body.endswith(b'--\r\n')
-        data = json.dumps({'text': 'complete 16000 ru fixture'}).encode()
+        data = json.dumps({'text': 'complete %d ru fixture' % frames}).encode()
         self.send_response(200)
         self.send_header('Content-Length', str(len(data)))
         self.end_headers()

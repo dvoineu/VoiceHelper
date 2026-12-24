@@ -66,6 +66,8 @@ For a long resource soak, raise `--timeout` above the planned duration. For a qu
 
 ```bash
 VH_HTTP_STRESS=1 python3 -B Scripts/run-tests.py --filter FraziaTests.HTTPStreamingIntegrationTests --timeout 90
+VH_HTTP_BENCH=1 python3 -B Scripts/run-tests.py -c release --filter FraziaTests.HTTPStreamingIntegrationTests/testLocalUploadLatency
+VH_HTTP_BENCH=1 python3 -B Scripts/run-tests.py -c release --filter FraziaTests.MultipartAudioTests/testTenMinuteMultipartThroughput
 VH_SESSION_BENCH=1 python3 -B Scripts/run-tests.py -c release --filter FraziaTests.DictationSessionPerformanceTests
 ```
 
@@ -163,7 +165,7 @@ Cancellation immediately frees the active session; late responses never insert t
 | Native worker graceful drain on quit | `3 s` (followed by `_exit` fallback) |
 
 - **No silent paid retries:** on cloud failure, audio remains in **History** for explicit manual retry (**Recognize Again…**).
-- **Streaming uploads:** HTTP multipart WAV streams in `32 KiB` PCM slices (`64 KiB` transfer buffer, `1 MiB` response cap) without temporary audio files. Deepgram buffers at most `512 KiB` / `128` unacknowledged chunks.
+- **Streaming uploads** — URLSession reads multipart WAV data on demand. Each read encodes up to `32 KiB` directly into the caller's buffer without temporary audio files. The response cap is `1 MiB`. Deepgram buffers at most `512 KiB` / `128` unacknowledged chunks.
 
 ### Recording & Storage Budgets
 

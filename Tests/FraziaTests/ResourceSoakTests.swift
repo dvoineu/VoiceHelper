@@ -39,11 +39,11 @@ final class ResourceSoakTests: XCTestCase {
         if seconds >= 600 { XCTAssertEqual(recorded.interruption, .recordingLimit) }
         XCTAssertLessThanOrEqual(maxQueue, 512 * 1024)
         // Exercise same-context HTTP generation without full body allocation.
-        let producer = MultipartAudioBody(samples: recorded.samples, model: "fixture", language: nil, boundary: "fixture").makeStream()
-        producer.input.open()
+        let reader = MultipartAudioBody(samples: recorded.samples, model: "fixture", language: nil, boundary: "fixture").makeStream()
+        reader.open()
         var scratch = [UInt8](repeating: 0, count: 32768), uploaded = 0
-        while true { let n = producer.input.read(&scratch, maxLength: scratch.count); if n <= 0 { break }; uploaded += n }
-        producer.input.close(); producer.cancel()
+        while true { let n = reader.read(&scratch, maxLength: scratch.count); if n <= 0 { break }; uploaded += n }
+        reader.close()
         XCTAssertGreaterThan(uploaded, recorded.samples.count * 2)
         engine.handleMemoryPressure()
         let recovered = try await engine.transcribe(samples: speech.samples, modelPath: path, language: "en")
