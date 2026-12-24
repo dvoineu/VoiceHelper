@@ -545,7 +545,15 @@ final class SessionStore: @unchecked Sendable {
         var values = URLResourceValues(); values.isExcludedFromBackup = true
         var path = path; try path.setResourceValues(values)
     }
+    private var quotaScans = (count: 0, time: Duration.zero)
+
+    func quotaScanMetrics() async throws -> (count: Int, time: Duration) {
+        try await perform { self.quotaScans }
+    }
+
     private func reserve(_ bytes: Int) throws {
+        let start = ContinuousClock.now
+        defer { quotaScans.count += 1; quotaScans.time += start.duration(to: .now) }
         let iterator = FileManager.default.enumerator(at: directory, includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey])
         var count = 0
         while let url = iterator?.nextObject() as? URL {

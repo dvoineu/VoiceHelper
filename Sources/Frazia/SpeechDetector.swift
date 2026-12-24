@@ -12,6 +12,7 @@ struct SpeechAssessment: Sendable {
     var speechRange: Range<Int>? = nil
     /// Per-frame Silero VAD speech probabilities (1 frame = 512 samples = 32 ms at 16 kHz).
     var frameProbabilities: [Float] = []
+    var timedOut = false
     var isQuiet: Bool { peak > 0 && peak < 0.01 }
 }
 
@@ -274,7 +275,7 @@ final class SpeechDetector: @unchecked Sendable {
         var buffer = [Float](repeating: 0, count: 16384)
         for start in stride(from: 0, to: samples.count, by: buffer.count) {
             try lease.check()
-            if ProcessInfo.processInfo.systemUptime > deadline { return .init(decision: .uncertain, peak: peak) }
+            if ProcessInfo.processInfo.systemUptime > deadline { return .init(decision: .uncertain, peak: peak, timedOut: true) }
             let count = min(buffer.count, samples.count - start)
             let success = samples.withUnsafeBufferPointer { input in
                 buffer.withUnsafeMutableBufferPointer { output in

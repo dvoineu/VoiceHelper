@@ -89,17 +89,23 @@ final class SpeechCorpusTests: XCTestCase {
     func testTenMinuteDetectionBudgetAndCancellation() async throws {
         guard ProcessInfo.processInfo.environment["VH_SPEECH_LONG_AUDIO"] == "1" else { throw XCTSkip("Opt-in maximum capture resource check") }
         let samples = (0..<ResourceLimits.recordingSamples).map { Float(sin(Double($0) * 0.15)) * 0.01 }
+        var load: Double = 0
+        _ = getloadavg(&load, 1)
         let detector = SpeechDetector(), start = ContinuousClock.now
-        _ = try await detector.assess(samples)
+        let assessment = try await detector.assess(samples)
         let ms = Self.milliseconds(start.duration(to: .now))
-        print("SPEECH_VAD_600S_MS \(ms)")
+        print("SPEECH_VAD_600S_MS \(ms) frames=\(assessment.frameProbabilities.count) decision=\(assessment.decision.rawValue) timedOut=\(assessment.timedOut) load1=\(load)")
+        XCTAssertFalse(assessment.timedOut)
+        XCTAssertEqual(assessment.frameProbabilities.count, (samples.count + 511) / 512)
         XCTAssertLessThan(ms, 2000)
         let task = Task { try await detector.assess(samples) }
         while detector.pendingAnalysisCount == 0 { await Task.yield() }
         let cancelled = ContinuousClock.now; task.cancel()
         do { _ = try await task.value; XCTFail("Cancelled full-length detection succeeded") }
         catch { XCTAssertTrue(error is CancellationError) }
-        XCTAssertLessThan(Self.milliseconds(cancelled.duration(to: .now)), 500)
+        let cancelMS = Self.milliseconds(cancelled.duration(to: .now))
+        print("SPEECH_CANCEL_MS \(cancelMS)")
+        XCTAssertLessThan(cancelMS, 500)
     }
 
     static func milliseconds(_ duration: Duration) -> Double {
