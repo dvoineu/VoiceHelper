@@ -46,13 +46,28 @@ The official signed and Apple-notarized release workflow is documented in [docs/
 ## Running Tests & Diagnostics
 
 ```bash
-swift test                                     # Swift unit & integration tests
+swift build --build-tests -c debug             # Build the XCTest bundle
+python3 -B Scripts/run-tests.py                # Run XCTest with a 10-minute timeout
+python3 -B Tests/test_driver_test.py           # Exercise the external timeout and stack capture
 python3 Tests/packaging_test.py                # Bundle staging, signing & safe replacement
 python3 Tests/site_test.py                     # Website SEO, i18n, assets & Sparkle appcast checks
 node Tests/site_analytics_test.mjs             # Website analytics contract tests
 ```
 
-On newer Swift toolchains you can also pass `--build-system native` to `swift test`.
+The driver prints the path to a private directory with stdout and stderr. A timeout returns 124
+and saves the process list for the test group and a stack sample when macOS permits it.
+Use `--artifacts <directory>` to place the run directory under an existing CI artifacts directory.
+Keep raw logs local or review them for sensitive information before sharing.
+
+Use the same configuration for the build and the driver. For Release, build with
+`swift build --build-tests -c release -Xswiftc -enable-testing` and pass `-c release` to the driver.
+For a long resource soak, raise `--timeout` above the planned duration. For a quick local check,
+`swift test` also works without the external watchdog.
+
+```bash
+VH_HTTP_STRESS=1 python3 -B Scripts/run-tests.py --filter FraziaTests.HTTPStreamingIntegrationTests --timeout 90
+VH_SESSION_BENCH=1 python3 -B Scripts/run-tests.py -c release --filter FraziaTests.DictationSessionPerformanceTests
+```
 
 ### Local Website Preview
 
