@@ -14,7 +14,7 @@ final class SpeechDetectionTests: XCTestCase {
     func testQuietConfirmedSpeechReachesRecognizerAndPreservesBracketedText() async throws {
         let samples = [Float](repeating: 0.001, count: 16000)
         let result = try await SpeechRecognition.perform(samples: samples, provider: .local,
-            assess: { _ in .init(decision: .speech, peak: 0.001) }, transcribe: { " [TODO] " })
+            assess: { _ in .init(decision: .speech, peak: 0.001) }, transcribe: { _ in " [TODO] " })
         XCTAssertEqual(result.text, "[TODO]"); XCTAssertFalse(result.requiresReview)
     }
 
@@ -23,12 +23,12 @@ final class SpeechDetectionTests: XCTestCase {
         for (provider, input, expected) in [(STTProvider.local, "[TODO]", "[TODO]"), (.local, "[MUSIC]", "[MUSIC]"),
             (.local, "[BLANK_AUDIO] actual words", "[BLANK_AUDIO] actual words"), (.openai, "[BLANK_AUDIO]", "[BLANK_AUDIO]")] {
             let result = try await SpeechRecognition.perform(samples: [0.1], provider: provider,
-                assess: { _ in .init(decision: .speech, peak: 0.1) }, transcribe: { input })
+                assess: { _ in .init(decision: .speech, peak: 0.1) }, transcribe: { _ in input })
             XCTAssertEqual(result.text, expected)
         }
         do {
             _ = try await SpeechRecognition.perform(samples: [0.1], provider: .local,
-                assess: { _ in .init(decision: .speech, peak: 0.1) }, transcribe: { " \n[BLANK_AUDIO] " })
+                assess: { _ in .init(decision: .speech, peak: 0.1) }, transcribe: { _ in " \n[BLANK_AUDIO] " })
             XCTFail("Blank marker became accepted text")
         } catch { XCTAssertEqual(error as? SpeechRecognitionFailure, .empty) }
     }
@@ -38,13 +38,13 @@ final class SpeechDetectionTests: XCTestCase {
         var calls = 0
         do {
             _ = try await SpeechRecognition.perform(samples: [0], provider: .openai,
-                assess: { _ in .init(decision: .nonSpeech, peak: 0) }, transcribe: { calls += 1; return "hallucination" })
+                assess: { _ in .init(decision: .nonSpeech, peak: 0) }, transcribe: { _ in calls += 1; return "hallucination" })
             XCTFail("No-speech input sent to a new paid request")
         } catch { XCTAssertEqual(error as? SpeechRecognitionFailure, .noSpeech) }
         XCTAssertEqual(calls, 0)
         for (manual, streaming) in [(true, false), (false, true)] {
             let result = try await SpeechRecognition.perform(samples: [0.001], provider: .deepgram, manualRetry: manual, alreadyStreaming: streaming,
-                assess: { _ in .init(decision: .nonSpeech, peak: 0.001) }, transcribe: { calls += 1; return "available final words" })
+                assess: { _ in .init(decision: .nonSpeech, peak: 0.001) }, transcribe: { _ in calls += 1; return "available final words" })
             XCTAssertEqual(result.text, "available final words"); XCTAssertTrue(result.requiresReview)
         }
         XCTAssertEqual(calls, 2)
@@ -53,11 +53,11 @@ final class SpeechDetectionTests: XCTestCase {
     @MainActor
     func testUncertainDetectionReachesASRButRequiresReviewAndEmptyQuietResultIsRecoverable() async throws {
         let result = try await SpeechRecognition.perform(samples: [0.001], provider: .openai,
-            assess: { _ in .init(decision: .uncertain, peak: 0.001) }, transcribe: { "possible words" })
+            assess: { _ in .init(decision: .uncertain, peak: 0.001) }, transcribe: { _ in "possible words" })
         XCTAssertEqual(result.text, "possible words"); XCTAssertTrue(result.requiresReview)
         do {
             _ = try await SpeechRecognition.perform(samples: [0.001], provider: .local,
-                assess: { _ in .init(decision: .uncertain, peak: 0.001) }, transcribe: { "" })
+                assess: { _ in .init(decision: .uncertain, peak: 0.001) }, transcribe: { _ in "" })
             XCTFail("Quiet empty result accepted")
         } catch { XCTAssertEqual(error as? SpeechRecognitionFailure, .lowSignal) }
     }

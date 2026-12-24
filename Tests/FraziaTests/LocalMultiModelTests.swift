@@ -683,10 +683,10 @@ final class LocalMultiModelTests: XCTestCase {
                     events.append("trim")
                     return Array(samples.prefix(6400))
                 },
-                transcribeModel: { samples, modelID, _, _, _, _, useVADChunking, _ in
+                transcribeModel: { audio, modelID, _, _, _, _, useVADChunking, _ in
                     events.append("asr:\(modelID)")
                     recordedChunkFlags[modelID] = useVADChunking
-                    recordedSampleCounts[modelID] = samples.count
+                    recordedSampleCounts[modelID] = audio.samples.count
                     return modelID == "large-v3-turbo" ? "primary text" : "secondary text"
                 },
                 evictSpeechModels: {

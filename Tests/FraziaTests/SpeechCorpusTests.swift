@@ -45,7 +45,7 @@ final class SpeechCorpusTests: XCTestCase {
                 var candidate = "", review = false, failure = "", requests = false
                 do {
                     let result = try await SpeechRecognition.perform(samples: recording.samples, provider: .local,
-                        assess: { _ in assessment }, transcribe: { requests = true; return raw })
+                        assess: { _ in assessment }, transcribe: { _ in requests = true; return raw })
                     candidate = result.text; review = result.requiresReview
                 } catch let speech as SpeechRecognitionFailure { failure = speech.code }
                 if fixture.label == "speech", !trim.isEmpty, candidate.isEmpty, assessment.decision == .nonSpeech { filterLoss += 1 }

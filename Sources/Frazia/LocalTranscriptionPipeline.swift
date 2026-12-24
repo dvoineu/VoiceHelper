@@ -4,6 +4,8 @@ import Foundation
 /// when dual-ASR cross-checking is active.
 struct PreparedLocalAudio: Sendable {
     let samples: [Float]
+    /// Bounds in the trimmed buffer, shared by primary and secondary models.
+    var chunkRanges: [Range<Int>]? = nil
 }
 
 /// Output of the post-ASR refinement stage (optional secondary ASR cross-check + MLX cleanup LLM).
@@ -76,7 +78,7 @@ enum LocalTranscriptionPipeline {
     struct Dependencies {
         typealias TrimSilence = @MainActor ([Float]) async -> [Float]
         typealias TranscribeModel = @MainActor (
-            _ samples: [Float],
+            _ audio: PreparedLocalAudio,
             _ modelID: String,
             _ language: String,
             _ customWords: String,
@@ -105,7 +107,7 @@ enum LocalTranscriptionPipeline {
         ) async throws -> String
 
         var hardware: MacHardware
-        var trimSilence: TrimSilence
+        var trimSilence: TrimSilence?
         var transcribeModel: TranscribeModel
         var evictSpeechModels: EvictSpeechModels
         var cleanup: CleanupText
@@ -120,12 +122,11 @@ enum LocalTranscriptionPipeline {
             arbitrate: ArbitrateText? = nil
         ) {
             self.hardware = hardware
-            self.trimSilence = trimSilence ?? { samples in
-                await SpeechDetector.shared.trimSilence(samples: samples)
-            }
-            self.transcribeModel = transcribeModel ?? { samples, modelID, language, customWords, cleanupMode, useBeamSearch, useVADChunking, store in
+            self.trimSilence = trimSilence
+            self.transcribeModel = transcribeModel ?? { audio, modelID, language, customWords, cleanupMode, useBeamSearch, useVADChunking, store in
                 try await LocalTranscriptionPipeline.transcribeSingleModel(
-                    samples: samples,
+                    samples: audio.samples,
+                    chunkRanges: audio.chunkRanges,
                     modelID: modelID,
                     language: language,
                     customWords: customWords,
@@ -197,13 +198,30 @@ enum LocalTranscriptionPipeline {
     static func prepareSamples(
         _ samples: [Float],
         trimSilence: Bool,
+        useVADChunking: Bool = true,
+        assessment: SpeechAssessment? = nil,
         dependencies: Dependencies? = nil
     ) async throws -> PreparedLocalAudio {
         let deps = dependencies ?? .live
         try Task.checkCancellation()
-        let prepared = trimSilence ? await deps.trimSilence(samples) : samples
+        if trimSilence, let customTrim = deps.trimSilence {
+            let prepared = await customTrim(samples)
+            try Task.checkCancellation()
+            return PreparedLocalAudio(samples: prepared)
+        }
+        let limit = Int(vadChunkSeconds * AudioRecorder.sampleRate)
+        guard (trimSilence && samples.count >= 16000) || (useVADChunking && samples.count > limit) else {
+            return PreparedLocalAudio(samples: samples)
+        }
+        // Standalone pipeline calls have no preceding speech check.
+        let analysis: SpeechAssessment?
+        if let assessment { analysis = assessment }
+        else { analysis = try? await SpeechDetector.shared.assess(samples) }
         try Task.checkCancellation()
-        return PreparedLocalAudio(samples: prepared)
+        let kept = trimSilence ? (analysis?.trimmedRange(in: samples.indices) ?? samples.indices) : samples.indices
+        let ranges = useVADChunking && kept.count > limit
+            ? SpeechDetector.chunkRanges(analysis, totalSamples: samples.count, kept: kept, limit: limit) : nil
+        return PreparedLocalAudio(samples: kept == samples.indices ? samples : Array(samples[kept]), chunkRanges: ranges)
     }
 
     static func transcribePrimary(
@@ -219,7 +237,7 @@ enum LocalTranscriptionPipeline {
         // so Raw output stays identical across solo vs cleanup runs.
         let primaryASRMode: TextCleanupMode = willRunCleanupLLM ? .off : config.cleanupMode
         return try await deps.transcribeModel(
-            prepared.samples,
+            prepared,
             config.modelID,
             config.language,
             config.customWords,
@@ -265,7 +283,7 @@ enum LocalTranscriptionPipeline {
            store.isDownloaded(secondaryID) {
             let secondaryStart = ContinuousClock.now
             let secondRaw = try await deps.transcribeModel(
-                prepared.samples,
+                prepared,
                 secondaryID,
                 config.language,
                 config.customWords,
@@ -326,6 +344,7 @@ enum LocalTranscriptionPipeline {
         maxChunkSeconds: Double = vadChunkSeconds,
         useVADChunking: Bool,
         hardMaxChunkSamples: Int? = nil,
+        chunkRanges: [Range<Int>]? = nil,
         splitWithVAD: ([Float], Double) async -> [[Float]] = { input, seconds in
             await SpeechDetector.shared.speechChunks(samples: input, maxChunkSeconds: seconds)
         },
@@ -341,7 +360,9 @@ enum LocalTranscriptionPipeline {
         }
 
         let rawChunks: [[Float]]
-        if useVADChunking && samples.count > vadThreshold {
+        if useVADChunking, let chunkRanges {
+            rawChunks = chunkRanges.map { Array(samples[$0]) }
+        } else if useVADChunking && samples.count > vadThreshold {
             rawChunks = await splitWithVAD(samples, maxChunkSeconds)
         } else {
             rawChunks = [samples]
@@ -374,6 +395,7 @@ enum LocalTranscriptionPipeline {
 
     static func transcribeSingleModel(
         samples: [Float],
+        chunkRanges: [Range<Int>]? = nil,
         modelID: String,
         language: String,
         customWords: String,
@@ -402,7 +424,8 @@ enum LocalTranscriptionPipeline {
                 samples: samples,
                 maxChunkSeconds: vadChunkSeconds,
                 useVADChunking: useVADChunking,
-                hardMaxChunkSamples: nil
+                hardMaxChunkSamples: nil,
+                chunkRanges: chunkRanges
             ) { chunk in
                 try await WhisperEngine.shared.transcribe(
                     samples: chunk,
@@ -435,7 +458,8 @@ enum LocalTranscriptionPipeline {
                 samples: samples,
                 maxChunkSeconds: vadChunkSeconds,
                 useVADChunking: useVADChunking,
-                hardMaxChunkSamples: gemmaHardMaxChunkSamples
+                hardMaxChunkSamples: gemmaHardMaxChunkSamples,
+                chunkRanges: chunkRanges
             ) { chunk in
                 try await LlamaAudioEngine.shared.transcribe(
                     samples: chunk,
@@ -457,7 +481,8 @@ enum LocalTranscriptionPipeline {
     ) async throws -> LocalPipelineResult {
         let store = store ?? .shared
         let deps = dependencies ?? .live
-        let prepared = try await prepareSamples(samples, trimSilence: config.trimSilence, dependencies: deps)
+        let prepared = try await prepareSamples(samples, trimSilence: config.trimSilence,
+                                                useVADChunking: config.useVADChunking, dependencies: deps)
 
         let primaryStart = ContinuousClock.now
         let primaryRaw = try await transcribePrimary(

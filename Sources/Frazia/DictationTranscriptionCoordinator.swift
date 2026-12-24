@@ -81,9 +81,10 @@ struct DictationTranscriptionCoordinator {
             manualRetry: manualRetry,
             alreadyStreaming: config.provider == .deepgram && activeDeepgram != nil,
             assess: assessSpeech,
-            transcribe: {
+            transcribe: { assessment in
                 let outcome = try await self.requestTranscription(
                     recording,
+                    assessment: assessment,
                     config: config,
                     localConfig: localConfig,
                     activeDeepgram: activeDeepgram
@@ -114,6 +115,7 @@ struct DictationTranscriptionCoordinator {
 
     private func requestTranscription(
         _ recording: AudioRecorder.Recording,
+        assessment: SpeechAssessment,
         config: DictationTranscriptionConfig,
         localConfig: LocalPipelineConfig,
         activeDeepgram: DeepgramStream?
@@ -123,6 +125,8 @@ struct DictationTranscriptionCoordinator {
             let prepared = try await LocalTranscriptionPipeline.prepareSamples(
                 recording.samples,
                 trimSilence: localConfig.trimSilence,
+                useVADChunking: localConfig.useVADChunking,
+                assessment: assessment,
                 dependencies: localPipelineDependencies
             )
             let raw = try await LocalTranscriptionPipeline.transcribePrimary(

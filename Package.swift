@@ -73,6 +73,7 @@ let package = Package(
             path: "Sources/CWhisper",
             publicHeadersPath: "include",
             cSettings: [
+                .define("ACCELERATE_NEW_LAPACK"),
                 .unsafeFlags(["-I\(ggmlIncludeDir)"]),
             ],
             linkerSettings: whisperLinkerSettings
