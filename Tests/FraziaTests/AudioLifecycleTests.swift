@@ -1,6 +1,7 @@
 import XCTest
 import AppKit
 import AVFoundation
+import Combine
 @testable import Frazia
 
 final class AudioLifecycleTests: XCTestCase {
@@ -208,9 +209,16 @@ final class AudioLifecycleTests: XCTestCase {
         var recognized = false
         let state = AppState(recorder: recorder, requestMicrophone: { true }, systemIntegration: false,
             recognize: { _, _ in recognized = true; return "unexpected" }, sessionStore: store)
+        defer { state.shutdown() }
         state.startDictation(); await state.waitForStartup()
+        XCTAssertEqual(state.phase, .recording)
+        // The workspace observer schedules a MainActor task. Flushing before
+        // that task enqueues endFailure can return the still-recording row.
+        let stopped = expectation(description: "Sleep interruption enqueued the recording checkpoint")
+        let observation = state.$phase.first(where: { $0 == .idle }).sink { _ in stopped.fulfill() }
+        defer { observation.cancel() }
         NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.willSleepNotification, object: nil)
-        for _ in 0..<20 { await Task.yield() }
+        await fulfillment(of: [stopped], timeout: 10)
         await store.flush()
         let rows = try await store.list()
         XCTAssertEqual(state.phase, .idle)
@@ -218,7 +226,12 @@ final class AudioLifecycleTests: XCTestCase {
         XCTAssertEqual(rows.first?.status, .interrupted)
         XCTAssertEqual(rows.first?.audioBytes, 32000)
         XCTAssertFalse(recognized)
-        state.shutdown()
+        let reopened = SessionStore(directory: root, retention: .oneDay, keyProvider: FixtureSessionKey())
+        let restored = try await reopened.list()
+        XCTAssertEqual(restored.first?.id, rows.first?.id)
+        XCTAssertEqual(restored.first?.status, .interrupted)
+        XCTAssertEqual(restored.first?.audioBytes, 32000)
+        XCTAssertTrue(restored.first?.isPartial == true)
     }
 }
 
