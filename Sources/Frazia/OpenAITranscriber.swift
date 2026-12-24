@@ -82,7 +82,7 @@ private final class TranscriptionHTTPRequest: NSObject, URLSessionDataDelegate, 
     private var response: URLResponse?
     private var data = Data()
     private var body: MultipartAudioBody?
-    private var producer: MultipartAudioProducer?
+    private var uploadStream: MultipartAudioStream?
     private var originalURL: URL?
     private let responseAdmission = NSLock()
     private var receivedBytes = 0
@@ -135,7 +135,7 @@ private final class TranscriptionHTTPRequest: NSObject, URLSessionDataDelegate, 
         result = value
         connectionTimer?.cancel(); idleTimer?.cancel(); overallTimer?.cancel()
         connectionTimer = nil; idleTimer = nil; overallTimer = nil
-        producer?.cancel(); producer = nil; body = nil
+        uploadStream?.close(); uploadStream = nil; body = nil
         session?.invalidateAndCancel()
         session = nil
         let waiter = continuation
@@ -147,10 +147,10 @@ private final class TranscriptionHTTPRequest: NSObject, URLSessionDataDelegate, 
                     needNewBodyStream completionHandler: @escaping (InputStream?) -> Void) {
         queue.async {
             guard self.result == nil, let body = self.body else { completionHandler(nil); return }
-            self.producer?.cancel()
-            let producer = body.makeStream()
-            self.producer = producer
-            completionHandler(producer.input)
+            self.uploadStream?.close()
+            let stream = body.makeStream()
+            self.uploadStream = stream
+            completionHandler(stream)
         }
     }
 

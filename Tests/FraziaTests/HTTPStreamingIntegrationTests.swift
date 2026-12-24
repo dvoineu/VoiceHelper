@@ -125,6 +125,14 @@ final class HTTPStreamingIntegrationTests: XCTestCase {
         } catch TranscriptionError.http(let status, _) { XCTAssertEqual(status, 307) }
     }
 
+    func testRealHTTPConsumesMultipleChunksWithExactWAVLength() async throws {
+        let server = try await startServer()
+        let text = try await OpenAITranscriber.transcribe(
+            .init(samples: [Float](repeating: 0.25, count: 160001), duration: 10),
+            config: .init(baseURL: "http://127.0.0.1:\(server.port)/long", apiKey: "fixture", model: "fixture", language: "ru"))
+        XCTAssertEqual(text, "complete 160001 ru fixture")
+    }
+
     func testLocalUploadLatency() async throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["VH_HTTP_BENCH"] == "1")
         let server = try await startServer()
@@ -265,10 +273,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         start = body.index(b'RIFF')
         size = struct.unpack_from('<I', body, start + 40)[0]
         pcm = body[start + 44:start + 44 + size]
-        assert size == 32000 and pcm == struct.pack('<h', 8191) * 16000
+        frames = 160001 if self.path.startswith('/long') else 16000
+        assert size == frames * 2 and pcm == struct.pack('<h', 8191) * frames
         assert b'\r\nru\r\n' in body and b'\r\nfixture\r\n' in body
         assert body.endswith(b'--\r\n')
-        data = json.dumps({'text': 'complete 16000 ru fixture'}).encode()
+        data = json.dumps({'text': 'complete %d ru fixture' % frames}).encode()
         self.send_response(200)
         self.send_header('Content-Length', str(len(data)))
         self.end_headers()
