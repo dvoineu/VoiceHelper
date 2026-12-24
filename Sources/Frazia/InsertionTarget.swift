@@ -185,16 +185,19 @@ enum TargetRecovery: Equatable {
     static func collectWithAccessibilityActivation<T>(
         enableAccessibility: Bool,
         attempts: Int = accessibilityActivationAttempts,
+        isActive: () -> Bool = { true },
         collect: () -> T,
         isEmpty: (T) -> Bool,
         activate: () -> Void,
         wait: () -> Void
     ) -> T {
         var result = collect()
-        guard enableAccessibility, isEmpty(result), attempts > 0 else { return result }
+        guard enableAccessibility, isEmpty(result), attempts > 0, isActive() else { return result }
         activate()
         for _ in 0..<attempts {
+            guard isActive() else { break }
             wait()
+            guard isActive() else { break }
             result = collect()
             if !isEmpty(result) { break }
         }
@@ -309,18 +312,16 @@ private final class AXInsertionProbe: @unchecked Sendable {
     /// Initial targeting: may recover a field the app's focus reporting hides and
     /// place the caret into it once. Strict re-validation never does either.
     func recover(pid: pid_t, bundleID: String?) async -> InsertionDestination {
-        await run {
-            let result = Self.captureSync(pid: pid, bundleID: bundleID, recovery: true)
-            guard case .target(let target) = result, target.inferred else { return result }
-            let selection = Self.establishCaretSync(element: target.element, fallback: target.selection)
-            return .target(.init(pid: target.pid, bundleID: target.bundleID, element: target.element,
-                                 window: target.window, selection: selection, editable: target.editable,
-                                 secure: target.secure, axWritable: target.axWritable,
-                                 fieldIdentifier: target.fieldIdentifier, documentContext: target.documentContext,
-                                 inferred: true, caretTracked: target.caretTracked))
-        }
+        let lease = SessionLease()
+        return await withTaskCancellationHandler {
+            await run {
+                Self.captureSync(pid: pid, bundleID: bundleID, recovery: true, isActive: { (try? lease.check()) != nil })
+            }
+        } onCancel: { lease.cancel() }
     }
-    private static func captureSync(pid: pid_t, bundleID: String?, recovery: Bool) -> InsertionDestination {
+    private static func captureSync(pid: pid_t, bundleID: String?, recovery: Bool,
+                                    isActive: () -> Bool = { true }) -> InsertionDestination {
+        guard isActive() else { return .manual(.cancelled) }
         guard AXIsProcessTrusted() else { return .manual(.permissionDenied) }
         let secureInput = SecureInput.owner(targetPID: pid)
         let securePolicy = TargetRecovery.secureInputPolicy(secureInput)
@@ -346,7 +347,7 @@ private final class AXInsertionProbe: @unchecked Sendable {
             // single editable field inside AXWebArea.
             return recoverFromTree(pid: pid, bundleID: bundleID, app: app, window: window, document: document,
                                    recovery: recovery, hasFocusedElement: false, containerEditable: false,
-                                   secureInputHeld: securePolicy.requireCompleteTree, refusal: .unknownTarget)
+                                   secureInputHeld: securePolicy.requireCompleteTree, refusal: .unknownTarget, isActive: isActive)
         }
         _ = AXUIElementSetMessagingTimeout(element, 0.05)
         var actualPID: pid_t = 0
@@ -372,7 +373,7 @@ private final class AXInsertionProbe: @unchecked Sendable {
         // a focused editor with an unexposed caret is never retargeted.
         return recoverFromTree(pid: pid, bundleID: bundleID, app: app, window: window, document: document,
                                recovery: recovery, hasFocusedElement: true, containerEditable: editable,
-                               secureInputHeld: securePolicy.requireCompleteTree, refusal: .notEditable)
+                               secureInputHeld: securePolicy.requireCompleteTree, refusal: .notEditable, isActive: isActive)
     }
     private struct RecoveredField {
         let element: AXUIElement
@@ -385,13 +386,13 @@ private final class AXInsertionProbe: @unchecked Sendable {
     private static func recoverFromTree(pid: pid_t, bundleID: String?, app: AXUIElement,
                                         window: AXUIElement?, document: String?,
                                         recovery: Bool, hasFocusedElement: Bool, containerEditable: Bool,
-                                        secureInputHeld: Bool, refusal: InsertionReason) -> InsertionDestination {
+                                        secureInputHeld: Bool, refusal: InsertionReason, isActive: () -> Bool) -> InsertionDestination {
         func collect() -> (focusedFields: [RecoveredField], inferable: [RecoveredField], hasWebArea: Bool, focusedSecure: Bool, incomplete: Bool) {
             var focusedFields: [RecoveredField] = [], inferable: [RecoveredField] = []
             var hasWebArea = false, focusedSecure = false, incomplete = false, scanned = 0
             func walk(_ element: AXUIElement, depth: Int) {
                 scanned += 1
-                guard scanned <= 20_000, depth <= 64 else { return }
+                guard scanned <= 20_000, depth <= 64, isActive() else { return }
                 if let role = attribute(element, kAXRoleAttribute) as? String {
                     if role == TargetRecovery.webAreaRole { hasWebArea = true }
                     let isSecure = (attribute(element, kAXSubroleAttribute) as? String) == (kAXSecureTextFieldSubrole as String)
@@ -422,11 +423,13 @@ private final class AXInsertionProbe: @unchecked Sendable {
         // capture pays for this: strict re-validation runs before every chunk.
         let (focusedFields, inferable, hasWebArea, focusedSecure, incomplete) = TargetRecovery.collectWithAccessibilityActivation(
             enableAccessibility: recovery,
+            isActive: isActive,
             collect: collect,
             isEmpty: { $0.focusedFields.isEmpty && $0.inferable.isEmpty },
             activate: { _ = AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue) },
             wait: { usleep(TargetRecovery.accessibilityActivationIntervalMicroseconds) }
         )
+        guard isActive() else { return .manual(.cancelled) }
         // A focused password field anywhere in the window wins over any
         // recovered or inferred field.
         if focusedSecure { return .manual(.secureField) }
@@ -449,7 +452,9 @@ private final class AXInsertionProbe: @unchecked Sendable {
             return .target(makeTarget(node, inferred: false))
         case .onlyCandidate:
             guard allowInference, !incomplete, let node = inferable.first else { return .manual(refusal) }
-            let placed = establishCaretSync(element: node.element, fallback: node.selection)
+            let placed = establishCaretSync(element: node.element, fallback: node.selection) {
+                isActive() && (attribute(app, kAXFrontmostAttribute) as? Bool) == true
+            }
             return .target(makeTarget(node, inferred: true, selection: placed))
         case .refuse:
             return .manual(refusal)
@@ -458,7 +463,7 @@ private final class AXInsertionProbe: @unchecked Sendable {
     /// Places the caret at the end of a recovered field so caret-following
     /// delivery (paste, keystrokes) lands in it, and returns the fresh selection
     /// for later strict re-validation.
-    private static func establishCaretSync(element: AXUIElement, fallback: NSRange?) -> NSRange? {
+    private static func establishCaretSync(element: AXUIElement, fallback: NSRange?, isActive: () -> Bool) -> NSRange? {
         guard let position = attribute(element, kAXPositionAttribute), CFGetTypeID(position) == AXValueGetTypeID(),
               let size = attribute(element, kAXSizeAttribute), CFGetTypeID(size) == AXValueGetTypeID() else { return fallback }
         var point = CGPoint.zero, extent = CGSize.zero
@@ -472,8 +477,10 @@ private final class AXInsertionProbe: @unchecked Sendable {
             if ProcessInfo.processInfo.environment["VH_INSERTION_TRACE"] == "1" { log("insertion AX: field covered by own window, no click") }
             return fallback
         }
+        guard isActive() else { return fallback }
         CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: center, mouseButton: .left)?.post(tap: .cghidEventTap)
         usleep(60_000)
+        guard isActive() else { return fallback }
         CGEvent(mouseEventSource: source, mouseType: .leftMouseDown, mouseCursorPosition: center, mouseButton: .left)?.post(tap: .cghidEventTap)
         usleep(50_000)
         CGEvent(mouseEventSource: source, mouseType: .leftMouseUp, mouseCursorPosition: center, mouseButton: .left)?.post(tap: .cghidEventTap)
@@ -482,10 +489,12 @@ private final class AXInsertionProbe: @unchecked Sendable {
         // then keep placing the caret until it survives a full round trip.
         for _ in 0..<10 {
             usleep(50_000)
+            guard isActive() else { return fallback }
             if (attribute(element, kAXFocusedAttribute) as? Bool) == true { break }
         }
         if let length = attribute(element, "AXNumberOfCharacters") as? Int, length >= 0 {
             for _ in 0..<4 {
+                guard isActive() else { return fallback }
                 var end = CFRange(location: length, length: 0)
                 guard let value = AXValueCreate(.cfRange, &end),
                       AXUIElementSetAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, value) == .success else { break }
@@ -498,6 +507,7 @@ private final class AXInsertionProbe: @unchecked Sendable {
         // editors, and repeated only while the caret keeps advancing.
         var previous: NSRange?
         for _ in 0..<3 {
+            guard isActive() else { return fallback }
             guard let down = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_DownArrow), keyDown: true),
                   let up = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_DownArrow), keyDown: false) else { break }
             down.flags = .maskCommand; up.flags = .maskCommand

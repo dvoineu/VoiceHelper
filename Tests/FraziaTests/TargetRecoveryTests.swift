@@ -143,6 +143,17 @@ final class TargetRecoveryTests: XCTestCase {
         XCTAssertEqual(waits, 0)
     }
 
+    func testRevokedRecoveryDoesNotWalkTreeAgainAfterActivationWait() {
+        var active = true
+        var polls = 0
+        _ = TargetRecovery.collectWithAccessibilityActivation(
+            enableAccessibility: true, isActive: { active },
+            collect: { polls += 1; return 0 }, isEmpty: { $0 == 0 },
+            activate: {}, wait: { active = false }
+        )
+        XCTAssertEqual(polls, 1)
+    }
+
     func testInferredFlagIsNotPartOfFieldIdentity() {
         let element = AXUIElementCreateApplication(11)
         let focused = InsertionTarget(pid: 11, bundleID: "dev.zcode.app", element: element, window: nil,

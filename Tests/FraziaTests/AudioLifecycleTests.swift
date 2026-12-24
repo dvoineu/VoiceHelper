@@ -5,6 +5,90 @@ import AVFoundation
 
 final class AudioLifecycleTests: XCTestCase {
     @MainActor
+    func testExpiredTargetKeepsTextAndCannotRetargetNextDictation() async {
+        let stalled = MicrophonePermissionGate()
+        var captures = 0
+        let state = AppState(recorder: EpicRecorder(), requestMicrophone: { true }, systemIntegration: false,
+            recognize: { _, _ in "recoverable" }, captureInsertionTarget: {
+                captures += 1
+                if captures == 1 {
+                    _ = await stalled.wait() // simulates AX ignoring cancellation
+                    return .manual(.secureField)
+                }
+                return .manual(.notEditable)
+            }, targetCaptureTimeout: .milliseconds(100), sessionStore: temporaryStore())
+        defer { stalled.resume(false); state.shutdown() }
+        await runDictation(state)
+        XCTAssertTrue(stalled.waiting)
+        XCTAssertEqual(state.dictations.latest?.bestText, "recoverable")
+        XCTAssertEqual(state.dictations.latest?.insertionOutcome, .requiresManualCopy(.unknownTarget))
+        state.startDictation()
+        await state.waitForStartup()
+        stalled.resume(true)
+        state.finishDictation()
+        await state.waitForCompletion()
+        XCTAssertEqual(state.dictations.latest?.insertionOutcome, .requiresManualCopy(.notEditable))
+    }
+
+    @MainActor
+    func testEscapeDuringTargetWaitReleasesSessionWithoutInsertion() async {
+        let stalled = MicrophonePermissionGate()
+        let recognized = expectation(description: "recognition completed with AX blocked")
+        let state = AppState(recorder: EpicRecorder(), requestMicrophone: { true }, systemIntegration: false,
+            recognize: { _, _ in recognized.fulfill(); return "cancelled" },
+            insertText: { _, _, _, _, _ in XCTFail("Cancelled session inserted"); return .inserted },
+            captureInsertionTarget: { _ = await stalled.wait(); return .manual(.unknownTarget) },
+            sessionStore: temporaryStore())
+        state.startDictation()
+        state.finishDictation()
+        await fulfillment(of: [recognized], timeout: 2)
+        state.cancelDictation()
+        await state.waitForCompletion()
+        XCTAssertEqual(state.phase, .idle)
+        XCTAssertTrue(stalled.waiting)
+        stalled.resume(true)
+        state.shutdown()
+    }
+
+    @MainActor
+    func testStopAndRecognitionDoNotWaitForSlowTarget() async {
+        let recorder = LifecycleRecorder()
+        let searching = expectation(description: "target capture started")
+        let started = expectation(description: "microphone started")
+        recorder.onStart = { started.fulfill() }
+        var targetReady = false
+        var stoppedBeforeTarget = false
+        var stopRequested: ContinuousClock.Instant?
+        recorder.onStop = {
+            stoppedBeforeTarget = !targetReady
+            if let stopRequested { print("STOP_WHILE_TARGET_PENDING \(stopRequested.duration(to: .now))") }
+        }
+        let state = AppState(recorder: recorder, requestMicrophone: { true }, systemIntegration: false,
+            recognize: { _, _ in
+                XCTAssertFalse(recorder.running)
+                XCTAssertFalse(targetReady, "Only delivery should wait for the editor")
+                return "test"
+            }, insertText: { _, _, _, target, _ in
+                guard case .manual(.notEditable) = target else { XCTFail("Expected original target"); return .failed(.unknownTarget) }
+                return .requiresManualCopy(.notEditable)
+            }, captureInsertionTarget: {
+                searching.fulfill()
+                try? await Task.sleep(for: .milliseconds(800))
+                targetReady = true
+                return .manual(.notEditable)
+            }, sessionStore: temporaryStore())
+        defer { state.shutdown() }
+        state.startDictation()
+        await fulfillment(of: [searching, started], timeout: 2)
+        stopRequested = .now
+        state.finishDictation()
+        await state.waitForCompletion()
+        XCTAssertTrue(stoppedBeforeTarget)
+        XCTAssertEqual(recorder.stops, 1)
+        XCTAssertEqual(state.dictations.latest?.bestText, "test")
+    }
+
+    @MainActor
     func testInitialBluetoothNegotiationAllowedOnlyBeforeAnyCapturedFrames() throws {
         var input = AudioInputDevice(id: 12, uid: "built-in", name: "Public Bluetooth fixture", sampleRate: 24000, channels: 1)
         let manager = AudioDeviceManager(monitor: false, persistSelection: false, inventory: { .init(inputs: [input], defaultID: 12) })
@@ -237,8 +321,13 @@ private final class LifecycleRecorder: AudioRecording {
     var running = false
     var starts = 0
     var stopFailure: AudioInterruption?
-    func start() throws { running = true; starts += 1 }
+    var stops = 0
+    var onStart: (() -> Void)?
+    var onStop: (() -> Void)?
+    func start() throws { running = true; starts += 1; onStart?() }
     func stop() -> AudioRecorder.Recording {
+        stops += 1
+        onStop?()
         defer { running = false }
         return .init(samples: running ? [Float](repeating: 0.1, count: 16000) : [], duration: running ? 1 : 0, interruption: stopFailure)
     }
