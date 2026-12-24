@@ -84,7 +84,7 @@ final class VoiceCommandsTests: XCTestCase {
         var caret = 0
         let state = AppState(recorder: EpicRecorder(), requestMicrophone: { true }, systemIntegration: false,
             recognize: { _, _ in text }, insertText: { value, _, _, _, _ in
-                inserted(value); caret = value.utf16.count; return outcome
+                inserted(value); caret += value.utf16.count; return outcome
             }, captureInsertionTarget: {
                 .target(.init(pid: 31, bundleID: "test.chat", element: element, window: nil,
                     selection: NSRange(location: caret, length: 0), editable: true, secure: false, axWritable: true))
@@ -93,6 +93,25 @@ final class VoiceCommandsTests: XCTestCase {
         state.insertionReliability = .strict
         state.voiceCommandsEnabled = commands
         return state
+    }
+
+    @MainActor
+    func testEnablingCommandsMidRecordingOnlyAppliesToNextSession() async {
+        var texts: [String] = []
+        var returns: [pid_t] = []
+        let state = makeState(text: "Ready. Send it.", outcome: .inserted, commands: false,
+                              inserted: { texts.append($0) }, returns: { returns.append($0) })
+        defer { state.shutdown() }
+        state.startDictation()
+        await state.waitForStartup()
+        state.voiceCommandsEnabled = true
+        state.finishDictation()
+        await state.waitForCompletion()
+        XCTAssertEqual(texts, ["Ready. Send it."])
+        XCTAssertTrue(returns.isEmpty)
+        await runDictation(state)
+        XCTAssertEqual(texts.last, "Ready.")
+        XCTAssertEqual(returns, [31])
     }
 
     @MainActor

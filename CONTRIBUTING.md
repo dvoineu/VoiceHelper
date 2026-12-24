@@ -31,7 +31,9 @@ open 'build/Frazia Dev.app'
 3. **Keep changes focused:** follow existing Swift/SwiftUI conventions and avoid bundling unrelated refactors.
 4. **Run checks before committing:**
    ```bash
-   swift test
+   swift build --build-tests -c debug
+   python3 -B Scripts/run-tests.py
+   python3 -B Tests/test_driver_test.py
    python3 Tests/packaging_test.py
    python3 Tests/site_test.py
    node Tests/site_analytics_test.mjs
