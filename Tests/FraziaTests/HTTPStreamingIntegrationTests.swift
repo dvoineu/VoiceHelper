@@ -150,6 +150,17 @@ final class HTTPStreamingIntegrationTests: XCTestCase {
         }
     }
 
+    func testRealResponseStallFiresWallClockIdleTimeout() async throws {
+        let server = try await startServer()
+        do {
+            _ = try await OpenAITranscriber.transcribe(
+                .init(samples: [Float](repeating: 0.25, count: 16000), duration: 1),
+                config: .init(baseURL: "http://127.0.0.1:\(server.port)/partial", apiKey: "fixture", model: "fixture", language: "ru"),
+                deadlines: .init(idle: 0.04))
+            XCTFail("Partial response succeeded")
+        } catch { XCTAssertEqual(error as? TranscriptionTimeout, .idle) }
+    }
+
     func testRealStalledHTTPUploadCancelsWithoutWaitingForServer() async throws {
         let server = try await startServer()
         let work = Task {
@@ -249,6 +260,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
             time.sleep(5)
             return
         body = self.rfile.read(int(self.headers['Content-Length']))
+        if self.path.startswith('/partial'):
+            self.send_response(200)
+            self.send_header('Content-Length', '1024')
+            self.end_headers()
+            self.wfile.write(b'{')
+            self.wfile.flush()
+            time.sleep(5)
+            return
         if self.path.startswith('/cross-origin'):
             self.send_response(307)
             self.send_header('Location', 'http://127.0.0.1:1/forbidden')

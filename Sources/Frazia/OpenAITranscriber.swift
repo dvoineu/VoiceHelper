@@ -3,6 +3,9 @@ import Foundation
 /// Speech-to-text over any OpenAI-compatible `/audio/transcriptions` endpoint:
 /// OpenAI (whisper-1, gpt-4o-transcribe), Groq, OpenRouter, local servers, …
 enum OpenAITranscriber {
+    /// Tests can advance the same cancellable work items on the request queue
+    /// without racing a short connection deadline against URLProtocol startup.
+    typealias ScheduleTimeout = @Sendable (DispatchQueue, TranscriptionTimeout, TimeInterval, DispatchWorkItem) -> Void
 
     struct Config {
         var baseURL: String
@@ -17,7 +20,10 @@ enum OpenAITranscriber {
 
     static func transcribe(_ recording: AudioRecorder.Recording, config: Config,
                            configuration: URLSessionConfiguration = .ephemeral,
-                           deadlines: NetworkDeadlines = .init()) async throws -> String {
+                           deadlines: NetworkDeadlines = .init(),
+                           scheduleTimeout: @escaping ScheduleTimeout = { queue, _, seconds, item in
+                               queue.asyncAfter(deadline: .now() + seconds, execute: item)
+                           }) async throws -> String {
         try Task.checkCancellation()
         guard !recording.samples.isEmpty else { throw TranscriptionError.emptyAudio }
         guard !config.apiKey.isEmpty else { throw TranscriptionError.missingAPIKey(String(localized: "the transcription API")) }
@@ -41,7 +47,8 @@ enum OpenAITranscriber {
         request.setValue(String(body.byteCount), forHTTPHeaderField: "Content-Length")
 
         do {
-            let operation = TranscriptionHTTPRequest(configuration: configuration, deadlines: deadlines, body: body)
+            let operation = TranscriptionHTTPRequest(configuration: configuration, deadlines: deadlines,
+                                                     body: body, scheduleTimeout: scheduleTimeout)
             let (data, response) = try await withTaskCancellationHandler {
                 try Task.checkCancellation()
                 return try await operation.run(request)
@@ -76,6 +83,7 @@ private final class TranscriptionHTTPRequest: NSObject, URLSessionDataDelegate, 
     private let queue = DispatchQueue(label: "frazia.http")
     private let configuration: URLSessionConfiguration
     private let deadlines: NetworkDeadlines
+    private let scheduleTimeout: OpenAITranscriber.ScheduleTimeout
     private var session: URLSession?
     private var continuation: CheckedContinuation<(Data, URLResponse), Error>?
     private var result: Result<(Data, URLResponse), Error>?
@@ -91,10 +99,12 @@ private final class TranscriptionHTTPRequest: NSObject, URLSessionDataDelegate, 
     private var idleTimer: DispatchWorkItem?
     private var overallTimer: DispatchWorkItem?
 
-    init(configuration: URLSessionConfiguration, deadlines: NetworkDeadlines, body: MultipartAudioBody) {
+    init(configuration: URLSessionConfiguration, deadlines: NetworkDeadlines, body: MultipartAudioBody,
+         scheduleTimeout: @escaping OpenAITranscriber.ScheduleTimeout) {
         self.configuration = configuration
         self.deadlines = deadlines
         self.body = body
+        self.scheduleTimeout = scheduleTimeout
     }
 
     func run(_ request: URLRequest) async throws -> (Data, URLResponse) {
@@ -116,7 +126,7 @@ private final class TranscriptionHTTPRequest: NSObject, URLSessionDataDelegate, 
 
     private func timer(after seconds: TimeInterval, error: TranscriptionTimeout) -> DispatchWorkItem {
         let item = DispatchWorkItem { [weak self] in self?.finish(.failure(error)) }
-        queue.asyncAfter(deadline: .now() + seconds, execute: item)
+        scheduleTimeout(queue, error, seconds, item)
         return item
     }
 
