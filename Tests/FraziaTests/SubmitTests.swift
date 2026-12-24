@@ -39,6 +39,48 @@ final class SubmitTests: XCTestCase {
     }
 
     @MainActor
+    func testStartingConsentAndModifierCannotBeEnabledMidRecording() async {
+        for verifyAtStart in [false, true] {
+            var permissions: [Bool] = []
+            let state = makeState(outcome: .inserted, flags: .maskShift,
+                verify: { permissions.append($0) }) { _ in XCTFail("Unexpected Return") }
+            defer { state.shutdown() }
+            state.verifyInsertedText = verifyAtStart
+            state.submitWithModifier = !verifyAtStart
+            state.startDictation()
+            await state.waitForStartup()
+            state.verifyInsertedText = true
+            state.submitWithModifier = true
+            state.handleTogglePressed()
+            await state.waitForCompletion()
+            XCTAssertEqual(permissions, [verifyAtStart])
+        }
+    }
+
+    @MainActor
+    func testRevocationDuringFinalTargetCheckPreventsReturnEvenIfReenabled() async {
+        for revokeVerification in [false, true] {
+            weak var current: AppState?
+            let state = makeState(outcome: .inserted, flags: .maskShift, beforeReturn: {
+                if revokeVerification {
+                    current?.verifyInsertedText = false
+                    current?.verifyInsertedText = true
+                } else {
+                    current?.submitWithModifier = false
+                    current?.submitWithModifier = true
+                }
+            }) { _ in XCTFail("Return after revocation") }
+            current = state
+            defer { state.shutdown() }
+            state.startDictation()
+            await state.waitForStartup()
+            state.handleTogglePressed()
+            await state.waitForCompletion()
+            XCTAssertEqual(state.hudResult, .inserted(words: 2))
+        }
+    }
+
+    @MainActor
     func testReturnOnceOnlyAfterVerifiedTextAndNeverOnRepeat() async {
         var pids: [pid_t] = []
         let state = makeState(outcome: .inserted, flags: .maskShift) { pids.append($0) }

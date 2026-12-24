@@ -4,6 +4,113 @@ import XCTest
 @testable import Frazia
 
 final class LocalMultiModelTests: XCTestCase {
+    @MainActor
+    func testRecordingAndNextSessionUseTheirOwnSettings() async {
+        var calls: [String] = []
+        var inserts: [String] = []
+        let state = AppState(recorder: EpicRecorder(), requestMicrophone: { true }, systemIntegration: false,
+            insertText: { _, method, restore, _, _ in
+                inserts.append("\(method.rawValue) \(restore)")
+                return .inserted
+            }, sessionStore: temporaryStore(),
+            localPipelineDependencies: .init(trimSilence: { Array($0.prefix(8000)) },
+                transcribeModel: { audio, model, language, words, mode, _, chunk, _ in
+                    calls.append("\(model) \(language) \(words) \(mode.rawValue) \(chunk) \(audio.samples.count)")
+                    return "example"
+                }), assessSpeech: { _ in .init(decision: .speech, peak: 0.1) })
+        defer { state.shutdown() }
+        state.languageCode = "en"
+        state.customWords = "alpha"
+        state.startDictation()
+        await state.waitForStartup()
+        state.languageCode = "ru"
+        state.localModelID = "small"
+        state.customWords = "beta"
+        state.vadTrimSilenceEnabled = false
+        state.textCleanupMode = .fixErrors
+        state.cleanupModelID = ""
+        state.insertMethod = .type
+        state.restoreClipboard = false
+        state.finishDictation()
+        await state.waitForCompletion()
+        await runDictation(state)
+        XCTAssertEqual(calls, ["base en alpha off true 8000", "small ru beta fixErrors false 16000"])
+        XCTAssertEqual(inserts, ["paste true", "type false"])
+    }
+
+    @MainActor
+    func testModelWaitKeepsOriginalRefinementAndDictionary() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = ModelStore(directory: root)
+        let secondary = "qwen3-asr-1.7b-8bit", cleaner = "qwen3.5-4b-4bit"
+        try installFakeRepoModel(secondary, in: store)
+        try installFakeRepoModel(cleaner, in: store)
+        store.refresh()
+        var calls: [String] = []
+        let state = AppState(recorder: EpicRecorder(), requestMicrophone: { true }, systemIntegration: false,
+            insertText: { _, _, _, _, verify in
+                XCTAssertFalse(verify, "Consent revoked while waiting")
+                return .attemptedUnverified
+            }, sessionStore: temporaryStore(), modelStore: store,
+            localPipelineDependencies: .init(transcribeModel: { _, model, language, words, _, _, _, _ in
+                calls.append("\(model) \(language) \(words)")
+                return "example"
+            }, evictSpeechModels: {}, arbitrate: { _, primary, _, _, _, mode, language, words in
+                calls.append("\(mode.rawValue) \(language) \(words)")
+                return primary
+            }), assessSpeech: { _ in .init(decision: .speech, peak: 0.1) })
+        defer { state.shutdown() }
+        state.languageCode = "en"
+        state.customWords = "alpha"
+        state.textCleanupMode = .polish
+        state.cleanupModelID = cleaner
+        state.secondaryLocalModelID = secondary
+        state.crossCheckEnabled = true
+        state.verifyInsertedText = true
+        state.simulatedDownloadingModel = ("base", 0.2)
+        await runDictation(state)
+        XCTAssertTrue(calls.isEmpty)
+        state.verifyInsertedText = false
+        state.verifyInsertedText = true
+        state.customWords = "beta"
+        state.textCleanupMode = .off
+        state.cleanupModelID = ""
+        state.crossCheckEnabled = false
+        state.secondaryLocalModelID = ""
+        state.localModelID = "small"
+        state.handleModelDownloadEnded(modelID: "base", completed: true)
+        await state.waitForCompletion()
+        XCTAssertEqual(calls, ["base en alpha", "\(secondary) en alpha", "polish en alpha"])
+    }
+
+    @MainActor
+    func testRetryUsesSavedIdentityAndSettingsAtClickWithoutInsertion() async throws {
+        let store = temporaryStore()
+        var calls: [String] = []
+        let state = AppState(recorder: EpicRecorder(), requestMicrophone: { true }, systemIntegration: false,
+            insertText: { _, _, _, _, _ in XCTFail("Manual retry inserted"); return .inserted },
+            sessionStore: store, localPipelineDependencies: .init(transcribeModel: { _, model, language, words, _, _, _, _ in
+                calls.append("\(model) \(language) \(words)")
+                return calls.count == 1 ? "" : "retry"
+            }), assessSpeech: { _ in .init(decision: .speech, peak: 0.1) })
+        defer { state.shutdown() }
+        state.languageCode = "en"
+        state.customWords = "alpha"
+        await runDictation(state)
+        await store.flush()
+        await state.dictations.refresh()
+        let row = try XCTUnwrap(state.dictations.records.first)
+        state.languageCode = "ru"
+        state.localModelID = "small"
+        state.customWords = "beta"
+        state.retryDictation(row)
+        state.customWords = "gamma"
+        await state.waitForCompletion()
+        XCTAssertEqual(calls, ["base en alpha", "base en beta"])
+        XCTAssertEqual(state.dictations.latest?.bestText, "retry")
+    }
+
     func testCustomWordsParserDeduplicatesAndTrims() {
         let parsed = CustomWordsParser.parse("  Frazia, whisper.cpp;\nSwiftUI\nfrazia,  Gemma 4 , ")
         XCTAssertEqual(parsed, ["Frazia", "whisper.cpp", "SwiftUI", "Gemma 4"])

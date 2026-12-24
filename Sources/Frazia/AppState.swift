@@ -69,7 +69,13 @@ final class AppState: ObservableObject {
     @Published var insertMethod: TextInjector.Method = .paste { didSet { persist(insertMethod.rawValue, "insertMethod") } }
     @Published var restoreClipboard = true { didSet { persist(restoreClipboard, "restoreClipboard") } }
     @Published var verifyInsertedText = false {
-        didSet { persist(verifyInsertedText, "verifyInsertedText"); if !verifyInsertedText { verificationLease?.cancel() } }
+        didSet {
+            persist(verifyInsertedText, "verifyInsertedText")
+            if !verifyInsertedText {
+                verificationLease?.cancel()
+                restrictSessionPermissions()
+            }
+        }
     }
     @Published var overlayMode: OverlayMode = .nearText { didSet { persist(overlayMode.rawValue, "overlayMode") } }
     /// Replaces the separate "Verify inserted text" switch: Strict verifies,
@@ -79,14 +85,25 @@ final class AppState: ObservableObject {
         didSet {
             persist(insertionReliability.rawValue, "insertionReliability")
             if verifyInsertedText != insertionReliability.verifies { verifyInsertedText = insertionReliability.verifies }
+            if !insertionReliability.relaxedTarget { restrictSessionPermissions() }
         }
     }
     @Published var playSounds = false { didSet { persist(playSounds, "playSounds") } }
     /// Holding the submit modifier (⇧, or ⌃ when the shortcut uses ⇧) while
     /// stopping presses Return after a successful insertion.
-    @Published var submitWithModifier = true { didSet { persist(submitWithModifier, "submitWithModifier") } }
+    @Published var submitWithModifier = true {
+        didSet {
+            persist(submitWithModifier, "submitWithModifier")
+            if !submitWithModifier { restrictSessionPermissions() }
+        }
+    }
     /// "New line", "new paragraph" and a final "send it" (ru and en).
-    @Published var voiceCommandsEnabled = true { didSet { persist(voiceCommandsEnabled, "voiceCommands") } }
+    @Published var voiceCommandsEnabled = true {
+        didSet {
+            persist(voiceCommandsEnabled, "voiceCommands")
+            if !voiceCommandsEnabled { restrictSessionPermissions() }
+        }
+    }
     /// Stop after a pause; toggle recordings only, never while a key is held.
     @Published var autoStopDelay: AutoStopDelay = .off { didSet { persist(autoStopDelay.rawValue, "autoStopAfterSilence") } }
     /// Remaining part of the auto-stop countdown (1 → 0) for the overlay.
@@ -211,22 +228,56 @@ final class AppState: ObservableObject {
     private var analyticsFinishedOperation: UUID?
     private var recoveryLease: SessionLease?
     private var stoppedRecording: AudioRecorder.Recording?
-    private var activeConfig: TranscriptionConfig?
+    private var activeSettings: SessionSettings?
     private var finishWork: Task<Void, Never>?
     private var isShuttingDown = false
     @Published var shortcutError: String?
     @Published var shortcutConflicts: [ShortcutAction: ShortcutConflict] = [:]
     @Published var openAIKeyError: String?
 
+    /// Kept in memory only. The recording, download wait and any suspended
+    /// delivery share the same permissions, which can only become stricter.
+    @MainActor
+    private final class SessionSettings {
+        let config: TranscriptionConfig
+        let local: LocalPipelineConfig
+        let method: TextInjector.Method
+        let restore: Bool
+        private(set) var relaxedTarget: Bool
+        private(set) var verify: Bool
+        private(set) var modifier: Bool
+        private(set) var voiceCommands: Bool
+
+        init(_ state: AppState, config: TranscriptionConfig) {
+            self.config = config
+            local = state.localPipelineConfig(for: config)
+            method = state.insertMethod
+            restore = state.restoreClipboard
+            relaxedTarget = state.insertionReliability.relaxedTarget
+            verify = state.verifyInsertedText
+            modifier = state.submitWithModifier
+            voiceCommands = state.voiceCommandsEnabled
+        }
+
+        func restrict(to state: AppState) {
+            relaxedTarget = relaxedTarget && state.insertionReliability.relaxedTarget
+            verify = verify && state.verifyInsertedText
+            modifier = modifier && state.submitWithModifier
+            voiceCommands = voiceCommands && state.voiceCommandsEnabled
+        }
+    }
+
+    private func restrictSessionPermissions() {
+        activeSettings?.restrict(to: self)
+        pendingModelSession?.settings.restrict(to: self)
+    }
+
     private struct PendingModelSession {
         let id: UUID
         let recording: AudioRecorder.Recording
-        let config: TranscriptionConfig
+        let settings: SessionSettings
         let lease: SessionLease?
-        let method: TextInjector.Method
-        let restore: Bool
         let target: InsertionDestination
-        let verify: Bool
         let submit: Bool
     }
     private var pendingModelSession: PendingModelSession?
@@ -477,7 +528,8 @@ final class AppState: ObservableObject {
 
     /// Read at the moment of the stop event, never later.
     private func submitRequested(stoppedWith hotkey: Hotkey?) -> Bool {
-        verifyInsertedText && submitWithModifier && SubmitKey.isHeld(modifierFlags(), stoppingWith: hotkey)
+        guard let settings = activeSettings, settings.verify, settings.modifier else { return false }
+        return SubmitKey.isHeld(modifierFlags(), stoppingWith: hotkey)
     }
 
     /// 10 Hz while recording: the "↩ send" and hold/tap hints.
@@ -556,13 +608,12 @@ final class AppState: ObservableObject {
         savedSessionID = id
         recoveryLease = SessionLease()
         stoppedRecording = nil
-        activeConfig = transcriptionConfig
-        let selectedProvider = provider
-        let selectedLanguage = languageCode
+        let settings = SessionSettings(self, config: transcriptionConfig)
+        activeSettings = settings
+        let selectedProvider = settings.config.provider
         let requiredModels = selectedProvider == .local && validateLocalFiles ? activeLocalModelIDs : []
         let modelDirectory = modelStore.directory
-        let streamConfig = DeepgramStream.Config(apiKey: deepgramKey, model: deepgramModel, language: selectedLanguage,
-            baseURL: UserDefaults.standard.string(forKey: "deepgramBaseURL"))
+        let streamConfig = settings.config.deepgram
         log("recording started (provider: \(provider.rawValue))")
         let overlay = overlayMode
         if systemIntegration { HUDPanel.shared.beginSession(mode: overlay) }
@@ -608,7 +659,7 @@ final class AppState: ObservableObject {
                         requiredModels.filter { !ModelCatalog.isDownloaded($0, in: modelDirectory) }
                     }.value
                     try checkSession(id)
-                    if let model = missing.sorted().first(where: { $0 != activeConfig?.modelID || downloadingProgress(for: $0) == nil }),
+                    if let model = missing.sorted().first(where: { $0 != settings.config.modelID || downloadingProgress(for: $0) == nil }),
                        !modelStore.isDownloaded(model) {
                         modelStore.markMissing(model)
                         fail(TranscriptionError.modelMissing(model).localizedDescription,
@@ -617,7 +668,7 @@ final class AppState: ObservableObject {
                     }
                 }
 
-                try await dictations.begin(id, config: savedConfig(for: activeConfig ?? transcriptionConfig))
+                try await dictations.begin(id, config: settings.config.savedConfig)
                 guard !Task.isCancelled, sessionID == id else { dictations.discardRecording(id); return }
                 if let targetApp { await dictations.setTargetApp(id, app: targetApp) }
                 try checkSession(id)
@@ -704,17 +755,13 @@ final class AppState: ObservableObject {
     }
 
     func finishDictation(submit: Bool = false) {
-        guard phase == .recording, let id = sessionID else { return }
+        guard phase == .recording, let id = sessionID, let settings = activeSettings else { return }
         submitPoll?.invalidate(); submitPoll = nil; submitArmed = false
         if systemIntegration, playSounds { NSSound(named: "Pop")?.play() }
         phase = .transcribing
         let pendingStart = startWork
-        // Settings changes apply to the next recording, never to an in-flight job.
-        let config = activeConfig ?? transcriptionConfig
-        let insertion = insertMethod
-        let restore = restoreClipboard
+        let config = settings.config
         let lease = recoveryLease
-        let verify = verifyInsertedText
 
         finishWork = Task { [self] in
             // The recorder may still be starting (e.g. a pending mic-permission
@@ -750,12 +797,9 @@ final class AppState: ObservableObject {
                     pendingModelSession = PendingModelSession(
                         id: id,
                         recording: recording,
-                        config: config,
+                        settings: settings,
                         lease: lease,
-                        method: insertion,
-                        restore: restore,
                         target: insertionTarget,
-                        verify: verify,
                         submit: submit
                     )
                     deepgram?.abort()
@@ -764,15 +808,15 @@ final class AppState: ObservableObject {
                     level = 0
                     sessionID = nil
                     savedSessionID = nil
-                    activeConfig = nil
+                    activeSettings = nil
+                    recoveryLease = nil
                     phase = .idle
                     let problem = Problem(kind: .modelDownloading(progress: progress, model: config.modelID))
                     show(overlayMode == .hidden ? .failure(problem.title) : .problem(problem))
                     return
                 }
-                try await recognizeAndSave(recording, config: config, operation: id, saved: id,
-                                           insert: true, method: insertion, restore: restore, verify: verify,
-                                           submit: submit)
+                try await recognizeAndSave(recording, settings: settings, operation: id, saved: id,
+                                           insert: true, submit: submit)
             } catch is CancellationError {
                 guard sessionID == id else { return }
                 cancelDictation()
@@ -796,7 +840,8 @@ final class AppState: ObservableObject {
             level = 0
             sessionID = nil
             savedSessionID = nil
-            activeConfig = nil
+            activeSettings = nil
+            recoveryLease = nil
             phase = .idle
         }
     }
@@ -828,7 +873,7 @@ final class AppState: ObservableObject {
             sessionID = nil
             savedSessionID = nil
             stoppedRecording = nil
-            activeConfig = nil
+            activeSettings = nil
             startWork?.cancel()
             finishWork?.cancel()
             recorder.cancel()
@@ -846,6 +891,11 @@ final class AppState: ObservableObject {
                 ? String(localized: "Dictation cancelled. Some text may already have been inserted.")
                 : String(localized: "Dictation cancelled")))
         case .idle:
+            if let pending = pendingModelSession {
+                pendingModelSession = nil
+                pending.lease?.cancel()
+                dictations.failed(pending.id, code: "cancelled", cancelled: true)
+            }
             if hudResult.dismissibleByEscape { dismissHUD() }
         }
     }
@@ -861,24 +911,20 @@ final class AppState: ObservableObject {
         HotkeyManager.shared.setCancelEnabled(phase != .idle || hudResult.dismissibleByEscape)
     }
 
-    private func savedConfig(for config: TranscriptionConfig) -> SavedRecognitionConfig {
-        config.savedConfig
-    }
-
     private func checkSession(_ id: UUID) throws {
         try Task.checkCancellation()
         guard sessionID == id, !isShuttingDown else { throw CancellationError() }
     }
 
-    private func recognizeAndSave(_ recording: AudioRecorder.Recording, config: TranscriptionConfig,
+    private func recognizeAndSave(_ recording: AudioRecorder.Recording, settings: SessionSettings,
                                   operation: UUID, saved: UUID, insert: Bool,
-                                  method: TextInjector.Method = .paste, restore: Bool = true,
-                                  target savedTarget: InsertionDestination? = nil, verify: Bool = false,
+                                  target savedTarget: InsertionDestination? = nil,
                                   submit: Bool = false, startAttempt: Bool = true) async throws {
         try checkSession(operation)
         let lease = recoveryLease
         if startAttempt { try await dictations.recognizing(saved, lease: lease); try checkSession(operation) }
-        let localConfig = localPipelineConfig(for: config)
+        let config = settings.config
+        let localConfig = settings.local
         var preparedLocalAudio: PreparedLocalAudio?
         let result: SpeechRecognitionResult
         if let recognize {
@@ -911,15 +957,15 @@ final class AppState: ObservableObject {
             ).trimmingCharacters(in: .whitespacesAndNewlines)
         }
         try checkSession(operation)
-        var submit = submit
-        if voiceCommandsEnabled {
+        var voiceSubmit = false
+        if settings.voiceCommands {
             var commands = VoiceCommands.apply(text)
             // Text cleanup must never turn regular dictation into an action.
             if commands.submit, text != raw, !VoiceCommands.apply(raw).submit {
                 commands = VoiceCommands.apply(text, allowSubmit: false)
             }
             text = commands.text.trimmingCharacters(in: .whitespaces)
-            if commands.submit { submit = insert; log("voice command: send") }
+            if commands.submit { voiceSubmit = true; log("voice command: send") }
         }
         try checkSession(operation)
         guard !text.isEmpty else { throw SpeechRecognitionFailure.empty }
@@ -936,7 +982,8 @@ final class AppState: ObservableObject {
             try await dictations.recordInsertion(saved, outcome: .attemptedUnverified, lease: lease)
             try checkSession(operation)
             let isTrial = onboardingTrial?.permitsVerification(recording: saved, target: target) == true
-            let outcome = try await deliver(text, method: method, restore: restore, target: target, verify: verify,
+            let outcome = try await deliver(text, method: settings.method, restore: settings.restore, target: target,
+                                            verify: settings.verify, relaxedTarget: settings.relaxedTarget,
                                             operation: operation, trialRecording: saved)
             switch outcome {
             case .inserted: analyticsDelivery = .verified
@@ -950,14 +997,17 @@ final class AppState: ObservableObject {
             onboardingTrial?.accept(text: text, outcome: outcome, recording: saved, target: target)
             // Only confirmed text can be submitted. Persistence above can
             // suspend, so check the current field again just before Return.
+            var canSubmit: Bool {
+                settings.verify && ((submit && settings.modifier) || (voiceSubmit && settings.voiceCommands))
+            }
             var submitted = false
-            if submit, !isTrial, outcome == .inserted, verify, verifyInsertedText,
+            if canSubmit, !isTrial, outcome == .inserted,
                case .target(let destination) = target, destination.caretTracked {
                 let client = insertionClient ?? (systemIntegration ? InsertionClient.system : nil)
                 let recapture = client?.recapture ?? client?.capture ?? captureInsertionTarget
                 let current = await TextInjector.boundedTarget(timeout: .milliseconds(500), capture: recapture)
                 try checkSession(operation)
-                if verifyInsertedText, case .target(let field) = current,
+                if canSubmit, case .target(let field) = current,
                    destination.canSubmit(field, insertedUTF16: text.utf16.count) {
                     submitted = pressReturn(destination.pid)
                 }
@@ -975,22 +1025,26 @@ final class AppState: ObservableObject {
     /// One insertion attempt with the session's leases; shared by dictation and
     /// Paste Last Dictation.
     private func deliver(_ text: String, method: TextInjector.Method, restore: Bool, target: InsertionDestination,
-                         verify: Bool, operation: UUID, trialRecording: UUID? = nil) async throws -> InsertionOutcome {
+                         verify: Bool, relaxedTarget: Bool, operation: UUID, trialRecording: UUID? = nil) async throws -> InsertionOutcome {
         let execution = SessionLease()
         insertionLease = execution
         typingProgress = method == .type ? .init(sentUTF16: 0, totalUTF16: text.utf16.count) : nil
         let consent = SessionLease()
         verificationLease = consent
         let trialVerification = trialRecording.map { onboardingTrial?.permitsVerification(recording: $0, target: target) == true } ?? false
-        let currentlyAllowed = (verify && verifyInsertedText) || trialVerification
-        if !currentlyAllowed { consent.cancel() }
-        if systemIntegration, case .target(let destination) = target { await reclaimFocus(for: destination.pid) }
+        let requested = (verify && verifyInsertedText) || trialVerification
+        if !requested { consent.cancel() }
+        if systemIntegration, case .target(let destination) = target {
+            await reclaimFocus(for: destination.pid)
+            try checkSession(operation)
+        }
+        let currentlyAllowed = requested && (try? consent.check()) != nil
         let outcome: InsertionOutcome
         if let insertText { outcome = try await insertText(text, method, restore, target, currentlyAllowed) }
         else {
             outcome = try await TextInjector.insert(text, method: method, restoreClipboard: restore,
                 target: target, verify: currentlyAllowed, verificationLease: consent, client: insertionClient,
-                executionLease: execution, relaxedTarget: insertionReliability.relaxedTarget,
+                executionLease: execution, relaxedTarget: relaxedTarget && insertionReliability.relaxedTarget,
                 trust: systemIntegration ? TextInjector.pasteTrust : nil, onTypingProgress: { [weak self] progress in
                     guard let self, self.sessionID == operation, self.insertionLease === execution else { return }
                     self.typingProgress = progress
@@ -1051,6 +1105,7 @@ final class AppState: ObservableObject {
         guard phase == .idle, !isShuttingDown else { transient(String(localized: "Wait for the dictation to finish")); return }
         let operation = UUID()
         let method = insertMethod, restore = restoreClipboard, verify = verifyInsertedText
+        let relaxedTarget = insertionReliability.relaxedTarget
         sessionID = operation; savedSessionID = nil
         hudWork?.cancel(); hudResult = .none
         if systemIntegration { HUDPanel.shared.beginSession(mode: overlayMode == .hidden ? .hidden : .bottom) }
@@ -1059,7 +1114,8 @@ final class AppState: ObservableObject {
             do {
                 let target = await TextInjector.boundedTarget(timeout: targetCaptureTimeout, capture: captureInsertionTarget)
                 try checkSession(operation)
-                let outcome = try await deliver(text, method: method, restore: restore, target: target, verify: verify, operation: operation)
+                let outcome = try await deliver(text, method: method, restore: restore, target: target,
+                                                verify: verify, relaxedTarget: relaxedTarget, operation: operation)
                 if let recordID { await dictations.recordRepeatPaste(recordID, outcome: outcome) }
                 try checkSession(operation)
                 showOutcome(outcome, text: text)
@@ -1136,14 +1192,23 @@ final class AppState: ObservableObject {
     func retryDictation(_ record: SavedDictation) {
         guard phase == .idle, !isShuttingDown, dictations.store != nil else { return }
         guard !record.config.endpointWasRedacted else { dictations.error = SessionStoreError.unsafeEndpoint.localizedDescription; return }
+        // A manual retry takes ownership of this row. A late download callback
+        // must never recognize it a second time or insert it into the old target.
+        if let pending = pendingModelSession, pending.id == record.id {
+            pendingModelSession = nil
+            pending.lease?.cancel()
+        }
         let saved = record.config
         let config = TranscriptionConfig(provider: saved.provider, modelID: saved.model, language: saved.language,
             openAI: .init(baseURL: saved.endpoint ?? "https://api.openai.com/v1", apiKey: openAIKey, model: saved.model, language: saved.language),
             deepgram: .init(apiKey: deepgramKey, model: saved.model, language: saved.language, baseURL: saved.endpoint))
+        // Explicit retry keeps the saved engine identity but uses the dictionary
+        // and processing options at the click. No private settings go into history.
+        let settings = SessionSettings(self, config: config)
         let operation = UUID()
         let lease = SessionLease()
         recoveryLease = lease
-        sessionID = operation; savedSessionID = record.id; activeConfig = config
+        sessionID = operation; savedSessionID = record.id; activeSettings = settings
         phase = .transcribing; hudWork?.cancel(); hudResult = .none
         finishWork = Task { [self] in
             do {
@@ -1151,7 +1216,8 @@ final class AppState: ObservableObject {
                 try await dictations.recognizing(record.id, lease: lease); try checkSession(operation)
                 guard let store = dictations.store else { throw SessionStoreError.missing }
                 let audio = try await store.audio(record.id); try checkSession(operation)
-                try await recognizeAndSave(audio, config: config, operation: operation, saved: record.id, insert: false, startAttempt: false)
+                try await recognizeAndSave(audio, settings: settings, operation: operation, saved: record.id,
+                                           insert: false, startAttempt: false)
             } catch is CancellationError {
                 guard sessionID == operation else { return }
                 cancelDictation()
@@ -1160,7 +1226,7 @@ final class AppState: ObservableObject {
                 fail(error.localizedDescription, code: DictationLibrary.failureCode(error))
             }
             guard sessionID == operation else { return }
-            sessionID = nil; savedSessionID = nil; activeConfig = nil; phase = .idle
+            sessionID = nil; savedSessionID = nil; activeSettings = nil; phase = .idle
             recoveryLease = nil
         }
     }
@@ -1263,7 +1329,7 @@ final class AppState: ObservableObject {
         if simulatedDownloadingModel?.id == modelID {
             simulatedDownloadingModel = nil
         }
-        guard let pending = pendingModelSession, pending.config.modelID == modelID else { return }
+        guard let pending = pendingModelSession, pending.settings.config.modelID == modelID else { return }
         pendingModelSession = nil
         // A failed download, or a new dictation already under way: keep the
         // recording in History instead of dropping it with its lease open.
@@ -1276,7 +1342,7 @@ final class AppState: ObservableObject {
         sessionID = operation
         savedSessionID = pending.id
         recoveryLease = pending.lease
-        activeConfig = pending.config
+        activeSettings = pending.settings
         phase = .transcribing
         hudWork?.cancel()
         hudResult = .none
@@ -1284,14 +1350,11 @@ final class AppState: ObservableObject {
             do {
                 try await recognizeAndSave(
                     pending.recording,
-                    config: pending.config,
+                    settings: pending.settings,
                     operation: operation,
                     saved: pending.id,
                     insert: true,
-                    method: pending.method,
-                    restore: pending.restore,
                     target: pending.target,
-                    verify: pending.verify,
                     submit: pending.submit
                 )
             } catch is CancellationError {
@@ -1304,7 +1367,7 @@ final class AppState: ObservableObject {
             guard sessionID == operation else { return }
             sessionID = nil
             savedSessionID = nil
-            activeConfig = nil
+            activeSettings = nil
             recoveryLease = nil
             phase = .idle
         }
@@ -1351,7 +1414,7 @@ final class AppState: ObservableObject {
         sessionID = nil
         savedSessionID = nil
         stoppedRecording = nil
-        activeConfig = nil
+        activeSettings = nil
         startWork?.cancel()
         finishWork?.cancel()
         log("dictation failed (see application UI)")
@@ -1387,7 +1450,7 @@ final class AppState: ObservableObject {
 
     /// "Local Whisper · small" for the overlay's slow-recognition hint.
     var activeEngineLabel: String {
-        (activeConfig ?? transcriptionConfig).engineLabel
+        (activeSettings?.config ?? transcriptionConfig).engineLabel
     }
 
     /// Reads the caret/field rects once; the overlay never follows the pointer.
@@ -1456,6 +1519,12 @@ final class AppState: ObservableObject {
         recoveryLease?.cancel(); recoveryLease = nil
         guard !isShuttingDown else { return }
         isShuttingDown = true
+        if let pending = pendingModelSession {
+            pendingModelSession = nil
+            pending.lease?.cancel()
+            dictations.store?.preserveOnExit(pending.id, recording: nil)
+        }
+        activeSettings = nil
         if let saved = savedSessionID {
             let recording = isAudioCaptureActive ? recorder.stop() : stoppedRecording
             dictations.store?.preserveOnExit(saved, recording: recording, insertionOutcome: stoppedTyping)

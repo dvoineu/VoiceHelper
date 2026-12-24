@@ -151,6 +151,64 @@ final class NeedsActionTests: XCTestCase {
     }
 
     @MainActor
+    func testCancelWhileWaitingForModelPreventsAutomaticRecognition() async throws {
+        let store = temporaryStore()
+        let state = AppState(recorder: EpicRecorder(), requestMicrophone: { true }, systemIntegration: false,
+            recognize: { _, _ in XCTFail("Cancelled recording resumed"); return "unexpected" },
+            insertText: { _, _, _, _, _ in XCTFail("Cancelled recording inserted"); return .inserted },
+            sessionStore: store)
+        defer { state.shutdown() }
+        state.simulatedDownloadingModel = ("base", 0.4)
+        await runDictation(state)
+        XCTAssertEqual(state.phase, .idle)
+        state.cancelDictation()
+        state.handleModelDownloadEnded(modelID: "base", completed: true)
+        await state.waitForCompletion()
+        XCTAssertEqual(state.phase, .idle)
+        let rows = try await store.list()
+        let saved = try XCTUnwrap(rows.first)
+        XCTAssertEqual(saved.status, .cancelled)
+        XCTAssertEqual(saved.audioBytes, 32000)
+    }
+
+    @MainActor
+    func testShutdownPreservesWaitingRecordingWithoutResumingIt() async throws {
+        let store = temporaryStore()
+        let state = AppState(recorder: EpicRecorder(), requestMicrophone: { true }, systemIntegration: false,
+            recognize: { _, _ in XCTFail("Recognition after shutdown"); return "unexpected" },
+            sessionStore: store)
+        state.simulatedDownloadingModel = ("base", 0.4)
+        await runDictation(state)
+        state.shutdown()
+        state.handleModelDownloadEnded(modelID: "base", completed: true)
+        await state.waitForCompletion()
+        let rows = try await store.list()
+        let saved = try XCTUnwrap(rows.first)
+        XCTAssertEqual(saved.status, .interrupted)
+        XCTAssertEqual(saved.audioBytes, 32000)
+    }
+
+    @MainActor
+    func testExplicitRetryOfWaitingRecordingSupersedesAutomaticInsertion() async throws {
+        let store = temporaryStore()
+        var calls = 0
+        let state = AppState(recorder: EpicRecorder(), requestMicrophone: { true }, systemIntegration: false,
+            recognize: { _, _ in calls += 1; return "retry" },
+            insertText: { _, _, _, _, _ in XCTFail("Manual retry auto-inserted"); return .inserted },
+            sessionStore: store)
+        defer { state.shutdown() }
+        state.simulatedDownloadingModel = ("base", 0.4)
+        await runDictation(state)
+        let rows = try await store.list()
+        state.retryDictation(try XCTUnwrap(rows.first))
+        await state.waitForCompletion()
+        state.handleModelDownloadEnded(modelID: "base", completed: true)
+        await state.waitForCompletion()
+        XCTAssertEqual(calls, 1)
+        XCTAssertEqual(state.dictations.latest?.bestText, "retry")
+    }
+
+    @MainActor
     func testQueuedDictationIsNotInsertedIntoANewRecording() async {
         var inserted: [String] = []
         let state = AppState(
