@@ -46,7 +46,24 @@ final class AppState: ObservableObject {
             keyCheck = .idle
         }
     }
-    @Published var languageCode: String = "auto" { didSet { persist(languageCode, "language") } }
+    @Published var languageCode: String = "auto" {
+        didSet {
+            persist(languageCode, "language")
+            recordRecentLanguage(languageCode)
+        }
+    }
+    /// Up to 5 recently used non-auto language codes, newest first, for menu chips and icon gestures.
+    @Published var recentLanguageCodes: [String] = ["ru", "en", "de"] {
+        didSet { persist(recentLanguageCodes, "recentLanguageCodes") }
+    }
+
+    private func recordRecentLanguage(_ code: String) {
+        guard code != "auto", LanguageChoice.all.contains(where: { $0.code == code }) else { return }
+        var updated = recentLanguageCodes.filter { $0 != code }
+        updated.insert(code, at: 0)
+        if updated.count > 5 { updated = Array(updated.prefix(5)) }
+        if updated != recentLanguageCodes { recentLanguageCodes = updated }
+    }
     @Published var insertMethod: TextInjector.Method = .paste { didSet { persist(insertMethod.rawValue, "insertMethod") } }
     @Published var restoreClipboard = true { didSet { persist(restoreClipboard, "restoreClipboard") } }
     @Published var verifyInsertedText = false {
@@ -80,6 +97,9 @@ final class AppState: ObservableObject {
     private let modifierFlags: () -> CGEventFlags
     private let pressReturn: @MainActor (pid_t) -> Void
     @Published var launchAtLogin = false { didSet { persist(launchAtLogin, "launchAtLogin"); applyLoginItem() } }
+    @Published var useClassicMenu = false { didSet { persist(useClassicMenu, "useClassicMenu") } }
+    @Published var menuBarGesturesEnabled = true { didSet { persist(menuBarGesturesEnabled, "menuBarGesturesEnabled") } }
+    @Published var hideDictationTextInPanel = false { didSet { persist(hideDictationTextInPanel, "hideDictationTextInPanel") } }
 
     @Published var toggleHotkey: Hotkey? = Hotkey.toggleDefault {
         didSet { persistHotkey(toggleHotkey, "toggleHotkey"); reregisterHotkeys() }
@@ -105,6 +125,13 @@ final class AppState: ObservableObject {
             reregisterHotkeys()
         }
     }
+    @Published var commandPaletteHotkey: Hotkey? = nil {
+        didSet {
+            persistHotkey(commandPaletteHotkey, "commandPaletteHotkey")
+            reregisterHotkeys()
+        }
+    }
+    var onCommandPaletteRequested: (() -> Void)?
     /// ⌥⇧V was taken by another Frazia shortcut when the feature arrived.
     @Published private(set) var pasteLastHotkeyNeedsChoice = false
     func applyMigratedPasteLastHotkey(_ hotkey: Hotkey?) {
@@ -324,6 +351,7 @@ final class AppState: ObservableObject {
         hotkeys.onPTTReleased = { [weak self] in self?.handlePTTReleased() }
         hotkeys.onEscPressed = { [weak self] in self?.cancelDictation() }
         hotkeys.onPasteLastPressed = { [weak self] in self?.pasteLastDictation() }
+        hotkeys.onCommandPalettePressed = { [weak self] in self?.onCommandPaletteRequested?() }
         reregisterHotkeys()
 
         self.modelStore.downloadEvents
@@ -920,7 +948,7 @@ final class AppState: ObservableObject {
         log("insertion outcome: \(outcome.code); reason=\(outcome.reason?.rawValue ?? "none"); method=\(method.rawValue); app=\(app)")
         try checkSession(operation)
         if TextInjector.clipboardRestorationFailed {
-            dictations.warning = String(localized: "The previous clipboard could not be restored. Check the destination and use Restore Previous Clipboard in History.")
+            dictations.warning = String(localized: "The previous clipboard could not be restored. Check the destination and use Restore Previous Clipboard in Dictations.")
         }
         if insertionLease === execution { insertionLease = nil; typingProgress = nil }
         return outcome
@@ -1030,6 +1058,11 @@ final class AppState: ObservableObject {
 
     func copyLastDictation() {
         guard let text = dictations.latest?.bestText else { transient(String(localized: "No dictation to copy")); return }
+        copy(text)
+    }
+
+    func copy(_ record: SavedDictation) {
+        guard let text = record.bestText else { transient(String(localized: "No dictation to copy")); return }
         copy(text)
     }
 
@@ -1329,7 +1362,8 @@ final class AppState: ObservableObject {
         guard !suppressPersist, systemIntegration else { return }
         let errors = HotkeyManager.shared.register(toggle: toggleHotkey,
                                                    pushToTalk: hotkeyMode == .separateKeys ? pushToTalkHotkey : nil,
-                                                   pasteLast: pasteLastHotkey)
+                                                   pasteLast: pasteLastHotkey,
+                                                   commandPalette: commandPaletteHotkey)
         shortcutConflicts = HotkeyManager.shared.conflicts
         shortcutError = errors.isEmpty ? nil : errors.joined(separator: "\n")
         syncCancelHotkey()

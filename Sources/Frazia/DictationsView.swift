@@ -482,7 +482,7 @@ struct DictationsTab: View {
     private var retentionSummary: String {
         switch library.retention {
         case .off:
-            return String(localized: "History is kept only until you quit Frazia")
+            return String(localized: "Dictations are kept only until you quit Frazia")
         default:
             return String(localized: "Saved on disk: \(library.retention.title) · Encrypted, audio deleted after 24 hours")
         }
@@ -490,7 +490,7 @@ struct DictationsTab: View {
 
     private var retentionSheet: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(String(localized: "History Retention"))
+            Text(String(localized: "Dictation Storage"))
                 .font(.headline)
             Picker(String(localized: "Keep dictations"), selection: $draftRetention) {
                 ForEach(DictationRetention.allCases) { item in

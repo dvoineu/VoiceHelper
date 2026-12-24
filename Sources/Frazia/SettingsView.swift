@@ -80,7 +80,7 @@ extension AppState.SettingsTab {
         case .insertion: return String(localized: "Insertion")
         case .apps: return String(localized: "Apps")
         case .dictionary: return String(localized: "Dictionary")
-        case .history: return String(localized: "History")
+        case .history: return String(localized: "Dictations")
         case .shortcuts: return String(localized: "Shortcuts")
         }
     }
@@ -268,6 +268,14 @@ private struct GeneralTab: View {
                 loginStatusView
                 Toggle(String(localized: "Play sound when recording starts and stops"), isOn: $state.playSounds)
             }
+            Section(String(localized: "Menu Bar")) {
+                Toggle(String(localized: "Use classic menu"), isOn: $state.useClassicMenu)
+                SettingCaption(String(localized: "Show the system drop-down menu on left click instead of the Control Panel. Right-click always opens the classic menu."))
+                Toggle(String(localized: "Menu bar icon gestures"), isOn: $state.menuBarGesturesEnabled)
+                SettingCaption(String(localized: "Option-click toggles dictation; scrolling over the icon switches dictation language."))
+                Toggle(String(localized: "Hide dictation text in menu panel"), isOn: $state.hideDictationTextInPanel)
+                SettingCaption(String(localized: "Shows only app names and times in the menu panel until you open Dictations."))
+            }
             Section(String(localized: "Analytics")) {
                 SettingCaption(AnalyticsClient.shared.isAvailable
                     ? String(localized: "Frazia automatically sends limited usage statistics to PostHog. Audio and dictation text are not included.")
@@ -310,7 +318,7 @@ private struct GeneralTab: View {
                 SettingCaption(String(localized: "Frazia checks dvoineu.github.io over HTTPS for signed release metadata. Audio, dictation text, and device details are not sent."))
             }
             Section(String(localized: "About")) {
-                Button(String(localized: "Set Up Frazia Again…")) {
+                Button(String(localized: "Repeat Initial Setup…")) {
                     (NSApp.delegate as? AppDelegate)?.showOnboardingWindow(restart: true)
                 }
                 .disabled(state.phase != .idle)
@@ -747,7 +755,7 @@ struct RecognitionTab: View {
             }
             if isOnboarding {
                 Section(String(localized: "Dictation storage")) {
-                    SettingCaption(String(localized: "Your current storage choice also applies to the trial. Change it in Settings → History."))
+                    SettingCaption(String(localized: "Your current storage choice also applies to the trial. Change it in Settings → Dictations."))
                     Text(state.dictations.retention.title)
                     SettingCaption(String(localized: "With memory-only storage, dictations are removed when Frazia quits. Cloud processing follows the provider’s policy."))
                 }
@@ -946,6 +954,7 @@ struct RecognitionTab: View {
                                 Text(preset.title)
                                     .fontWeight(.medium)
                                     .foregroundStyle(spec.isSupported ? .primary : .secondary)
+                                StatusBadge(preset.qualityLabel, tone: .neutral)
                                 if isRecommended {
                                     StatusBadge(String(localized: "Recommended for your Mac"), tone: .accent)
                                 }
@@ -1526,7 +1535,7 @@ struct MicrophoneSection: View {
         } header: {
             Text(String(localized: "Recording"))
         } footer: {
-            Text(String(localized: "If the microphone disconnects, changes, or this Mac sleeps, recording stops and captured audio stays in History so you can recognize it again."))
+            Text(String(localized: "If the microphone disconnects, changes, or this Mac sleeps, recording stops and captured audio stays in Dictations so you can recognize it again."))
                 .font(.caption)
                 .foregroundColor(.secondary)
                 .multilineTextAlignment(.leading)
@@ -1602,6 +1611,17 @@ private struct ShortcutsTab: View {
                         text: String(localized: "⌥⇧V is already used by another Frazia shortcut. Choose a shortcut for Paste last dictation.")
                     )
                 }
+            }
+
+            Section(String(localized: "Commands")) {
+                HotkeyRow(
+                    title: String(localized: "Command palette"),
+                    subtitle: String(localized: "Search settings and recent dictations from the keyboard"),
+                    action: .commandPalette,
+                    hotkey: $state.commandPaletteHotkey,
+                    conflict: state.conflict(for: .commandPalette),
+                    allowClear: true
+                )
             }
 
             Section {

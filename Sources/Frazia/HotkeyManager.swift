@@ -5,12 +5,14 @@ enum ShortcutAction: String, CaseIterable, Hashable, Sendable {
     case toggle
     case pushToTalk
     case pasteLast
+    case commandPalette
 
     var title: String {
         switch self {
         case .toggle: return String(localized: "Dictation")
         case .pushToTalk: return String(localized: "Push to talk")
         case .pasteLast: return String(localized: "Paste last dictation")
+        case .commandPalette: return String(localized: "Command palette")
         }
     }
 }
@@ -159,11 +161,13 @@ final class HotkeyManager {
     var onPTTPressed: (() -> Void)?
     var onPTTReleased: (() -> Void)?
     var onPasteLastPressed: (() -> Void)?
+    var onCommandPalettePressed: (() -> Void)?
 
     private var toggleRef: EventHotKeyRef?
     private var pttRef: EventHotKeyRef?
     private var escRef: EventHotKeyRef?
     private var pasteLastRef: EventHotKeyRef?
+    private var commandPaletteRef: EventHotKeyRef?
     private var handlerRef: EventHandlerRef?
 
     var onEscPressed: (() -> Void)?
@@ -172,6 +176,7 @@ final class HotkeyManager {
     private let pttID = EventHotKeyID(signature: OSType(0x56480001), id: 2)
     private let escID = EventHotKeyID(signature: OSType(0x56480001), id: 3)
     private let pasteLastID = EventHotKeyID(signature: OSType(0x56480001), id: 4)
+    private let commandPaletteID = EventHotKeyID(signature: OSType(0x56480001), id: 5)
 
     typealias RegisterKey = (Hotkey, EventHotKeyID, UnsafeMutablePointer<EventHotKeyRef?>) -> OSStatus
     private let registerKey: RegisterKey
@@ -221,6 +226,8 @@ final class HotkeyManager {
                     DispatchQueue.main.async { manager.onEscPressed?() }
                 case (4, UInt32(kEventHotKeyPressed)):
                     DispatchQueue.main.async { manager.onPasteLastPressed?() }
+                case (5, UInt32(kEventHotKeyPressed)):
+                    DispatchQueue.main.async { manager.onCommandPalettePressed?() }
                 default:
                     break
                 }
@@ -236,17 +243,27 @@ final class HotkeyManager {
     private(set) var conflicts: [ShortcutAction: ShortcutConflict] = [:]
 
     @discardableResult
-    func registerConflicts(toggle: Hotkey?, pushToTalk: Hotkey?, pasteLast: Hotkey? = nil) -> [ShortcutAction: ShortcutConflict] {
-        _ = register(toggle: toggle, pushToTalk: pushToTalk, pasteLast: pasteLast)
+    func registerConflicts(
+        toggle: Hotkey?,
+        pushToTalk: Hotkey?,
+        pasteLast: Hotkey? = nil,
+        commandPalette: Hotkey? = nil
+    ) -> [ShortcutAction: ShortcutConflict] {
+        _ = register(toggle: toggle, pushToTalk: pushToTalk, pasteLast: pasteLast, commandPalette: commandPalette)
         return conflicts
     }
 
     @discardableResult
-    func register(toggle: Hotkey?, pushToTalk: Hotkey?, pasteLast: Hotkey? = nil) -> [String] {
+    func register(
+        toggle: Hotkey?,
+        pushToTalk: Hotkey?,
+        pasteLast: Hotkey? = nil,
+        commandPalette: Hotkey? = nil
+    ) -> [String] {
         unregisterAll()
         var failures: [String] = []
         var detected: [ShortcutAction: ShortcutConflict] = [:]
-        var pushToTalk = pushToTalk, pasteLast = pasteLast
+        var pushToTalk = pushToTalk, pasteLast = pasteLast, commandPalette = commandPalette
         if let key = pushToTalk, key == toggle {
             detected[.pushToTalk] = ShortcutConflict(action: .pushToTalk, kind: .duplicate(otherAction: .toggle), keyDisplay: key.display)
             failures.append(String(localized: "\(key.display) is already used to start dictation. Choose a different push-to-talk shortcut."))
@@ -257,6 +274,12 @@ final class HotkeyManager {
             detected[.pasteLast] = ShortcutConflict(action: .pasteLast, kind: .duplicate(otherAction: other), keyDisplay: key.display)
             failures.append(String(localized: "\(key.display) is already used for dictation. Choose a different shortcut for Paste Last Dictation."))
             pasteLast = nil
+        }
+        if let key = commandPalette, key == toggle || key == pushToTalk || key == pasteLast {
+            let other: ShortcutAction = key == toggle ? .toggle : (key == pushToTalk ? .pushToTalk : .pasteLast)
+            detected[.commandPalette] = ShortcutConflict(action: .commandPalette, kind: .duplicate(otherAction: other), keyDisplay: key.display)
+            failures.append(String(localized: "\(key.display) is already assigned to another action. Choose a different shortcut for Command Palette."))
+            commandPalette = nil
         }
         if let toggle {
             let status = registerKey(toggle, toggleID, &toggleRef)
@@ -282,6 +305,14 @@ final class HotkeyManager {
             }
             log("paste-last '\(pasteLast.display)' registered: \(status == noErr ? "ok" : "failed (\(status))")")
         }
+        if let commandPalette {
+            let status = registerKey(commandPalette, commandPaletteID, &commandPaletteRef)
+            if status != noErr {
+                detected[.commandPalette] = ShortcutConflict(action: .commandPalette, kind: .system(knownOwner: commandPalette.knownSystemOwner), keyDisplay: commandPalette.display)
+                failures.append(String(localized: "Could not register \(commandPalette.display). Choose a different shortcut (error \(status))."))
+            }
+            log("command-palette '\(commandPalette.display)' registered: \(status == noErr ? "ok" : "failed (\(status))")")
+        }
         conflicts = detected
         return failures
     }
@@ -291,6 +322,8 @@ final class HotkeyManager {
         if let pttRef { UnregisterEventHotKey(pttRef) }
         if let escRef { UnregisterEventHotKey(escRef) }
         if let pasteLastRef { UnregisterEventHotKey(pasteLastRef) }
+        if let commandPaletteRef { UnregisterEventHotKey(commandPaletteRef) }
+        commandPaletteRef = nil
         pasteLastRef = nil
         toggleRef = nil
         pttRef = nil

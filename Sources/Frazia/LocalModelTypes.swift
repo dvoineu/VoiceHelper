@@ -97,10 +97,29 @@ enum LocalRecognitionPreset: String, CaseIterable, Identifiable, Codable, Sendab
 
     var title: String {
         switch self {
+        case .ultraFast: return String(localized: "Quick Replies")
+        case .balanced: return String(localized: "Everyday Text")
+        case .highAccuracy: return String(localized: "Emails & Docs")
+        case .maximumAccuracy: return String(localized: "Terms & Numbers")
+        }
+    }
+
+    /// Supporting speed/accuracy tier badge shown alongside the scenario name.
+    var qualityLabel: String {
+        switch self {
         case .ultraFast: return String(localized: "Ultra-fast")
         case .balanced: return String(localized: "Standard")
         case .highAccuracy: return String(localized: "High accuracy")
         case .maximumAccuracy: return String(localized: "Maximum accuracy")
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .ultraFast: return "bolt.fill"
+        case .balanced: return "text.bubble.fill"
+        case .highAccuracy: return "envelope.fill"
+        case .maximumAccuracy: return "number.square.fill"
         }
     }
 
@@ -141,16 +160,17 @@ enum LocalRecognitionPreset: String, CaseIterable, Identifiable, Codable, Sendab
     static func hardwareSummary(for hardware: MacHardware = .current) -> String {
         let mac = String(localized: "\(hardware.chipName), \(String(hardware.memoryGB)) GB RAM")
         let rec = recommended(for: hardware).title
+        let maxTitle = LocalRecognitionPreset.maximumAccuracy.title
         if !hardware.isAppleSilicon {
             return String(localized: "\(mac) — \(rec) keeps local dictation responsive. Cloud engines are faster on Intel Macs.")
         }
         if hardware.memoryGB < 16 {
-            return String(localized: "\(mac) — \(rec) gives the best mix of accuracy and free memory. Maximum accuracy requires 16 GB+ RAM.")
+            return String(localized: "\(mac) — \(rec) gives the best mix of accuracy and free memory. \(maxTitle) requires 16 GB+ RAM.")
         }
         if hardware.memoryGB < 24 {
             return String(localized: "\(mac) — \(rec) keeps plenty of memory free for other apps. All four modes are available.")
         }
-        return String(localized: "\(mac) — \(rec) is ideal for everyday work, and Maximum accuracy is ready whenever you need top precision.")
+        return String(localized: "\(mac) — \(rec) is ideal for everyday work, and \(maxTitle) is ready whenever you need top precision.")
     }
 
     func resolve(
